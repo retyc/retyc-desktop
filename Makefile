@@ -1,20 +1,20 @@
-MODULE   := github.com/retyc/retyc-cli
-BINARY   := retyc
+MODULE   := github.com/retyc/retyc-desktop
+BINARY   := retyc-desktop
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
-LDFLAGS  := -X $(MODULE)/cmd.Version=$(VERSION)
+LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 
-.PHONY: all build build-prod test test-coverage vet lint lint-fix clean install goreleaser goreleaser-full goreleaser-quick mcpb
+.PHONY: all build build-windows test test-coverage vet lint lint-fix clean goreleaser
 
-## Default target: dev build (config in .retyc/ relative to CWD)
+## Default target
 all: build
 
-## Dev build
+## Build for the host platform
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) .
 
-## Prod build
-build-prod:
-	go build -tags prod -ldflags "$(LDFLAGS)" -o $(BINARY) .
+## Build for Windows (amd64)
+build-windows:
+	GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(BINARY).exe .
 
 ## Run tests with race detector
 test:
@@ -27,9 +27,11 @@ test-coverage:
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report: coverage.html"
 
-## Run go vet
+## Run go vet for the host, Windows and macOS
 vet:
 	go vet ./...
+	GOOS=windows GOARCH=amd64 go vet ./...
+	GOOS=darwin GOARCH=arm64 go vet ./...
 
 ## Run golangci-lint
 lint:
@@ -39,13 +41,11 @@ lint:
 lint-fix:
 	golangci-lint run ./... --fix
 
-## Remove built binary
+## Remove built binaries and artifacts
 clean:
-	rm -f $(BINARY)
+	rm -f $(BINARY) $(BINARY).exe coverage.out coverage.html
 	rm -fr ./dist
 
-## Simple local release (every target, signed as in CI)
-goreleaser: goreleaser-full
-
-goreleaser-full:
+## Local snapshot release (every target, signed as in CI)
+goreleaser:
 	goreleaser release --snapshot --clean

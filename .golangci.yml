@@ -1,7 +1,7 @@
 version: "2"
 
 # Every linter is on, except the ones below. The golangci-lint version is pinned
-# in CI (.github/workflows/_ci.yml): a new release adds linters, bump it on purpose.
+# wherever it runs (v2.15.0 locally): a new release adds linters, bump it on purpose.
 
 linters:
   default: all
@@ -24,24 +24,27 @@ linters:
     - gosmopolitan
     # Against Go idioms or this project's design.
     - exhaustruct # deprecated, replaced by exhaustruct_v5
-    - exhaustruct_v5 # zero values are meaningful (cobra.Command, oauth2.Token…)
-    - gochecknoglobals # cobra commands are package globals
-    - gochecknoinits # cobra wires its tree in init()
-    - forbidigo # a CLI prints to stdout
+    - exhaustruct_v5 # zero values are meaningful in config and option structs
+    - gochecknoglobals # ldflags-set variables (buildinfo.Version) must be globals
+    - gochecknoinits # UI toolkits and platform shims may need init()
+    - forbidigo # the entry point prints to stdout
     - tagliatelle # JSON tags follow the backend API
-    - testpackage # white-box tests use internal seams (SeedSession, Options.List…)
-    - paralleltest # tests share viper's global state (resetViper, isolateConfig)
-    - depguard # dependency rules are enforced by TestDependencyRule
-    - wrapcheck # %w wrapping is enforced where it matters (exit codes 77/78)
+    - testpackage # white-box tests use internal seams
+    - paralleltest # tests may share process-global state (env, build info)
+    - depguard # no dependency rules configured
+    - wrapcheck # %w wrapping is applied where callers inspect errors
     - err113 # dynamic errors are fine for user-facing messages
-    - contextcheck # false positives on *Locked helpers that must not take a context
-    - containedctx # vfs, retycfs and webdav keep lifecycle contexts on purpose
-    - goconst # package-wide since v2.15: JSON keys, form fields and metric labels
+    - contextcheck # false positives on helpers that must not take a context
+    - containedctx # long-lived components (mount, sync) keep lifecycle contexts on purpose
+    - goconst # package-wide since v2.15: noisy on repeated JSON keys and labels
     # One complexity metric is enough: cyclop.
     - gocyclo
     - gocognit
 
   settings:
+    gomoddirectives:
+      # go.mod replaces retyc-cli with ../retyc_cli until the core is tagged.
+      replace-local: true
     cyclop:
       max-complexity: 15
     errcheck:
@@ -54,12 +57,12 @@ linters:
       statements: 120
     thelper:
       tb:
-        # telemetrytest and the fakes take a testing.TB named t, like a *testing.T.
+        # Fakes and helpers take a testing.TB named t, like a *testing.T.
         name: false
     revive:
       enable-default-rules: true
       rules:
-        # cobra's RunE(cmd, args) signature: unused parameters are the norm.
+        # Callbacks and interface implementations often ignore parameters.
         - name: unused-parameter
           disabled: true
         # Test helpers take t first, then ctx.
@@ -106,7 +109,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/retyc/retyc-cli
+        - github.com/retyc/retyc-desktop
 
 issues:
   fix: false # `make lint-fix` runs golangci-lint with --fix
