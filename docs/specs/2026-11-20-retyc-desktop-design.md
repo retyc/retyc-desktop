@@ -311,14 +311,12 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
      modifier le registre machine (un plafond par défaut de l'ordre de 50 Mo est
      réputé exister) ;
   4. débit et comportement sur un dossier de quelques milliers d'entrées ;
-  5. ce que Windows écrit sur le disque à cause du montage : le client WebDAV est
-     réputé garder en cache local, en clair, les fichiers ouverts. Relever où, combien
-     de temps, et si cela survit au démontage et au redémarrage (voir « Cache en
-     clair de Windows », § 12).
+  5. ~~ce que Windows écrit sur le disque à cause du montage~~ : abandonné (voir
+     « Cache de Windows », § 12) ; le constat partiel est dans
+     `docs/measurements/2026-11-windows-webdav-results.md`.
 
-  Le lot 2 (WinFsp) précède de toute façon la première diffusion (§ 12) ; ces mesures
-  servent à qualifier WebDAV comme repli et à rédiger son avertissement. Leur résultat
-  est rapporté au porteur du projet avant de poursuivre.
+  Ces mesures servent à qualifier le montage WebDAV (limites, performances). Leur
+  résultat est rapporté au porteur du projet avant de poursuivre.
 
 ### 8.5 Installation et mise à jour
 
@@ -387,17 +385,17 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
 ## 12. Décisions issues de la relecture « constructeur » (2026-11-20)
 
-- **Cache en clair de Windows [décidé].** Un montage qui fait écrire en clair sur le
-  disque par Windows n'est pas acceptable par défaut. Conséquences :
-  - WinFsp est le montage normal sous Windows ; **aucune diffusion à des utilisateurs
-    avant le lot 2**. Le lot 1 reste le socle, validé en interne avec WebDAV.
-  - WebDAV n'est qu'un repli, jamais choisi en silence : l'agent explique que les
-    fichiers ouverts peuvent être conservés en clair par Windows sur ce poste et
-    demande une confirmation explicite. Si la mesure 5 du § 8.4 montre qu'il n'y a
-    pas de cache en clair persistant, cet avertissement est à réévaluer avec le
-    porteur du projet.
-  - Un poste sans droits admin et sans WinFsp déployé par sa DSI n'a donc que ce
-    repli avec avertissement.
+- **Cache de Windows [décidé, corrigé le 2026-11-20].** Une version précédente de ce
+  document attribuait à tort au porteur du projet l'interdiction d'un montage qui fait
+  écrire Windows en clair sur le disque. Ce n'est pas le cas : le poste appartient à
+  l'utilisateur, ce que Windows y met en cache (par exemple `TfsStore` du client
+  WebDAV) est de son ressort, pas de celui de l'agent. Conséquences :
+  - WebDAV est un montage acceptable tel quel, sans avertissement ni confirmation.
+  - La première diffusion n'attend plus le lot 2 pour cette raison. WinFsp reste le
+    montage préféré sous Windows pour ses capacités (taille de fichier, performances,
+    pas de dépendance au service WebClient).
+  - L'anti-objectif du § 2 reste vrai pour l'agent lui-même : il ne persiste ni
+    contenu ni noms de fichiers en clair.
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
   `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
   libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
