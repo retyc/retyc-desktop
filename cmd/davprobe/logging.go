@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -42,8 +41,7 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 // User-Agent each time it changes. It wraps the authentication, so refused
 // requests are logged too, with the scheme the client tried (never the
 // credentials).
-func logRequests(next http.Handler, out io.Writer) http.Handler {
-	logger := log.New(out, "", log.Ltime|log.Lmicroseconds)
+func logRequests(next http.Handler, logger *log.Logger) http.Handler {
 	var (
 		mu     sync.Mutex
 		lastUA string

@@ -47,22 +47,28 @@ type seedSize struct {
 }
 
 // parseSizes parses the -seed list: "10,49,51" (decimal MB) or "50000000B"
-// (bytes). An empty list is valid.
+// (bytes). An empty list is valid; a repeated size is created once.
 func parseSizes(s string) ([]seedSize, error) {
 	var sizes []seedSize
+	seen := make(map[string]bool)
 	for item := range strings.SplitSeq(s, ",") {
 		item = strings.TrimSpace(item)
 		if item == "" {
 			continue
 		}
-		digits, unit, name := item, int64(megabyte), item+"MB.bin"
+		digits, unit, suffix := item, int64(megabyte), "MB.bin"
 		if trimmed, ok := strings.CutSuffix(strings.ToUpper(item), "B"); ok {
-			digits, unit, name = trimmed, 1, trimmed+"B.bin"
+			digits, unit, suffix = trimmed, 1, "B.bin"
 		}
 		n, err := strconv.ParseInt(digits, 10, 64)
 		if err != nil || n <= 0 || n > (1<<40)/unit {
 			return nil, fmt.Errorf("-seed: invalid size %q", item)
 		}
+		name := strconv.FormatInt(n, 10) + suffix
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		sizes = append(sizes, seedSize{name: name, size: n * unit})
 	}
 

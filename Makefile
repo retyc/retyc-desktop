@@ -1,6 +1,9 @@
 MODULE   := github.com/retyc/retyc-desktop
 BINARY   := retyc-desktop
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+# Without the leading "v", as goreleaser's {{ .Version }}: v1.2.3 -> 1.2.3,
+# also when VERSION is given on the command line.
+override VERSION := $(patsubst v%,%,$(VERSION))
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 
 .PHONY: all build build-windows test test-coverage vet lint lint-fix clean goreleaser
@@ -46,6 +49,6 @@ clean:
 	rm -f $(BINARY) $(BINARY).exe coverage.out coverage.html
 	rm -fr ./dist
 
-## Local snapshot release (every target, signed as in CI)
+## Local snapshot release (every target, unsigned: signing is done in CI only)
 goreleaser:
-	goreleaser release --snapshot --clean
+	goreleaser release --snapshot --clean --skip=sign

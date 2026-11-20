@@ -6,7 +6,9 @@
 //
 // It serves an in-memory tree by default (webdav.NewMemFS), so that any
 // plaintext found on disk afterwards can only have been written by Windows.
-// The authentication middleware is the one the agent ships (retyc-cli pkg/dav).
+// The authentication middleware is the one the agent ships (retyc-cli
+// pkg/dav); the WebDAV handler is the plain x/net/webdav one over MemFS, not
+// the pkg/dav tree, which needs an API client.
 //
 // It is a test tool: unlike the agent, it logs file names in clear.
 package main
@@ -18,6 +20,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -33,11 +36,13 @@ import (
 // config holds the command-line settings.
 type config struct {
 	addr        string
+	ipv6        bool
 	dir         string
 	authMode    string
 	seed        string
 	seedEntries int
 	log         bool
+	logFile     string
 	tls         bool
 	tlsCertOut  string
 }
@@ -47,6 +52,8 @@ func main() {
 
 	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:0",
 		"loopback `host:port` to listen on (port 0 picks a free one)")
+	flag.BoolVar(&cfg.ipv6, "ipv6", false,
+		"also listen on [::1] with the same port (the agent listens on 127.0.0.1 only)")
 	flag.StringVar(&cfg.dir, "dir", "", "serve this `directory` instead of an in-memory tree")
 	flag.StringVar(&cfg.authMode, "auth", authBasic,
 		"authentication: none or basic (user \""+dav.AuthUser+"\", random password per start)")
@@ -56,6 +63,7 @@ func main() {
 	flag.IntVar(&cfg.seedEntries, "seed-entries", 0, "create a folder /entries-N with `N` small files")
 	flag.BoolVar(&cfg.log, "log", false,
 		"log every request (method, status, duration, path, Range, Content-Length, auth scheme) on stdout")
+	flag.StringVar(&cfg.logFile, "log-file", "", "append the request log to `file` instead of stdout (implies -log)")
 	flag.BoolVar(&cfg.tls, "tls", false, "serve HTTPS with a self-signed certificate (written to -tls-cert-out)")
 	flag.StringVar(&cfg.tlsCertOut, "tls-cert-out", "davprobe.cer",
 		"`file` the self-signed certificate (DER) is written to with -tls")
@@ -85,6 +93,11 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	logger, closeLog, err := openLog(cfg, out)
+	if err != nil {
+		return err
+	}
+	defer closeLog()
 
 	fs := webdav.NewMemFS()
 	if cfg.dir != "" {
@@ -93,28 +106,27 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	if err := seedAll(ctx, fs, sizes, cfg.seedEntries, out); err != nil {
 		return err
 	}
-
-	var handler http.Handler = &webdav.Handler{FileSystem: fs, LockSystem: webdav.NewMemLS()}
-	password, handler, err := withAuth(mode, handler)
+	password, handler, err := newHandler(fs, mode, logger)
 	if err != nil {
 		return err
 	}
-	if cfg.log {
-		handler = logRequests(handler, out)
-	}
 
-	ln, port, err := listen(ctx, cfg, out)
+	lns, port, err := listen(ctx, cfg, out)
 	if err != nil {
 		return err
 	}
 	printBanner(out, cfg, mode, password, port)
 
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+	errc := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { errc <- srv.Serve(ln) }()
+	}
 
 	select {
 	case err := <-errc:
+		_ = srv.Close()
+
 		return fmt.Errorf("serving: %w", err)
 	case <-ctx.Done():
 	}
@@ -128,30 +140,93 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	return nil
 }
 
-// listen opens the listener of cfg, with TLS when asked, and returns it with
-// the port it got.
-func listen(ctx context.Context, cfg config, out io.Writer) (net.Listener, int, error) {
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.addr)
+// openLog returns the request logger of cfg (nil without -log nor -log-file)
+// and the function that closes its file.
+func openLog(cfg config, out io.Writer) (*log.Logger, func(), error) {
+	switch {
+	case cfg.logFile != "":
+		f, err := os.OpenFile(cfg.logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, nil, fmt.Errorf("opening the log file: %w", err)
+		}
+
+		return newLogger(f), func() { _ = f.Close() }, nil
+	case cfg.log:
+		return newLogger(out), func() {}, nil
+	default:
+		return nil, func() {}, nil
+	}
+}
+
+func newLogger(w io.Writer) *log.Logger { return log.New(w, "", log.Ltime|log.Lmicroseconds) }
+
+// newHandler returns the WebDAV handler over fs, behind the authentication
+// of mode and, when logger is set, the request log. Errors of the WebDAV
+// handler itself are logged too.
+func newHandler(fs webdav.FileSystem, mode string, logger *log.Logger) (string, http.Handler, error) {
+	h := &webdav.Handler{FileSystem: fs, LockSystem: webdav.NewMemLS()}
+	if logger != nil {
+		h.Logger = func(r *http.Request, err error) {
+			if err != nil {
+				logger.Printf("handler error: %s %q: %v", r.Method, r.URL.Path, err)
+			}
+		}
+	}
+	password, handler, err := withAuth(mode, h)
+	if err != nil {
+		return "", nil, err
+	}
+	if logger != nil {
+		handler = logRequests(handler, logger)
+	}
+
+	return password, handler, nil
+}
+
+// listen opens the listeners of cfg (127.0.0.1, plus [::1] on the same port
+// with -ipv6), with TLS when asked, and returns them with the port.
+func listen(ctx context.Context, cfg config, out io.Writer) ([]net.Listener, int, error) {
+	lc := &net.ListenConfig{}
+	ln, err := lc.Listen(ctx, "tcp", cfg.addr)
 	if err != nil {
 		return nil, 0, fmt.Errorf("listening on %s: %w", cfg.addr, err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
+	lns := []net.Listener{ln}
+	closeAll := func() {
+		for _, l := range lns {
+			_ = l.Close()
+		}
+	}
+	if cfg.ipv6 {
+		addr6 := net.JoinHostPort("::1", strconv.Itoa(port))
+		ln6, err := lc.Listen(ctx, "tcp", addr6)
+		if err != nil {
+			closeAll()
+
+			return nil, 0, fmt.Errorf("listening on %s: %w", addr6, err)
+		}
+		lns = append(lns, ln6)
+	}
 	if !cfg.tls {
-		return ln, port, nil
+		return lns, port, nil
 	}
 	cert, err := selfSignedCert(time.Now())
 	if err == nil {
 		err = os.WriteFile(cfg.tlsCertOut, cert.Certificate[0], 0o600)
 	}
 	if err != nil {
-		_ = ln.Close()
+		closeAll()
 
 		return nil, 0, fmt.Errorf("TLS certificate: %w", err)
 	}
-	fmt.Fprintf(out, "certificate (DER) written to %s\n", cfg.tlsCertOut)
+	fmt.Fprintf(out, "certificate (DER) written to %s (a new one at each start)\n", cfg.tlsCertOut)
 	tlsConfig := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	for i, l := range lns {
+		lns[i] = tls.NewListener(l, tlsConfig)
+	}
 
-	return tls.NewListener(ln, tlsConfig), port, nil
+	return lns, port, nil
 }
 
 // printBanner prints the URLs, the credentials (once) and the commands that
@@ -167,7 +242,11 @@ func printBanner(out io.Writer, cfg config, mode, password string, port int) {
 	}
 	p := strconv.Itoa(port)
 
-	fmt.Fprintf(out, "davprobe serving %s, auth %s\n", tree, mode)
+	listening, _, _ := net.SplitHostPort(cfg.addr)
+	if cfg.ipv6 {
+		listening += " and [::1]"
+	}
+	fmt.Fprintf(out, "davprobe serving %s on %s port %s, auth %s\n", tree, listening, p, mode)
 	cred := ""
 	if mode == authBasic {
 		fmt.Fprintf(out, "user: %s\npassword: %s\n", dav.AuthUser, password)

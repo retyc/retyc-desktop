@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,7 +99,7 @@ func TestWithAuthBasic(t *testing.T) {
 }
 
 func TestParseSizes(t *testing.T) {
-	got, err := parseSizes(" 10, 49,50000000B ,,1024")
+	got, err := parseSizes(" 10, 49,50000000B ,,1024,49,50000000b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func TestLogRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = logRequests(h, &out)
+	h = logRequests(h, newLogger(&out))
 
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/dir/a%20b.txt", strings.NewReader("hello"))
 	r.Header.Set("Authorization", "Basic c2VjcmV0")
@@ -262,6 +263,66 @@ func TestSelfSignedCert(t *testing.T) {
 	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
 		if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: pool}); err != nil {
 			t.Errorf("verify for %s: %v", host, err)
+		}
+	}
+}
+
+func TestNewHandlerLogsHandlerErrors(t *testing.T) {
+	var out bytes.Buffer
+	_, h, err := newHandler(webdav.NewMemFS(), authNone, newLogger(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "PROPFIND", "/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+	got := out.String()
+	for _, want := range []string{`handler error: PROPFIND "/missing"`, `PROPFIND "/missing" status=404`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestOpenLogFile(t *testing.T) {
+	p := t.TempDir() + "/davprobe.log"
+	var stdout bytes.Buffer
+	logger, closeLog, err := openLog(config{logFile: p}, &stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger.Print("hello")
+	closeLog()
+	data, err := os.ReadFile(p) //nolint:gosec // the test's own temp file
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "hello") || stdout.Len() != 0 {
+		t.Errorf("file = %q, stdout = %q", data, stdout.String())
+	}
+	if logger, _, _ := openLog(config{}, &stdout); logger != nil {
+		t.Error("a logger without -log nor -log-file")
+	}
+}
+
+func TestListenIPv6SamePort(t *testing.T) {
+	lns, port, err := listen(t.Context(), config{addr: "127.0.0.1:0", ipv6: true}, io.Discard)
+	if err != nil {
+		t.Skipf("no IPv6 loopback here: %v", err)
+	}
+	defer func() {
+		for _, l := range lns {
+			_ = l.Close()
+		}
+	}()
+	if len(lns) != 2 {
+		t.Fatalf("%d listeners, want 2", len(lns))
+	}
+	for _, l := range lns {
+		if got := l.Addr().(*net.TCPAddr).Port; got != port {
+			t.Errorf("%s: port %d, want %d", l.Addr(), got, port)
 		}
 	}
 }

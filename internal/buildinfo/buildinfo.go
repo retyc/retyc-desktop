@@ -9,7 +9,8 @@ import (
 // ProdAPIBaseURL is the production Retyc API, always passed explicitly.
 const ProdAPIBaseURL = "https://api.retyc.com"
 
-// Version is set at link time with -ldflags "-X .../buildinfo.Version=...".
+// Version is set at link time with -ldflags "-X .../buildinfo.Version=...",
+// without the leading "v" of the tag (1.2.3, as goreleaser's {{ .Version }}).
 var Version = "dev"
 
 // UserAgent returns the User-Agent announced to the Retyc API. It is distinct
