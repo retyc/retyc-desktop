@@ -17,7 +17,10 @@ profils non techniques, surtout sous Windows. On veut un client graphique qui :
 - ne demande aucune ligne de commande, aucun fichier de configuration.
 
 Cibles **[décidé]** : Windows, macOS et Linux ; toutes tailles d'entreprise (postes
-gérés par une DSI comme postes personnels, avec ou sans droits administrateur).
+gérés par une DSI comme postes personnels). L'installation demande des droits
+administrateur **[décidé, 2026-11-20]** : le pilote de système de fichiers (WinFsp sous
+Windows) ne s'installe pas sans eux ; un installeur par machine qui l'embarque est
+acceptable (voir § 8.5).
 Critère directeur **[décidé]** : « il faut un truc simple ».
 
 ## 2. Objectifs, non-objectifs, anti-objectifs
@@ -47,7 +50,8 @@ Anti-objectifs (échec même si « ça marche ») :
   déchiffré sur le disque du poste n'est pas un anti-objectif : le poste appartient à
   l'utilisateur, et la synchronisation visée à terme l'impose ; voir § 12.)
 - Un utilisateur qui doit ouvrir un terminal, éditer un fichier ou modifier le registre.
-- Un serveur local accessible sans authentification par un autre compte de la machine.
+- Un serveur local (s'il en existe un, par exemple un repli WebDAV sous macOS)
+  accessible sans authentification par un autre compte de la machine.
 
 ## 3. Ce qui existe dans `retyc-cli` (constaté le 2026-11-20)
 
@@ -84,7 +88,7 @@ Façon de présenter les fichiers à l'utilisateur :
 
 | | Approche | Pour | Contre |
 |---|---|---|---|
-| **A** | **Lecteur virtuel** (modèle Cryptomator) : un agent monte les datarooms via un adaptateur par OS au-dessus de `vfs` | Réutilise `vfs`, presque tout en Go, repli sans droits admin | En ligne uniquement ; repli WebDAV dégradé sous Windows |
+| **A** | **Lecteur virtuel** (modèle Cryptomator) : un agent monte les datarooms via un adaptateur par OS au-dessus de `vfs` | Réutilise `vfs`, presque tout en Go | En ligne uniquement ; pilote à installer (droits admin sous Windows) |
 | B | Synchronisation native (Cloud Files API, File Provider) | Meilleure expérience, hors-ligne, sans pilote | Trois bases de code natives, moteur de synchro et conflits à écrire |
 | C | Pas de montage : fenêtre + glisser-déposer + menu contextuel | Identique partout | Ne répond pas à « monter le stockage » |
 
@@ -125,11 +129,23 @@ Façon d'obtenir le cœur métier :
 - **Adaptateur de montage** : une interface interne (monter, démonter, état) avec une
   implémentation par mécanisme. Ordre de préférence par OS **[décidé]** :
 
-  | OS | Principal | Repli sans droits admin |
+  | OS | Principal | Repli |
   |---|---|---|
-  | Windows | WinFsp, embarqué dans l'installeur | WebDAV local |
-  | macOS | FUSE-T (sans extension noyau) | WebDAV local |
+  | Windows | WinFsp, embarqué dans l'installeur (droits admin) | Aucun : WebDAV abandonné comme montage **[décidé, 2026-11-20]** |
+  | macOS | FUSE-T (sans extension noyau) | WebDAV local **[à vérifier]** : les mesures Windows (§ 8.4) invitent à le requalifier avant de s'y fier |
   | Linux | FUSE (pilote existant) | — |
+
+  Windows **[décidé, 2026-11-20]** : pas de repli pour un poste sans droits admin ;
+  les mesures du WebDAV natif de Windows ont montré une lecture plafonnée à
+  50 000 000 d'octets sans modification admin du registre, l'authentification Basic
+  refusée en HTTP clair (HTTPS local et certificat dans le magasin utilisateur
+  requis) et un service WebClient vieillissant (§ 8.4).
+- **Adaptateur WinFsp [proposé]** : `github.com/winfsp/cgofuse` (API de type FUSE à
+  chemins au-dessus de WinFsp ; se compile sans cgo sous Windows ; licence MIT), posé
+  sur `vfs`. Il s'inspire de la façon dont `pkg/dav` projette les chemins sur `vfs`
+  (un dossier par dataroom) et suit les règles de `retycfs` : pas de cache de
+  données, écritures par `vfs.Spool`, table d'erreurs unique. cgofuse vise aussi
+  macOS (FUSE-T) et Linux : piste possible pour les lots 4 et 5, **[à vérifier]**.
 
 - **Un seul lecteur, un dossier par dataroom [proposé]** (c'est ce qu'expose déjà
   l'adaptateur WebDAV de la CLI).
@@ -147,16 +163,16 @@ lots 0 et 1, détaillés ici.
 | Lot | Contenu |
 |---|---|
 | 0 | Prérequis dans `retyc-cli` : cœur importable |
-| 1 | Socle sous Windows : agent, connexion, coffre, lecteur via WebDAV local, installeur signé |
-| 2 | Adaptateur WinFsp (WebDAV devient le repli) |
+| 1 | Socle sous Windows : agent, connexion, coffre, lecteur via WinFsp (cgofuse), installeur par machine signé embarquant WinFsp **[décidé, 2026-11-20]** |
+| 2 | *Fusionné dans le lot 1* (ancien « adaptateur WinFsp ») ; numéro conservé pour ne pas décaler les références des lots suivants |
 | 3 | Menu contextuel et transferts |
 | 4 | macOS (FUSE-T, trousseau, notarisation) |
 | 5 | Linux desktop (FUSE existant, Secret Service, intégration au bureau) |
 
-Le lot 1 passe volontairement par WebDAV : aucun code de système de fichiers à écrire,
-donc toute la chaîne (dépôt, import du cœur, agent, coffre, installeur) est validée de
-bout en bout avant WinFsp. Windows d'abord : c'est là que la CLI pose le plus de
-problèmes.
+Le lot 1 écrit donc l'adaptateur WinFsp en même temps que le reste de la chaîne
+(dépôt, import du cœur, agent, coffre, installeur) : WebDAV n'est plus un moyen de
+la valider d'abord, puisqu'il est abandonné sous Windows (§ 8.4). Windows d'abord :
+c'est là que la CLI pose le plus de problèmes.
 
 ## 7. Lot 0 — rendre le cœur de `retyc-cli` importable
 
@@ -215,7 +231,7 @@ Exigences (le « comment » est laissé au constructeur) :
 ### 8.1 Parcours
 
 ```
-1. Installation : un installeur signé ; une icône Retyc apparaît près de l'horloge.
+1. Installation : un installeur signé (droits admin) ; une icône Retyc apparaît près de l'horloge.
 2. Premier lancement : fenêtre « Se connecter » → le navigateur s'ouvre →
    l'utilisateur s'identifie → retour automatique à l'application.
 3. « Saisissez la passphrase de votre clé » (une seule fois sur ce poste).
@@ -295,38 +311,42 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   session de l'utilisateur pendant que le lecteur est monté. Le modèle protège contre
   le vol du poste, la copie du disque, les sauvegardes et les autres comptes.
 
-### 8.4 Montage (lot 1 : WebDAV local)
+### 8.4 Montage (lot 1 : WinFsp) **[décidé, 2026-11-20]**
 
-- L'agent démarre l'adaptateur WebDAV de `retyc-cli` (lot 0) sur `127.0.0.1`, port
-  libre choisi au démarrage, et demande à Windows de le connecter comme lecteur réseau
-  nommé « Retyc ». À l'arrêt ou à la déconnexion : démontage propre.
-- **Authentification obligatoire** sur ce serveur local, avec un secret aléatoire par
-  démarrage, jamais écrit sur disque : sur une machine partagée (RDS, poste
-  multi-utilisateur) un autre compte peut joindre `127.0.0.1`.
+- L'agent monte les datarooms par l'adaptateur WinFsp (§ 5, cgofuse au-dessus de
+  `vfs`) comme lecteur nommé « Retyc ». À l'arrêt ou à la déconnexion : démontage
+  propre.
+- Cycle de vie : montage une fois l'agent en état « Monté » (§ 8.2) ; démontage au
+  passage en « Verrouillé », « Déconnecté » ou à la sortie de l'agent ; remontage
+  au retour de l'état « Monté ». Un démontage refusé parce que des fichiers sont
+  ouverts est signalé à l'utilisateur, jamais forcé en silence **[proposé]**.
 - Lettre de lecteur : première libre en partant de `R:` **[proposé]**, mémorisée.
-- **[à vérifier] — premier travail du lot, avant tout le reste**, sur Windows 10 et 11 :
-  1. le client WebDAV de Windows (service WebClient) est-il présent et démarrable sans
-     droits admin ;
-  2. accepte-t-il l'authentification vers `http://127.0.0.1` (l'authentification
-     Basic sur HTTP non chiffré est réputée refusée par défaut) et sinon quel schéma
-     passe ;
-  3. quelle est la taille maximale de fichier réellement lisible et inscriptible sans
-     modifier le registre machine (un plafond par défaut de l'ordre de 50 Mo est
-     réputé exister) ;
-  4. débit et comportement sur un dossier de quelques milliers d'entrées ;
-  5. ~~ce que Windows écrit sur le disque à cause du montage~~ : abandonné (voir
-     « Cache de Windows », § 12) ; le constat partiel est dans
-     `docs/measurements/2026-11-windows-webdav-results.md`.
-
-  Ces mesures servent à qualifier le montage WebDAV (limites, performances). Leur
-  résultat est rapporté au porteur du projet avant de poursuivre.
+- **Pas de serveur local, donc pas de port ni de secret d'authentification à
+  protéger** : la préoccupation « un autre compte joint `127.0.0.1` » disparaît. Elle
+  devient : le lecteur n'est visible que dans la session de l'utilisateur qui l'a
+  monté **[à vérifier]** pour WinFsp (montage fait par l'agent de la session ; à
+  contrôler sur un poste multi-sessions, RDS compris).
+- Contraintes de l'adaptateur **[proposé]** : un dossier par dataroom ; pas de cache
+  de données ; écritures par `vfs.Spool` ; table d'erreurs unique (règles de
+  `retycfs`).
+- Note historique (WebDAV abandonné sous Windows). Le montage par WebDAV local a été
+  mesuré sur Windows 11 (`docs/measurements/2026-11-windows-webdav-results.md`) : lecture
+  plafonnée à 50 000 000 d'octets sans modification admin du registre, Basic refusé
+  sur `http://127.0.0.1` (HTTPS local et certificat dans le magasin utilisateur
+  nécessaires), service WebClient vieillissant. Ces limites ont fait écarter WebDAV
+  comme montage Windows ; le fichier de résultats reste la référence.
+- **[à vérifier]** par le constructeur, sur Windows 10 et 11 : débit, comportement
+  sur un dossier de quelques milliers d'entrées, fichiers de plus de 50 Mo en lecture
+  et en écriture, ouverture et enregistrement depuis les applications bureautiques.
 
 ### 8.5 Installation et mise à jour
 
 - Installeur Windows signé (le certificat de signature de code est à fournir par le
-  porteur du projet). Installation par utilisateur sans droits admin **[proposé]** ;
-  un paquet MSI par machine pour les DSI viendra avec le lot 2, qui exige de toute
-  façon des droits admin pour WinFsp.
+  porteur du projet). **Installation par machine, avec droits admin [décidé,
+  2026-11-20]** : l'installeur embarque le MSI de WinFsp et l'installe (ou le met à
+  jour) ; plus d'installation par utilisateur sans droits admin.
+- **[à vérifier]** : que l'exception « logiciel libre » de la licence de WinFsp
+  autorise la redistribution du MSI dans cet installeur (voir § 12).
 - Lancement automatique à l'ouverture de session, désactivable dans les réglages.
 - Mise à jour **[proposé]** : l'agent vérifie la présence d'une version plus récente
   et la signale ; la mise à jour automatique silencieuse n'est pas dans le lot 1.
@@ -339,9 +359,9 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
 ### 8.6 Critères d'acceptation du lot 1
 
-1. Sur un Windows 11 vierge, sans droits admin, un utilisateur non technique obtient
-   son lecteur en suivant uniquement les écrans (validation interne : le lot 1 n'est
-   pas diffusé, § 12).
+1. Sur un Windows 11 vierge, un utilisateur non technique obtient son lecteur en
+   suivant uniquement les écrans, l'installation (droits admin) étant faite une fois
+   par un administrateur (validation interne : le lot 1 n'est pas diffusé, § 12).
 2. Après redémarrage du poste, le lecteur est présent sans saisie.
 3. Ouvrir, modifier et enregistrer un document bureautique depuis le lecteur
    fonctionne ; copier un dossier vers le lecteur fonctionne.
@@ -349,23 +369,28 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
    l'agent en moins de 5 minutes ; une rotation de clé aussi.
 5. « Se déconnecter » ne laisse ni identité ni jeton dans le coffre, ni lecteur.
 6. Aucun secret ni nom de fichier dans les journaux de l'agent (test automatisé).
-7. Un autre compte Windows de la même machine ne peut pas lire le lecteur ni le
-   serveur local.
+7. Un autre compte Windows de la même machine ne voit pas le lecteur ni son contenu
+   **[à vérifier]** pour WinFsp (§ 8.4).
+8. Un fichier de plus de 50 Mo (par exemple 200 Mo) est lisible et inscriptible
+   depuis le lecteur, contenu intact.
 
 ## 9. Lots suivants (cadrage, à spécifier séparément)
 
-- **Lot 2 — WinFsp** : nouvel adaptateur au-dessus de `vfs` (le pilote `retycfs` est
-  spécifique à go-fuse et Linux, il sert de référence de comportement, pas de code à
-  porter tel quel). Reprendre ses règles : pas de cache de données, écritures par
-  `vfs.Spool`, table d'erreurs unique. Choix automatique WinFsp / WebDAV selon ce qui
-  est installé.
+- **Lot 2 — fusionné dans le lot 1** **[décidé, 2026-11-20]** : l'adaptateur WinFsp
+  (`cgofuse` au-dessus de `vfs`, § 5) est livré dans le lot 1 ; le pilote `retycfs`
+  (go-fuse, Linux) sert de référence de comportement, pas de code à porter tel quel.
+  Plus de choix automatique WinFsp / WebDAV : WinFsp est le seul montage Windows.
 - **Lot 3 — menu contextuel et transferts** : commencer simple (verbe de registre par
   utilisateur sous Windows, qui apparaît dans « Afficher plus d'options » sous
   Windows 11) ; l'extension shell empaquetée et signée vient ensuite. Le parcours
   après le clic (destinataires, passphrase de transfert, expiration, ou dépôt dans
   une dataroom) **reste à définir avec le porteur du projet**.
 - **Lot 4 — macOS** : FUSE-T, trousseau, notarisation, action rapide du Finder.
+  Adaptateur à choisir entre un pilote dédié et `cgofuse` (déjà utilisé pour
+  WinFsp) **[à vérifier]** ; repli WebDAV à requalifier (§ 5).
 - **Lot 5 — Linux desktop** : pilote FUSE existant, Secret Service, action `.desktop`.
+  `cgofuse` serait une alternative au pilote go-fuse **[à vérifier]** ; la bascule
+  n'est pas nécessaire, le pilote existant fonctionne.
 
 ## 10. Contraintes
 
@@ -393,14 +418,27 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   écrire Windows en clair sur le disque. Ce n'est pas le cas : le poste appartient à
   l'utilisateur, ce que Windows y met en cache (par exemple `TfsStore` du client
   WebDAV) est de son ressort, pas de celui de l'agent. Conséquences :
-  - WebDAV est un montage acceptable tel quel, sans avertissement ni confirmation.
-  - La première diffusion n'attend plus le lot 2 pour cette raison. WinFsp reste le
-    montage préféré sous Windows pour ses capacités (taille de fichier, performances,
-    pas de dépendance au service WebClient).
+  - Ce que Windows met en cache n'est donc jamais un motif de refuser un montage
+    (sans avertissement ni confirmation pour l'utilisateur).
+  - Le WebDAV natif de Windows est malgré tout abandonné, pour d'autres raisons
+    (plafond de lecture de 50 Mo, authentification, service vieillissant) : voir la
+    décision « WebDAV abandonné sous Windows » ci-dessous et § 8.4.
   - Même logique pour la synchronisation visée à terme (approche B) : les fichiers
     déchiffrés sur le disque du poste sont attendus.
   - Reste interdit : secrets (passphrase, identité, jeton) en clair, et noms de
     fichiers ou de datarooms dans les journaux de l'agent (§ 8.3).
+- **WebDAV abandonné sous Windows [décidé, 2026-11-20].** Les mesures
+  (`docs/measurements/2026-11-windows-webdav-results.md`) montrent : lecture plafonnée
+  à 50 000 000 d'octets sans changement admin du registre ; Basic refusé en HTTP clair
+  (HTTPS local et certificat dans le magasin utilisateur nécessaires) ; service
+  WebClient vieillissant. WinFsp devient le seul montage Windows, dès le lot 1 (le
+  lot 2 est fusionné dans le 1), sans repli non-admin.
+- **Installation avec droits admin [décidé, 2026-11-20].** Un installeur par machine
+  qui embarque le MSI de WinFsp est acceptable (précédemment : installation par
+  utilisateur sans droits admin).
+- **Adaptateur WinFsp [proposé].** `github.com/winfsp/cgofuse` (MIT, sans cgo sous
+  Windows) sur `vfs`, selon § 5 et § 8.4 ; extension possible à macOS et Linux
+  (lots 4 et 5) **[à vérifier]**.
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
   `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
   libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
