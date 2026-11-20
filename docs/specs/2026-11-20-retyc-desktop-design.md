@@ -361,7 +361,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
 1. Sur un Windows 11 vierge, un utilisateur non technique obtient son lecteur en
    suivant uniquement les écrans, l'installation (droits admin) étant faite une fois
-   par un administrateur (validation interne : le lot 1 n'est pas diffusé, § 12).
+   par un administrateur.
 2. Après redémarrage du poste, le lecteur est présent sans saisie.
 3. Ouvrir, modifier et enregistrer un document bureautique depuis le lecteur
    fonctionne ; copier un dossier vers le lecteur fonctionne.
