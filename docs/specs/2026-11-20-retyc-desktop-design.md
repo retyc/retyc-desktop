@@ -33,8 +33,8 @@ Objectifs :
 
 Non-objectifs :
 
-- Synchronisation hors-ligne, fichiers à la demande à la OneDrive (approche B, écartée
-  pour l'instant, voir § 4).
+- Synchronisation hors-ligne, fichiers à la demande à la OneDrive (approche B) : pas
+  dans les premiers lots, mais visée à terme **[décidé]** (voir § 4).
 - Création de compte, création ou rotation de clé, gestion des membres, commandes
   d'administration, comptes machine : cela reste dans l'application web et la CLI
   **[proposé]**.
@@ -43,7 +43,9 @@ Non-objectifs :
 Anti-objectifs (échec même si « ça marche ») :
 
 - La passphrase écrite sur disque, dans un journal ou dans un rapport d'erreur.
-- Du contenu ou des noms de fichiers en clair persistés sur le disque par l'agent.
+- Des noms de fichiers ou de datarooms dans les journaux de l'agent. (Du contenu
+  déchiffré sur le disque du poste n'est pas un anti-objectif : le poste appartient à
+  l'utilisateur, et la synchronisation visée à terme l'impose ; voir § 12.)
 - Un utilisateur qui doit ouvrir un terminal, éditer un fichier ou modifier le registre.
 - Un serveur local accessible sans authentification par un autre compte de la machine.
 
@@ -82,11 +84,12 @@ Façon de présenter les fichiers à l'utilisateur :
 
 | | Approche | Pour | Contre |
 |---|---|---|---|
-| **A** | **Lecteur virtuel** (modèle Cryptomator) : un agent monte les datarooms via un adaptateur par OS au-dessus de `vfs` | Réutilise `vfs`, presque tout en Go, rien en clair sur disque, repli sans droits admin | En ligne uniquement ; repli WebDAV dégradé sous Windows |
-| B | Synchronisation native (Cloud Files API, File Provider) | Meilleure expérience, hors-ligne, sans pilote | Trois bases de code natives, moteur de synchro et conflits à écrire, fichiers déchiffrés sur disque |
+| **A** | **Lecteur virtuel** (modèle Cryptomator) : un agent monte les datarooms via un adaptateur par OS au-dessus de `vfs` | Réutilise `vfs`, presque tout en Go, repli sans droits admin | En ligne uniquement ; repli WebDAV dégradé sous Windows |
+| B | Synchronisation native (Cloud Files API, File Provider) | Meilleure expérience, hors-ligne, sans pilote | Trois bases de code natives, moteur de synchro et conflits à écrire |
 | C | Pas de montage : fenêtre + glisser-déposer + menu contextuel | Identique partout | Ne répond pas à « monter le stockage » |
 
-**A est retenue [décidé].** B reste possible plus tard, OS par OS, derrière le même agent.
+**A est retenue [décidé]** pour les premiers lots. **B est visée à terme [décidé]**, OS par
+OS, derrière le même agent.
 
 Façon d'obtenir le cœur métier :
 
@@ -394,8 +397,10 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   - La première diffusion n'attend plus le lot 2 pour cette raison. WinFsp reste le
     montage préféré sous Windows pour ses capacités (taille de fichier, performances,
     pas de dépendance au service WebClient).
-  - L'anti-objectif du § 2 reste vrai pour l'agent lui-même : il ne persiste ni
-    contenu ni noms de fichiers en clair.
+  - Même logique pour la synchronisation visée à terme (approche B) : les fichiers
+    déchiffrés sur le disque du poste sont attendus.
+  - Reste interdit : secrets (passphrase, identité, jeton) en clair, et noms de
+    fichiers ou de datarooms dans les journaux de l'agent (§ 8.3).
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
   `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
   libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
