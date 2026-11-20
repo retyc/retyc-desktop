@@ -82,9 +82,10 @@ emplacement connu, exclu de l'analyse.
 - **Démarrage rapide** (Fast Startup) : relever
   `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power\HiberbootEnabled`
   (lecture seule). Quel que soit son état, éteindre la VM avant une inspection hors
-  ligne par `shutdown /s /full /t 0` : un `shutdown /s` simple (ou le bouton ACPI
-  de `virsh shutdown`) fait un arrêt hybride qui laisse la session noyau dans
-  `hiberfil.sys` **[à vérifier]**.
+  ligne par `shutdown /s /t 0` (arrêt complet : `shutdown.exe` ne fait un arrêt
+  hybride qu'avec `/hybrid`, et `/full` n'existe pas). Le bouton ACPI de
+  `virsh shutdown` passe par l'arrêt du menu Démarrer, hybride si le démarrage rapide
+  est actif **[à vérifier]**.
 - **Disque virtuel, discard / TRIM** : relever `virsh dumpxml <vm> | grep -i discard`.
   Avec `discard='unmap'`, les blocs libérés par Windows disparaissent de l'image
   qcow2 : un fichier de cache supprimé deviendrait invisible à la recherche hors
@@ -493,7 +494,7 @@ emplacement trouvé : chemin, taille, date de modification) :
 4. **P4 — après redémarrage** de la VM ;
 5. **P5 — optionnel**, 24 h plus tard VM allumée, pour la durée de rétention.
 
-Après P4 : `shutdown /s /full /t 0`, instantané `T5`, recherche hors ligne (§ 6.4).
+Après P4 : `shutdown /s /t 0`, instantané `T5`, recherche hors ligne (§ 6.4).
 
 Emplacements à inspecter en priorité (tous **[à vérifier]**, liste non exhaustive) :
 
@@ -519,7 +520,7 @@ c'est ce qui renseigne « combien de temps ».
 ### 6.4 Recherche hors ligne sur l'image disque (hôte)
 
 C'est la recherche exhaustive (espace libre, fichiers verrouillés, journal NTFS
-compris). VM éteinte par `shutdown /s /full /t 0` (§ 1.2), disque non chiffré,
+compris). VM éteinte par `shutdown /s /t 0` (§ 1.2), disque non chiffré,
 `discard` relevé. Travailler sur une copie, au format brut (prévoir la place : la
 taille virtuelle du disque).
 
