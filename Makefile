@@ -5,8 +5,12 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "de
 # also when VERSION is given on the command line.
 override VERSION := $(patsubst v%,%,$(VERSION))
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
+# The Windows agent: no cgo, GUI subsystem (no console window), Wails in
+# production mode (no devtools, no debug log).
+WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
+WINDOWS_BUILD := -tags production -ldflags "$(LDFLAGS) -H windowsgui"
 
-.PHONY: all build build-windows test test-coverage vet lint lint-fix clean goreleaser
+.PHONY: all build build-windows build-windows-debug test test-coverage vet lint lint-fix icons clean goreleaser
 
 ## Default target
 all: build
@@ -15,9 +19,14 @@ all: build
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) .
 
-## Build for Windows (amd64)
+## Build the agent for Windows (amd64), as released
 build-windows:
-	GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(BINARY).exe .
+	$(WINDOWS_FLAGS) go build $(WINDOWS_BUILD) -o $(BINARY).exe .
+
+## Build the agent for Windows with a console and the Wails debug mode
+## (devtools in the window, Wails messages on the console)
+build-windows-debug:
+	$(WINDOWS_FLAGS) go build -ldflags "$(LDFLAGS)" -o $(BINARY)-debug.exe .
 
 ## Run tests with race detector
 test:
@@ -44,9 +53,13 @@ lint:
 lint-fix:
 	golangci-lint run ./... --fix
 
+## Regenerate the icons from .media/Retyc_Logo_Blue.png (ImageMagick)
+icons:
+	scripts/make-icons.sh
+
 ## Remove built binaries and artifacts
 clean:
-	rm -f $(BINARY) $(BINARY).exe coverage.out coverage.html
+	rm -f $(BINARY) $(BINARY).exe $(BINARY)-debug.exe coverage.out coverage.html
 	rm -fr ./dist
 
 ## Local snapshot release (every target, unsigned: signing is done in CI only)

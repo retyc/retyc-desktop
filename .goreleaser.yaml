@@ -7,17 +7,34 @@ before:
     - go mod verify
 
 builds:
-  - main: .
+  # The agent: Wails v3 builds without cgo on Windows. GUI subsystem (no
+  # console window), Wails in production mode.
+  - id: windows
+    main: .
     binary: retyc-desktop
     env:
-      # Will change when the UI toolkit lands (it may require cgo).
+      - CGO_ENABLED=0
+    flags:
+      - -tags=production
+    ldflags:
+      - -s -w -H windowsgui -X github.com/retyc/retyc-desktop/internal/buildinfo.Version={{ .Version }}
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+  # macOS and Linux have no agent yet (lots 4 and 5): the binary only says
+  # so. Wails is not linked there; it will need cgo or -tags purego.
+  - id: unix
+    main: .
+    binary: retyc-desktop
+    env:
       - CGO_ENABLED=0
     ldflags:
       - -s -w -X github.com/retyc/retyc-desktop/internal/buildinfo.Version={{ .Version }}
     goos:
       - linux
       - darwin
-      - windows
     goarch:
       - amd64
       - arm64

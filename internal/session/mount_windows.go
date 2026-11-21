@@ -1,0 +1,28 @@
+//go:build windows
+
+package session
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/retyc/retyc-cli/pkg/vfs"
+
+	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/mount"
+	"github.com/retyc/retyc-desktop/internal/mount/winfsp"
+)
+
+// platformMounter mounts through WinFsp, as a local disk labelled "Retyc".
+func platformMounter(tree *vfs.FS, logf func(format string, args ...any)) mount.Mounter {
+	return winfsp.New(tree, winfsp.Options{Logf: logf})
+}
+
+// mapMountError reports a missing WinFsp as agent.ErrDriverMissing.
+func mapMountError(err error) error {
+	if errors.Is(err, winfsp.ErrWinFspMissing) {
+		return fmt.Errorf("%w: %w", agent.ErrDriverMissing, err)
+	}
+
+	return err
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Retyc</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main id="card" class="card" data-screen="busy" hidden>
+    <img class="logo" src="logo.png" alt="Retyc" draggable="false">
+
+    <div class="status" id="status" aria-hidden="true">
+      <div class="spinner" id="spinner"></div>
+      <div class="badge" id="badge"></div>
+    </div>
+
+    <h1 id="title"></h1>
+    <p id="message" class="message"></p>
+
+    <div id="code" class="code" hidden></div>
+
+    <form id="unlock" class="unlock" hidden autocomplete="off">
+      <label class="field">
+        <input id="passphrase" type="password" autocomplete="off" spellcheck="false"
+               aria-label="Passphrase" placeholder="Passphrase" required>
+        <button type="button" id="reveal" class="reveal" aria-label="Afficher la passphrase" tabindex="-1">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor"
+            d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7Zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9Zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
+        </button>
+      </label>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+
+    <div id="buttons" class="buttons"></div>
+    <p id="hint" class="hint" hidden></p>
+  </main>
+</body>
+</html>

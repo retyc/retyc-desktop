@@ -1,0 +1,193 @@
+// Package agent is the state machine of the Retyc Desktop agent (spec § 8.2):
+// one session of one user, from the login to the mounted drive. It knows
+// nothing of the interface, which follows it through Subscribe and drives it
+// through its methods, nor of the API: a Backend logs in, keeps the secrets
+// and mounts (package session).
+package agent
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/retyc/retyc-desktop/internal/mount"
+)
+
+// State is the state of the agent (spec § 8.2).
+type State int
+
+// The states of the agent.
+const (
+	// Disconnected: no login. The interface offers to log in.
+	Disconnected State = iota
+	// Locked: logged in, the key is not unlocked. The interface asks for
+	// the passphrase.
+	Locked
+	// Mounted: the drive is there.
+	Mounted
+	// Offline: the API cannot be reached. The drive stays if it was
+	// mounted (its operations fail cleanly); the agent tries again.
+	Offline
+	// Error: something the user has to act on (Problem says what).
+	Error
+)
+
+// String names the state, for the logs.
+func (s State) String() string {
+	switch s {
+	case Disconnected:
+		return "disconnected"
+	case Locked:
+		return "locked"
+	case Mounted:
+		return "mounted"
+	case Offline:
+		return "offline"
+	case Error:
+		return "error"
+	}
+
+	return fmt.Sprintf("State(%d)", int(s))
+}
+
+// Activity is what the agent is doing in its state.
+type Activity int
+
+// The activities of the agent.
+const (
+	// Idle: nothing running.
+	Idle Activity = iota
+	// Starting: reading the stored session.
+	Starting
+	// WaitingLogin: the login is to be approved in the browser
+	// (Status.Login).
+	WaitingLogin
+	// Unlocking: the key is being unlocked (a scrypt, about a second).
+	Unlocking
+	// Mounting: the drive is being mounted.
+	Mounting
+	// Unmounting: the drive is being unmounted.
+	Unmounting
+)
+
+// String names the activity, for the logs.
+func (a Activity) String() string {
+	switch a {
+	case Idle:
+		return "idle"
+	case Starting:
+		return "starting"
+	case WaitingLogin:
+		return "waiting-login"
+	case Unlocking:
+		return "unlocking"
+	case Mounting:
+		return "mounting"
+	case Unmounting:
+		return "unmounting"
+	}
+
+	return fmt.Sprintf("Activity(%d)", int(a))
+}
+
+// Problem says what went wrong, for the interface to explain it and offer
+// an action. Empty when nothing did.
+type Problem string
+
+// The problems the agent reports.
+const (
+	NoProblem Problem = ""
+	// ProblemVault: the vault could not be read or written (Error). Nothing
+	// was wiped: the session may still be there.
+	ProblemVault Problem = "vault"
+	// ProblemNoKey: the account has no active key (Error): it is created
+	// in the web application (Status.WebURL).
+	ProblemNoKey Problem = "no-key"
+	// ProblemWrongPassphrase: the passphrase did not unlock the key
+	// (Locked).
+	ProblemWrongPassphrase Problem = "wrong-passphrase"
+	// ProblemKeyChanged: the passphrase or the key changed in the web
+	// application; the passphrase is asked again (Locked).
+	ProblemKeyChanged Problem = "key-changed"
+	// ProblemSessionEnded: the login was refused for good (account
+	// disabled, session revoked): log in again (Disconnected).
+	ProblemSessionEnded Problem = "session-ended"
+	// ProblemLoginExpired: the login was not approved in time
+	// (Disconnected).
+	ProblemLoginExpired Problem = "login-expired"
+	// ProblemLoginDenied: the login was refused in the browser
+	// (Disconnected).
+	ProblemLoginDenied Problem = "login-denied"
+	// ProblemLoginFailed: the login failed otherwise (Disconnected).
+	ProblemLoginFailed Problem = "login-failed"
+	// ProblemUnreachable: the API cannot be reached.
+	ProblemUnreachable Problem = "unreachable"
+	// ProblemUpgrade: the API refuses this version (Error).
+	ProblemUpgrade Problem = "upgrade-required"
+	// ProblemDriver: the mount driver (WinFsp) is not installed (Error).
+	ProblemDriver Problem = "driver-missing"
+	// ProblemMount: the drive could not be mounted (Error).
+	ProblemMount Problem = "mount-failed"
+	// ProblemFilesOpen: the drive is to be unmounted (key changed, session
+	// ended) but files are open for writing; the agent tries again
+	// (Mounted).
+	ProblemFilesOpen Problem = "files-open"
+	// ProblemInternal: anything else (Error); trying again may help.
+	ProblemInternal Problem = "internal"
+)
+
+// LoginPrompt is what the user needs to approve a login in the browser.
+type LoginPrompt struct {
+	// UserCode is the code the identity provider shows to compare.
+	UserCode string
+	// URL is the verification page, with the code when the provider gives
+	// one.
+	URL string
+}
+
+// Status is a snapshot of the agent.
+type Status struct {
+	State    State
+	Activity Activity
+	Problem  Problem
+	// Drive is the mount point ("R:") while a drive is mounted.
+	Drive string
+	// Login is set while Activity is WaitingLogin.
+	Login *LoginPrompt
+	// WebURL is the web application, set with ProblemNoKey when known.
+	WebURL string
+}
+
+// The errors a Backend and a Session report, which the agent maps to its
+// states. They are wrapped: test them with errors.Is.
+var (
+	// ErrNotLoggedIn: no stored login.
+	ErrNotLoggedIn = errors.New("not logged in")
+	// ErrSessionEnded: the login was refused for good by the identity
+	// provider.
+	ErrSessionEnded = errors.New("session ended")
+	// ErrVault: the vault failed (anything but empty).
+	ErrVault = errors.New("vault unavailable")
+	// ErrOffline: the API or the identity provider cannot be reached.
+	ErrOffline = errors.New("API unreachable")
+	// ErrUpgradeRequired: the API refuses this version (426).
+	ErrUpgradeRequired = errors.New("upgrade required")
+	// ErrNeedPassphrase: the vault holds no identity for the active key.
+	ErrNeedPassphrase = errors.New("passphrase needed")
+	// ErrWrongPassphrase: the passphrase does not unlock the key.
+	ErrWrongPassphrase = errors.New("wrong passphrase")
+	// ErrNoActiveKey: the account has no active key.
+	ErrNoActiveKey = errors.New("no active key")
+	// ErrKeyChanged: the active key is not the one unlocked (passphrase
+	// changed, key replaced).
+	ErrKeyChanged = errors.New("key changed")
+	// ErrLoginExpired: the device code expired before approval.
+	ErrLoginExpired = errors.New("login expired")
+	// ErrLoginDenied: the user refused the login.
+	ErrLoginDenied = errors.New("login denied")
+	// ErrDriverMissing: the mount driver is not installed.
+	ErrDriverMissing = errors.New("mount driver missing")
+	// ErrBusy: files are open for writing on the drive.
+	ErrBusy = mount.ErrBusy
+	// ErrNotNow: the call does not apply to the current state.
+	ErrNotNow = errors.New("not possible in this state")
+)

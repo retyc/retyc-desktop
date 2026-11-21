@@ -2,6 +2,10 @@
 // one user through the mount adapter of the agent (WinFsp on Windows), before
 // the agent, its vault and its login exist. It is not shipped.
 //
+// The agent itself (the main package) supersedes it for users; it stays for
+// development: mounting from a console, with the token of retyc-cli and the
+// flags of the WinFsp adapter (-network, -drive, -spool-dir).
+//
 // It logs in the simplest honest way:
 //
 //   - the login token is the token.json of retyc-cli (`retyc auth login`),
@@ -22,7 +26,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/signal"
 	"time"
@@ -38,6 +41,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/mount/fusefs"
+	"github.com/retyc/retyc-desktop/internal/session"
 )
 
 // config holds the command-line settings.
@@ -159,10 +163,7 @@ func login(ctx context.Context, apiURL string) (*api.Client, error) {
 	if _, err := auth.Tokens().Load(); err != nil {
 		return nil, fmt.Errorf("reading the token: %w", err)
 	}
-	httpClient := &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: &api.UserAgentTransport{UserAgent: buildinfo.UserAgent(), Base: api.BaseTransport(false)},
-	}
+	httpClient := session.NewHTTPClient(buildinfo.UserAgent())
 	oidc, err := api.FetchOIDCConfig(ctx, apiURL, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("fetching the OIDC configuration: %w", err)

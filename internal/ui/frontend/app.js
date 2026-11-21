@@ -1,0 +1,112 @@
+// The window of Retyc Desktop. It renders the View the agent sends (every
+// text comes from Go, internal/ui/view.go) and sends back the actions.
+import { Call, Events } from "/wails/runtime.js";
+
+const bridge = "github.com/retyc/retyc-desktop/internal/ui.Bridge";
+const call = (method, ...args) => Call.ByName(`${bridge}.${method}`, ...args);
+
+const $ = (id) => document.getElementById(id);
+const card = $("card");
+const passphrase = $("passphrase");
+let current = null;
+
+function render(view) {
+  if (!view) return;
+  const screenChanged = !current || current.screen !== view.screen || current.title !== view.title;
+  current = view;
+
+  card.dataset.screen = view.screen;
+  card.hidden = false;
+  $("title").textContent = view.title || "";
+  $("message").textContent = view.message || "";
+  $("message").hidden = !view.message;
+
+  $("spinner").hidden = !view.spinner;
+  const badge = $("badge");
+  badge.className = "badge " + (view.tone || "");
+  badge.hidden = view.spinner || !view.tone;
+
+  $("code").hidden = !view.code;
+  $("code").textContent = view.code || "";
+
+  const form = $("unlock");
+  form.hidden = !view.passphrase;
+  $("error").hidden = !view.error;
+  $("error").textContent = view.error || "";
+  passphrase.classList.toggle("invalid", !!view.error);
+  if (view.passphrase) {
+    passphrase.disabled = false;
+    if (view.error) passphrase.select();
+    if (screenChanged || view.error) passphrase.focus();
+  } else {
+    passphrase.value = "";
+  }
+
+  const buttons = $("buttons");
+  buttons.replaceChildren(...(view.buttons || []).map((b) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.textContent = b.label;
+    if (b.primary) el.className = "primary";
+    el.addEventListener("click", () => act(b.id, el));
+    return el;
+  }));
+  if (!view.passphrase && screenChanged) {
+    const primary = buttons.querySelector("button.primary");
+    if (primary) primary.focus();
+  }
+
+  $("hint").hidden = !view.hint;
+  $("hint").textContent = view.hint || "";
+}
+
+async function act(id, el) {
+  if (id === "unlock") return unlock();
+  if (el) el.disabled = true;
+  try {
+    await call("Action", id);
+  } finally {
+    if (el) el.disabled = false;
+  }
+}
+
+async function unlock() {
+  const value = passphrase.value;
+  if (!value) {
+    passphrase.focus();
+    return;
+  }
+  // The field is emptied at once: the passphrase only crosses to Go.
+  passphrase.value = "";
+  passphrase.disabled = true;
+  try {
+    await call("Unlock", value);
+  } finally {
+    passphrase.disabled = false;
+  }
+}
+
+$("unlock").addEventListener("submit", (e) => {
+  e.preventDefault();
+  unlock();
+});
+
+passphrase.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    unlock();
+  }
+});
+
+$("reveal").addEventListener("mousedown", () => { passphrase.type = "text"; });
+for (const ev of ["mouseup", "mouseleave"]) {
+  $("reveal").addEventListener(ev, () => { passphrase.type = "password"; });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") call("Action", "close");
+});
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+Events.On("retyc:view", (ev) => render(ev.data));
+call("View").then(render);

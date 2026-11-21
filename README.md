@@ -26,11 +26,41 @@ dev/
 Then:
 
 ```bash
-make build           # host platform
-make build-windows   # retyc-desktop.exe (windows/amd64)
+make build                 # host platform (the agent runs on Windows only for now)
+make build-windows         # retyc-desktop.exe (windows/amd64, no console, as released)
+make build-windows-debug   # retyc-desktop-debug.exe (console, Wails debug mode)
 make test
 make lint
+make icons                 # regenerate the icons from .media/ (ImageMagick)
 ```
+
+The Windows agent builds without cgo (Wails v3). It needs WinFsp installed on
+the machine to mount the drive, and the WebView2 runtime (part of Windows 11).
+
+## Files of the agent (Windows)
+
+Everything lives in `%LOCALAPPDATA%\Retyc`:
+
+| Path | Content |
+|---|---|
+| `config` | optional settings, see below |
+| `vault\` | the login token and the unlocked key identity, sealed with DPAPI (current user) |
+| `logs\agent.log` | the log (states and error classes; no secret, no file or dataroom name) |
+| `webview\` | data of the WebView2 of the window |
+
+The settings file is made of `key = value` lines (`#` starts a comment). It is
+meant for development; there is no setting in the interface:
+
+```ini
+# The Retyc API (production by default). https only, http for localhost.
+api_url = https://api.example.test
+# Launch the agent when the user logs in (default true). A "dev" build is
+# never registered.
+autostart = false
+```
+
+An invalid file stops the agent with a message: a setting meant for a
+development API never falls back to production silently.
 
 ## Design
 
