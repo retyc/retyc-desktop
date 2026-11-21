@@ -37,7 +37,7 @@ import (
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
-	"github.com/retyc/retyc-desktop/internal/mount/fusefs"
+	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -57,18 +57,44 @@ type Config struct {
 	// Logf receives the messages of the session and of the mount, which
 	// carry no name (fusefs.SafeLogf is applied). nil discards them.
 	Logf func(format string, args ...any)
-	// SpoolDir is the directory of the write spools; empty means the
-	// temporary directory.
-	SpoolDir string
+	// Settings returns the settings in force, read at each mount and
+	// unmount; nil means settings.Defaults.
+	Settings func() settings.Config
+	// DefaultSpoolDir is the directory of the write spools when the
+	// settings leave it empty; empty means the temporary directory.
+	DefaultSpoolDir string
+	// Drives remembers the letter of the last automatic mount; nil
+	// remembers nothing.
+	Drives DriveMemory
 	// HTTPClient talks to the identity provider and the public login
 	// configuration; nil means NewHTTPClient(UserAgent).
 	HTTPClient *http.Client
 	// NewMounter returns the mounter of a tree; nil means the mount of the
 	// platform (WinFsp on Windows).
-	NewMounter func(tree *vfs.FS, logf func(format string, args ...any)) mount.Mounter
+	NewMounter func(tree *vfs.FS, opts MountOptions) mount.Mounter
 	// PollInterval replaces the polling interval of the device login when
 	// positive (tests).
 	PollInterval time.Duration
+}
+
+// MountOptions are what a mounter takes from the settings.
+type MountOptions struct {
+	// Logf receives the messages of the filesystem (names never).
+	Logf       func(format string, args ...any)
+	ReadOnly   bool
+	LocalFiles []string
+	// FirstDrive is the letter the search for a free drive starts from
+	// ('R' or the one remembered).
+	FirstDrive byte
+	// OnAuthError is called when the mount meets a refusal of the login or
+	// a decryption failure (fusefs.Options.OnAuthError).
+	OnAuthError func()
+}
+
+// DriveMemory remembers the letter of the last automatic mount.
+type DriveMemory interface {
+	LastDrive() string
+	SetLastDrive(drive string)
 }
 
 // NewHTTPClient returns the client of the requests made outside the API
@@ -88,9 +114,11 @@ type Backend struct {
 	cache *identityCache
 	logf  func(format string, args ...any)
 
-	mu     sync.Mutex
-	oidc   *config.OIDCConfig
-	webURL string
+	mu        sync.Mutex
+	apiURL    string
+	oidc      *config.OIDCConfig
+	webURL    string
+	onSuspect func()
 }
 
 var _ agent.Backend = (*Backend)(nil)
@@ -104,15 +132,71 @@ func New(cfg Config) *Backend {
 	if cfg.NewMounter == nil {
 		cfg.NewMounter = platformMounter
 	}
+	if cfg.Settings == nil {
+		cfg.Settings = settings.Defaults
+	}
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	b := &Backend{cfg: cfg, http: cfg.HTTPClient, cache: &identityCache{v: cfg.Vault}, logf: logf}
+	b := &Backend{
+		cfg: cfg, http: cfg.HTTPClient, cache: &identityCache{v: cfg.Vault}, logf: logf,
+		apiURL: strings.TrimRight(cfg.APIURL, "/"),
+	}
 	auth.SetTokenStore(vault.TokenStore{V: cfg.Vault})
 	service.SetIdentityCache(b.cache)
 
 	return b
+}
+
+// APIURL returns the API the backend talks to.
+func (b *Backend) APIURL() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.apiURL
+}
+
+// SetAPIURL changes the API, for the sessions to come: call it logged out.
+func (b *Backend) SetAPIURL(u string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.apiURL = strings.TrimRight(u, "/")
+	b.oidc, b.webURL = nil, ""
+}
+
+// SetOnSuspect sets the function called when the mount meets an
+// authentication or decryption error (agent.CheckSoon).
+func (b *Backend) SetOnSuspect(fn func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.onSuspect = fn
+}
+
+// suspect calls the function of SetOnSuspect.
+func (b *Backend) suspect() {
+	b.mu.Lock()
+	fn := b.onSuspect
+	b.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// ApplyLive applies the settings that take effect at once: the bounds on
+// concurrent requests of the core (process-wide).
+func ApplyLive(c settings.Config) {
+	service.SetConcurrency(config.ConcurrencyConfig{
+		List: c.API.Concurrency.List, Upload: c.API.Concurrency.Upload, Download: c.API.Concurrency.Download,
+	})
+}
+
+// webPageAllowed reports whether raw may be opened in the browser: https,
+// or http on the local machine.
+func webPageAllowed(raw string) bool {
+	u, err := url.Parse(raw)
+
+	return err == nil && u.Host != "" && settings.WebURLAllowed(u)
 }
 
 // oidcConfig returns the OIDC configuration of the API, with OfflineScope
@@ -123,7 +207,7 @@ func (b *Backend) oidcConfig(ctx context.Context) (config.OIDCConfig, error) {
 	if b.oidc != nil {
 		return *b.oidc, nil
 	}
-	cfg, err := api.FetchOIDCConfig(ctx, b.cfg.APIURL, b.http)
+	cfg, err := api.FetchOIDCConfig(ctx, b.apiURL, b.http)
 	if err != nil {
 		return config.OIDCConfig{}, fmt.Errorf("OIDC configuration: %w", classifyConfig(err))
 	}
@@ -144,7 +228,7 @@ func (b *Backend) WebURL(ctx context.Context) string {
 	if known != "" {
 		return known
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.cfg.APIURL+"/login/config/public", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.APIURL()+"/login/config/public", nil)
 	if err != nil {
 		return ""
 	}
@@ -160,7 +244,7 @@ func (b *Backend) WebURL(ctx context.Context) string {
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&pub) != nil {
 		return ""
 	}
-	if u, err := url.Parse(pub.WebURL); err != nil || u.Scheme != "https" && u.Scheme != "http" {
+	if !webPageAllowed(pub.WebURL) {
 		return ""
 	}
 	b.mu.Lock()
@@ -180,6 +264,7 @@ func (b *Backend) Resume(ctx context.Context) (agent.Session, error) {
 
 		return nil, fmt.Errorf("%w: %w", agent.ErrVault, err)
 	}
+	ApplyLive(b.cfg.Settings())
 	oidc, err := b.oidcConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -196,11 +281,18 @@ func (b *Backend) Resume(ctx context.Context) (agent.Session, error) {
 // written back to the vault.
 func (b *Backend) newSession(oidc config.OIDCConfig, tok *oauth2.Token) *Session {
 	src := auth.NewRefreshingTokenSource(tok, oidc, b.http, true)
+	s := &Session{b: b, oidc: oidc, src: src, apiURL: b.APIURL()}
+	s.client = s.newClient(b.cfg.Settings())
 
-	return &Session{
-		b: b, oidc: oidc, src: src,
-		client: api.New(b.cfg.APIURL, b.cfg.UserAgent, src, false, false),
-	}
+	return s
+}
+
+// newClient returns a client of the API over the token source of s, with
+// the settings c (unsafe_write, retry).
+func (s *Session) newClient(c settings.Config) *api.Client {
+	return api.New(s.apiURL, s.b.cfg.UserAgent, s.src, false, false,
+		api.WithUnsafeWrite(c.API.UnsafeWrite),
+		api.WithRetry(c.API.Retry.MaxWait.D(), c.API.Retry.MaxAttempts))
 }
 
 // StartLogin implements agent.Backend: a device login (RFC 8628) asking for
@@ -221,11 +313,28 @@ func (b *Backend) StartLogin(ctx context.Context) (agent.Login, error) {
 	if target == "" {
 		target = dar.VerificationURI
 	}
-	if u, err := url.Parse(target); err != nil || u.Scheme != "https" && u.Scheme != "http" {
-		return nil, errors.New("device login: the verification URL is not a web page")
+	if !webPageAllowed(target) {
+		return nil, errors.New("device login: the verification URL is not an https page")
 	}
 
 	return &deviceLogin{b: b, oidc: oidc, dar: dar, url: target}, nil
+}
+
+// RevokeStored implements agent.Backend.
+func (b *Backend) RevokeStored(ctx context.Context) error {
+	tok, err := auth.Tokens().Load()
+	if err != nil || tok.RefreshToken == "" {
+		return nil //nolint:nilerr // nothing readable to revoke
+	}
+	oidc, err := b.oidcConfig(ctx)
+	if err != nil {
+		return err
+	}
+	if err := auth.Revoke(ctx, oidc, tok.RefreshToken, b.http); err != nil {
+		return fmt.Errorf("revoke: %w", classify(err))
+	}
+
+	return nil
 }
 
 // ForgetIdentity implements agent.Backend.
@@ -301,11 +410,29 @@ func (l *deviceLogin) Wait(ctx context.Context) (agent.Session, error) {
 		if tok == nil {
 			continue
 		}
+		if ctx.Err() != nil {
+			// Approved as the login was abandoned: ended, not stored.
+			l.revoke(tok)
+
+			return nil, ctx.Err()
+		}
 		if err := auth.Tokens().Save(tok); err != nil {
 			return nil, fmt.Errorf("%w: storing the login: %w", agent.ErrVault, err)
 		}
 
 		return l.b.newSession(l.oidc, tok), nil
+	}
+}
+
+// revoke ends the login of tok on the identity provider, best effort.
+func (l *deviceLogin) revoke(tok *oauth2.Token) {
+	if tok.RefreshToken == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := auth.Revoke(ctx, l.oidc, tok.RefreshToken, l.b.http); err != nil {
+		l.b.logf("session: revoke of an abandoned login failed")
 	}
 }
 
@@ -341,9 +468,15 @@ func (l *deviceLogin) poll(ctx context.Context, st *pollState) (*oauth2.Token, e
 }
 
 // classify maps an error of the core to the errors of package agent, keeping
-// it in the chain. The order matters: a store failure is also ErrNoToken
-// (auth.ErrTokenStore is checked first), and a permanent refusal of the
-// login reaches the API client wrapped in a *url.Error.
+// it in the chain. The order matters: a failing vault is also ErrNoToken
+// (auth.ErrTokenStore and vault.ErrUnavailable are checked first), and a
+// refusal of the login reaches the API client wrapped in a *url.Error.
+//
+// Only a refusal the identity provider states makes the session end (and
+// the vault wiped): invalid_grant (auth.ErrNoRefreshToken), or another OAuth
+// error code it answered with a 4xx. A 4xx without an OAuth code comes from
+// whatever stands in between (a proxy, a gateway): the agent is Offline and
+// tries again, nothing wiped.
 func classify(err error) error {
 	var he *api.HTTPError
 	var re *auth.RefreshError
@@ -352,12 +485,18 @@ func classify(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, auth.ErrTokenStore):
+	case errors.Is(err, auth.ErrTokenStore), errors.Is(err, vault.ErrUnavailable):
 		return fmt.Errorf("%w: %w", agent.ErrVault, err)
 	case errors.Is(err, auth.ErrNoToken):
 		return fmt.Errorf("%w: %w", agent.ErrNotLoggedIn, err)
-	case auth.IsPermanent(err):
+	case errors.Is(err, auth.ErrNoRefreshToken):
 		return fmt.Errorf("%w: %w", agent.ErrSessionEnded, err)
+	case errors.As(err, &re):
+		if re.Code != "" && auth.IsPermanent(err) {
+			return fmt.Errorf("%w: %w", agent.ErrSessionEnded, err)
+		}
+
+		return fmt.Errorf("%w: %w", agent.ErrOffline, err)
 	case errors.As(err, &he):
 		switch {
 		case he.Status == http.StatusUpgradeRequired:
@@ -368,10 +507,7 @@ func classify(err error) error {
 		}
 
 		return err
-	case errors.As(err, &re), errors.As(err, &ne), errors.As(err, &ue),
-		errors.Is(err, context.DeadlineExceeded):
-		// A refusal that is not permanent (IsPermanent above): the identity
-		// provider failing or throttling.
+	case errors.As(err, &ne), errors.As(err, &ue), errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("%w: %w", agent.ErrOffline, err)
 	}
 
@@ -488,6 +624,7 @@ type Session struct {
 	b      *Backend
 	oidc   config.OIDCConfig
 	src    oauth2.TokenSource
+	apiURL string
 	client *api.Client
 
 	mu       sync.Mutex
@@ -504,21 +641,37 @@ func (s *Session) Client() *api.Client { return s.client }
 
 // activeKey fetches the active key. A 401 makes the token source refresh
 // the access token once (the login may have been revoked before it
-// expired): a refresh the identity provider refuses is ErrSessionEnded.
+// expired): a refresh the identity provider refuses is ErrSessionEnded,
+// and so is a 401 that outlives a refresh that worked (the API no longer
+// takes the login). A 403 is ErrForbidden: the API refuses the account.
 func (s *Session) activeKey(ctx context.Context) (*api.UserKey, error) {
 	key, err := s.client.GetActiveKey(ctx)
-	var he *api.HTTPError
-	if errors.As(err, &he) && he.Status == http.StatusUnauthorized {
+	if httpStatus(err) == http.StatusUnauthorized {
 		if src, ok := s.src.(interface{ Expire() }); ok {
 			src.Expire()
 			key, err = s.client.GetActiveKey(ctx)
 		}
+	}
+	switch httpStatus(err) {
+	case http.StatusUnauthorized:
+		return nil, fmt.Errorf("active key: %w: %w", agent.ErrSessionEnded, err)
+	case http.StatusForbidden:
+		return nil, fmt.Errorf("active key: %w: %w", agent.ErrForbidden, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("active key: %w", classify(err))
 	}
 
 	return key, nil
+}
+
+// httpStatus returns the status of the API refusal in err, 0 when none.
+func httpStatus(err error) int {
+	if he, ok := errors.AsType[*api.HTTPError](err); ok {
+		return he.Status
+	}
+
+	return 0
 }
 
 // Unlock implements agent.Session, through service.ResolveUserIdentity and
@@ -590,54 +743,6 @@ func (s *Session) CheckKey(ctx context.Context) error {
 	return nil
 }
 
-// Mount implements agent.Session: the datarooms of the unlocked key, one
-// folder each, on the first free drive from R:.
-func (s *Session) Mount(ctx context.Context) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.identity == nil {
-		return "", agent.ErrNeedPassphrase
-	}
-	if s.mounter != nil {
-		return "", mount.ErrAlreadyMounted
-	}
-	logf := fusefs.SafeLogf(s.b.logf)
-	tree := vfs.New(s.client, fusefs.TreeOptions(vfs.Options{
-		Identity: s.identity,
-		Logf:     logf,
-		SpoolDir: s.b.cfg.SpoolDir,
-	}))
-	m := s.b.cfg.NewMounter(tree, logf)
-	point, err := m.Mount(ctx, "")
-	if err != nil {
-		_ = tree.Close()
-
-		return "", fmt.Errorf("mount: %w", mapMountError(err))
-	}
-	s.tree, s.mounter = tree, m
-
-	return point, nil
-}
-
-// Unmount implements agent.Session.
-func (s *Session) Unmount(ctx context.Context, force bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mounter == nil {
-		s.identity, s.key = nil, nil
-
-		return mount.ErrNotMounted
-	}
-	err := s.mounter.Unmount(ctx, force)
-	if errors.Is(err, mount.ErrBusy) {
-		return err
-	}
-	_ = s.tree.Close()
-	s.tree, s.mounter, s.identity, s.key = nil, nil, nil, nil
-
-	return err
-}
-
 // Revoke implements agent.Session: the end_session of the identity
 // provider, with the stored refresh token.
 func (s *Session) Revoke(ctx context.Context) error {
@@ -655,12 +760,18 @@ func (s *Session) Revoke(ctx context.Context) error {
 	return nil
 }
 
-// Close implements agent.Session.
+// Close implements agent.Session. A tree whose mount is still stopping (an
+// unmount that gave up waiting) is left open: closing it would cancel the
+// uploads in flight; the process ends with them.
 func (s *Session) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.tree != nil {
-		_ = s.tree.Close()
+		if st, _ := s.mounter.State(); st == mount.Unmounting {
+			s.b.logf("session: the drive is still stopping at close")
+		} else {
+			_ = s.tree.Close()
+		}
 		s.tree, s.mounter = nil, nil
 	}
 	s.identity, s.key = nil, nil

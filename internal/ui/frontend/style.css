@@ -245,3 +245,179 @@ input.invalid { border-color: var(--error); }
   font-size: 12px;
   margin: 16px 0 0;
 }
+
+/* Settings screen */
+
+body.scroll {
+  overflow-y: auto;
+  align-items: flex-start;
+}
+
+.settings {
+  max-width: 560px;
+  text-align: left;
+  padding: 24px 24px 16px;
+}
+
+.settings h1 {
+  margin-bottom: 12px;
+}
+
+.section {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 4px;
+}
+
+.section summary {
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0 8px;
+  list-style-position: outside;
+}
+
+.field {
+  margin: 0 0 14px;
+}
+
+.field-label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.field-hint, .field-warning, .field-error {
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+.field-hint { color: var(--muted); }
+.field-warning { color: var(--warning); }
+.field-error { color: var(--error); }
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+}
+
+.settings input[type="text"], .settings input[type="number"], .settings select {
+  font: inherit;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.settings input:focus, .settings select:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.settings input.short { width: 140px; }
+.settings input.wide, .with-button input { width: 100%; }
+.settings input[type="number"] { width: 90px; }
+
+.with-button {
+  display: flex;
+  gap: 8px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.list-row {
+  display: flex;
+  gap: 6px;
+}
+
+.list-row input { flex: 1; }
+
+.settings button {
+  font: inherit;
+  border-radius: 8px;
+  padding: 7px 14px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.settings button:hover { background: var(--bg); }
+
+.settings button.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+.settings button.primary:hover { background: var(--brand-hover); }
+
+.settings button.link {
+  border: 0;
+  padding: 4px 0;
+  color: var(--brand);
+}
+
+.settings button.link:hover { background: transparent; text-decoration: underline; }
+
+.settings button.icon {
+  padding: 4px 10px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.settings button:disabled { opacity: .6; cursor: default; }
+
+.settings-bottom {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 6px;
+}
+
+.settings-footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0 4px;
+}
+
+.spacer { flex: 1; }
+
+.notice {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+  background: var(--brand-soft);
+}
+
+.notice p { margin: 0 0 8px; }
+.notice.warning { background: var(--warning-soft); }
+.notice.error { background: var(--error-soft); color: var(--error); }
+.notice.success { background: var(--success-soft); }
+
+.row-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

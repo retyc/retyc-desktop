@@ -5,10 +5,13 @@ project_name: retyc-desktop
 before:
   hooks:
     - go mod verify
+    # The exe resources (icon, manifest) with the version of the release.
+    - go run ./scripts/winres -version {{ .Version }}
 
 builds:
   # The agent: Wails v3 builds without cgo on Windows. GUI subsystem (no
-  # console window), Wails in production mode.
+  # console window), Wails in production mode. macOS and Linux are not
+  # released until they have an agent (lots 4 and 5).
   - id: windows
     main: .
     binary: retyc-desktop
@@ -23,27 +26,9 @@ builds:
     goarch:
       - amd64
       - arm64
-  # macOS and Linux have no agent yet (lots 4 and 5): the binary only says
-  # so. Wails is not linked there; it will need cgo or -tags purego.
-  - id: unix
-    main: .
-    binary: retyc-desktop
-    env:
-      - CGO_ENABLED=0
-    ldflags:
-      - -s -w -X github.com/retyc/retyc-desktop/internal/buildinfo.Version={{ .Version }}
-    goos:
-      - linux
-      - darwin
-    goarch:
-      - amd64
-      - arm64
 
 archives:
-  - formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
+  - formats: [zip]
     name_template: "retyc-desktop-{{ .Os }}-{{ .Arch }}"
 
 checksum:

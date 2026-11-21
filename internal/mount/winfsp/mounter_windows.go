@@ -57,6 +57,11 @@ type Options struct {
 	// ReadyTimeout bounds the wait for WinFsp to serve the volume and for
 	// the drive to be reachable; zero means 30 seconds.
 	ReadyTimeout time.Duration
+	// ReadOnly, LocalFiles and OnAuthError are passed to the filesystem
+	// (see fusefs.Options). ReadOnly also marks the volume read only.
+	ReadOnly    bool
+	LocalFiles  []string
+	OnAuthError func()
 	// ThreadCount is the number of WinFsp dispatcher threads; zero leaves
 	// WinFsp's default.
 	//
@@ -148,6 +153,11 @@ func (m *Mounter) mountOptions() []string {
 		"-o", "DirInfoTimeout=" + timeout,
 		"--FileSystemName=Retyc",
 	}
+	if m.opts.ReadOnly {
+		// The volume itself is read only, as rclone mounts it: Explorer
+		// then offers no change at all.
+		opts = append(opts, "-o", "ro")
+	}
 	if m.opts.ThreadCount > 0 {
 		opts = append(opts, "-o", "ThreadCount="+strconv.Itoa(m.opts.ThreadCount))
 	}
@@ -210,7 +220,10 @@ func (m *Mounter) mount(ctx context.Context, point string) (string, error) {
 			return "", err
 		}
 	}
-	fs := fusefs.New(m.tree, fusefs.Options{Logf: m.opts.Logf})
+	fs := fusefs.New(m.tree, fusefs.Options{
+		Logf: m.opts.Logf, ReadOnly: m.opts.ReadOnly, LocalFiles: m.opts.LocalFiles,
+		OnAuthError: m.opts.OnAuthError,
+	})
 	g := &glue{fs: fs, ready: make(chan struct{})}
 	host := fuse.NewFileSystemHost(g)
 	// Windows programs expect names without regard to case: fusefs matches
@@ -322,9 +335,10 @@ func (m *Mounter) serve(host *fuse.FileSystemHost, point string) (err error) {
 }
 
 // watch waits for the end of a mount that was serving. An end Unmount did
-// not ask for (the volume removed from outside) leaves the Mounter Failed,
-// after sending what the files still open hold. An end Unmount asked for is
-// Unmount's to report.
+// not ask for (the volume removed from outside) leaves the Mounter
+// Unmounting while what the files still open hold is sent, then Failed: the
+// tree must not be closed before. An end Unmount asked for is Unmount's to
+// report.
 func (m *Mounter) watch(result <-chan error, fs *fusefs.FS) {
 	err := <-result
 	m.mu.Lock()
@@ -333,20 +347,39 @@ func (m *Mounter) watch(result <-chan error, fs *fusefs.FS) {
 		if err == nil {
 			err = errors.New("the volume was unmounted from outside")
 		}
-		m.state, m.err, m.host, m.fs = mount.Failed, err, nil, nil
+		m.state, m.err = mount.Unmounting, err
 	}
 	m.mu.Unlock()
-	if unexpected {
-		shutdown(fs)
+	if !unexpected {
+		return
 	}
+	shutdown(fs)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fs == fs {
+		m.state, m.host, m.fs = mount.Failed, nil, nil
+	}
+}
+
+// LocalFiles returns the number of local files that hold something, which
+// an unmount loses (fusefs.FS.LocalFiles); 0 when nothing is mounted.
+func (m *Mounter) LocalFiles() int {
+	m.mu.Lock()
+	fs := m.fs
+	m.mu.Unlock()
+	if fs == nil {
+		return 0
+	}
+
+	return fs.LocalFiles()
 }
 
 // Unmount implements mount.Mounter. Without force, files open for writing
 // refuse it (mount.ErrBusy) and no new one can be opened once it goes on.
 // The volume is removed (WinFsp closes the files still open, whose releases
 // send them), then what is left is sent within ctx. When WinFsp does not
-// stop within ctx, the Mounter is Failed, not Unmounted: the drive may
-// still be there.
+// stop within ctx, the Mounter stays Unmounting, with the error, until WinFsp
+// has stopped: the drive may still be there, and Mount refuses meanwhile.
 func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 	m.mu.Lock()
 	if m.state != mount.Mounted {
@@ -371,9 +404,17 @@ func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 	case <-ctx.Done():
 		err := fmt.Errorf("unmount: WinFsp did not stop: %w", ctx.Err())
 		m.mu.Lock()
-		m.state, m.err = mount.Failed, err
+		m.err = err
 		m.mu.Unlock()
-		go func() { <-done; shutdown(fs) }()
+		go func() {
+			<-done
+			shutdown(fs)
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.fs == fs {
+				m.state, m.err, m.host, m.fs = mount.Unmounted, nil, nil, nil
+			}
+		}()
 
 		return err
 	}

@@ -104,7 +104,7 @@ func TestEveryProblemIsExplained(t *testing.T) {
 		agent.ProblemVault, agent.ProblemNoKey, agent.ProblemWrongPassphrase, agent.ProblemKeyChanged,
 		agent.ProblemSessionEnded, agent.ProblemLoginExpired, agent.ProblemLoginDenied, agent.ProblemLoginFailed,
 		agent.ProblemUnreachable, agent.ProblemUpgrade, agent.ProblemDriver, agent.ProblemMount,
-		agent.ProblemFilesOpen,
+		agent.ProblemFilesOpen, agent.ProblemUnmount, agent.ProblemForbidden, agent.ProblemSpool,
 	} {
 		if title, msg := problemText(p); title == generic || msg == "" {
 			t.Errorf("problem %q has no text of its own", p)
@@ -154,5 +154,65 @@ func TestNeedsWindow(t *testing.T) {
 	}
 	if NeedsWindow(mounted, agent.Status{State: agent.Locked, Activity: agent.Unlocking}) {
 		t.Fatal("a busy state opens the window")
+	}
+}
+
+func TestReactTo(t *testing.T) {
+	locked := agent.Status{State: agent.Locked}
+	mounted := agent.Status{State: agent.Mounted, Drive: "R:"}
+	r := ReactTo(locked, mounted, WindowState{Started: true, Shown: true})
+	if !r.Hide || r.Notice != "Lecteur Retyc monté sur R:" {
+		t.Fatalf("after the passphrase: %+v", r)
+	}
+	if r := ReactTo(locked, mounted, WindowState{Started: true, Shown: true, Settings: true}); r.Hide {
+		t.Fatal("a remount from the settings closed them")
+	}
+	if r := ReactTo(locked, mounted, WindowState{}); r.Hide || r.Notice != "" {
+		t.Fatalf("a silent start: %+v", r)
+	}
+	changed := agent.Status{State: agent.Locked, Problem: agent.ProblemKeyChanged}
+	if r := ReactTo(mounted, changed, WindowState{Started: true}); !r.Show || r.Notice == "" {
+		t.Fatalf("key changed: %+v", r)
+	}
+}
+
+func TestLocalFilesScreens(t *testing.T) {
+	for overlay, force := range map[Overlay]string{
+		BusyLogout | OverlayLocal: ActLogoutForce, BusyRemount | OverlayLocal: ActRemountForce,
+		BusyQuit | OverlayLocal: ActQuitForce,
+	} {
+		v := Describe(agent.Status{State: agent.Mounted, Drive: "R:"}, overlay)
+		if v.Title != "Fichiers gardés sur ce poste" || len(v.Buttons) != 2 ||
+			v.Buttons[0].ID != ActCancel || v.Buttons[1].ID != force {
+			t.Errorf("overlay %d: %+v", overlay, v)
+		}
+	}
+	if v := Describe(agent.Status{State: agent.Mounted}, BusyQuit); v.Title != "Des fichiers sont ouverts" {
+		t.Fatalf("BusyQuit = %+v", v)
+	}
+}
+
+func TestMenuEntries(t *testing.T) {
+	byID := func(st agent.Status) map[string]MenuEntry {
+		m := map[string]MenuEntry{}
+		for _, e := range MenuEntries(st) {
+			if !e.Separator {
+				m[e.ID] = e
+			}
+		}
+
+		return m
+	}
+	m := byID(agent.Status{State: agent.Mounted, Drive: "R:"})
+	if !m[MenuIDOpenDrive].Enabled || !m[MenuIDShow].Hidden || !m[MenuIDLogout].Enabled || !m[MenuIDSettings].Enabled {
+		t.Fatalf("mounted menu = %+v", m)
+	}
+	m = byID(agent.Status{State: agent.Disconnected})
+	if m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowLogin ||
+		m[MenuIDLogout].Enabled {
+		t.Fatalf("disconnected menu = %+v", m)
+	}
+	if m[MenuIDStatus].Label != "Déconnecté" || m[MenuIDStatus].Enabled {
+		t.Fatalf("status line = %+v", m[MenuIDStatus])
 	}
 }

@@ -137,7 +137,7 @@ func TestVaultFailuresAreNotEmpty(t *testing.T) {
 	}
 	other := New(dir, newFakeSealer(t, "fake"))
 	_, err := other.LoadToken()
-	if err == nil || errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), "SECRET") {
+	if !errors.Is(err, ErrUnavailable) || errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("LoadToken under another key = %v", err)
 	}
 
@@ -151,6 +151,30 @@ func TestVaultFailuresAreNotEmpty(t *testing.T) {
 	}
 	if _, err := other.LoadToken(); err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("LoadToken of garbage = %v", err)
+	}
+}
+
+func TestVaultCleansTemps(t *testing.T) {
+	dir := t.TempDir()
+	v := New(dir, newFakeSealer(t, "fake"))
+	stale := filepath.Join(dir, "."+tokenFile+"-12345")
+	if err := os.WriteFile(stale, []byte("sealed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.SaveToken(&oauth2.Token{RefreshToken: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a write left a stale temporary file: %v", err)
+	}
+	if err := os.WriteFile(stale, []byte("sealed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Wipe(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("Wipe left %v", entries)
 	}
 }
 

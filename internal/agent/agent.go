@@ -18,6 +18,9 @@ type Backend interface {
 	Resume(ctx context.Context) (Session, error)
 	// StartLogin starts a device login.
 	StartLogin(ctx context.Context) (Login, error)
+	// RevokeStored ends on the identity provider the login stored in the
+	// vault, if any, without a session (a logout from an Error state).
+	RevokeStored(ctx context.Context) error
 	// ForgetIdentity removes the stored identity.
 	ForgetIdentity() error
 	// ForgetAll removes the stored identity and login token.
@@ -31,7 +34,8 @@ type Login interface {
 	// Prompt is what the user needs to approve it.
 	Prompt() LoginPrompt
 	// Wait returns the session once the login is approved:
-	// ErrLoginExpired, ErrLoginDenied, the error of ctx.
+	// ErrLoginExpired, ErrLoginDenied, the error of ctx. A login approved
+	// after ctx ended is revoked, not stored.
 	Wait(ctx context.Context) (Session, error)
 }
 
@@ -40,18 +44,27 @@ type Session interface {
 	// Unlock unlocks the user's key: from the vault when passphrase is nil
 	// (ErrNeedPassphrase when it holds no identity of the active key),
 	// with passphrase otherwise, the identity being stored then.
-	// ErrWrongPassphrase, ErrNoActiveKey, ErrSessionEnded, ErrOffline,
-	// ErrVault.
+	// ErrWrongPassphrase, ErrNoActiveKey, ErrSessionEnded, ErrForbidden,
+	// ErrOffline, ErrVault.
 	Unlock(ctx context.Context, passphrase []byte) error
 	// Mount mounts the drive of the unlocked key and returns its mount
 	// point. ErrDriverMissing.
 	Mount(ctx context.Context) (string, error)
 	// Unmount removes the drive and forgets the unlocked key. Without
 	// force it is refused (ErrBusy, nothing changes) while files are open
-	// for writing. mount.ErrNotMounted when there is no drive.
+	// for writing. mount.ErrNotMounted when there is no drive;
+	// ErrUnmountFailed when the drive may still be there (the session
+	// keeps it, and Unmount may be called again).
 	Unmount(ctx context.Context, force bool) error
+	// Mounted reports whether the drive is still served: false once the
+	// mount ended without Unmount (the volume removed from outside).
+	Mounted() bool
+	// LocalFiles returns how many local files (mount.local_files) hold
+	// something an unmount would lose.
+	LocalFiles() int
 	// CheckKey compares the active key of the account with the unlocked
-	// one (spec § 8.3): ErrKeyChanged, ErrSessionEnded, ErrOffline.
+	// one (spec § 8.3): ErrKeyChanged, ErrNoActiveKey, ErrSessionEnded,
+	// ErrForbidden, ErrOffline.
 	CheckKey(ctx context.Context) error
 	// Revoke ends the login on the identity provider.
 	Revoke(ctx context.Context) error
@@ -67,16 +80,22 @@ type Options struct {
 	// RetryInterval is the period of the attempts while Offline, and of the
 	// unmounts waiting for files to be closed; 30 seconds by default.
 	RetryInterval time.Duration
+	// WatchInterval is how often the mount is watched for an end it did
+	// not ask for; 5 seconds by default.
+	WatchInterval time.Duration
+	// MinCheckGap is the least time between two key checks asked by
+	// CheckSoon; a minute by default.
+	MinCheckGap time.Duration
 	// Logf receives the transitions, with states and problem codes only.
 	// nil discards them.
 	Logf func(format string, args ...any)
 }
 
-// The bounds of the operations of the agent.
+// The bounds of the operations of the agent. An unmount is bounded by the
+// session (mount.drain_timeout).
 const (
 	networkTimeout = time.Minute
 	mountTimeout   = 2 * time.Minute
-	unmountTimeout = 2 * time.Minute
 	revokeTimeout  = 10 * time.Second
 )
 
@@ -91,14 +110,18 @@ type Agent struct {
 	wake    chan struct{}
 	wg      sync.WaitGroup
 
-	// ops serializes the operations; it guards session and closed.
+	// ops serializes the operations; it guards the fields up to mu.
 	ops     sync.Mutex
 	session Session
 	closed  bool
+	// lastCheck and lastTry are when the key was last checked and when an
+	// attempt (offline, unmount waiting) was last made.
+	lastCheck, lastTry time.Time
 
 	mu        sync.Mutex
 	status    Status
 	pending   *eviction
+	checkSoon bool
 	loginSeq  int
 	loginStop context.CancelFunc
 	listeners []func(Status)
@@ -106,11 +129,15 @@ type Agent struct {
 	notifyMu sync.Mutex
 }
 
-// eviction is an unmount refused because files are open, tried again until
-// it succeeds.
+// eviction is an unmount that did not happen (files open, WinFsp not
+// stopping), tried again until it succeeds; then the agent moves to target
+// with problem, or mounts again (remount).
 type eviction struct {
 	target  State
 	problem Problem
+	remount bool
+	// logout finishes a logout once unmounted.
+	logout bool
 }
 
 // New returns an Agent, Disconnected until Start.
@@ -120,6 +147,12 @@ func New(b Backend, opts Options) *Agent {
 	}
 	if opts.RetryInterval <= 0 {
 		opts.RetryInterval = 30 * time.Second
+	}
+	if opts.WatchInterval <= 0 {
+		opts.WatchInterval = 5 * time.Second
+	}
+	if opts.MinCheckGap <= 0 {
+		opts.MinCheckGap = time.Minute
 	}
 	if opts.Logf == nil {
 		opts.Logf = func(string, ...any) {}
@@ -183,7 +216,8 @@ func (a *Agent) update(fn func(*Status)) {
 	}
 }
 
-// set moves to state with problem, idle.
+// set moves to state with problem, idle, the drive gone unless the state
+// keeps it (Mounted, Offline).
 func (a *Agent) set(state State, problem Problem) {
 	a.update(func(s *Status) {
 		s.State, s.Activity, s.Problem = state, Idle, problem
@@ -193,6 +227,12 @@ func (a *Agent) set(state State, problem Problem) {
 	})
 }
 
+// setKeepDrive moves to state with problem, idle, the drive kept: it is
+// still there.
+func (a *Agent) setKeepDrive(state State, problem Problem) {
+	a.update(func(s *Status) { s.State, s.Activity, s.Problem = state, Idle, problem })
+}
+
 func (a *Agent) activity(act Activity) {
 	a.update(func(s *Status) { s.Activity = act })
 }
@@ -200,7 +240,7 @@ func (a *Agent) activity(act Activity) {
 // Start reads the stored session and, when it is there, unlocks the key
 // from the vault and mounts, without asking anything. It returns once the
 // agent has settled (Mounted, Locked, Disconnected, Offline or Error) and
-// starts the periodic checks.
+// starts the periodic work.
 func (a *Agent) Start() {
 	a.wg.Add(1)
 	go a.loop()
@@ -211,15 +251,20 @@ func (a *Agent) Start() {
 	}
 }
 
-// Retry tries again what failed: the stored session, the unlock from the
-// vault, the key check.
+// Retry tries again what failed: an unmount, the stored session, the
+// unlock from the vault, the key check.
 func (a *Agent) Retry() {
 	a.ops.Lock()
 	defer a.ops.Unlock()
 	if a.closed || a.Status().Activity == WaitingLogin {
 		return
 	}
+	a.mu.Lock()
+	pending := a.pending
+	a.mu.Unlock()
 	switch {
+	case pending != nil:
+		a.evict(*pending)
 	case a.session == nil:
 		a.resume()
 	case a.Status().Drive == "":
@@ -227,6 +272,15 @@ func (a *Agent) Retry() {
 	default:
 		a.checkKey()
 	}
+}
+
+// CheckSoon asks for a key check now (the mount met an authentication or
+// decryption error), at most once per MinCheckGap.
+func (a *Agent) CheckSoon() {
+	a.mu.Lock()
+	a.checkSoon = true
+	a.mu.Unlock()
+	a.poke()
 }
 
 // Login starts a device login and returns what the user needs to approve
@@ -249,8 +303,11 @@ func (a *Agent) Login() (LoginPrompt, error) {
 	if err != nil {
 		stop()
 		problem := ProblemLoginFailed
-		if errors.Is(err, ErrOffline) {
+		switch {
+		case errors.Is(err, ErrOffline):
 			problem = ProblemUnreachable
+		case errors.Is(err, ErrUpgradeRequired):
+			problem = ProblemUpgrade
 		}
 		a.opts.Logf("agent: login could not start: %s", errClass(err))
 		a.set(Disconnected, problem)
@@ -296,14 +353,7 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 	}
 	a.mu.Unlock()
 	if !current || a.closed || ctx.Err() != nil {
-		// Superseded, or cancelled (CancelLogin, Logout, Close): a session
-		// approved meanwhile is dropped.
-		if s != nil {
-			s.Close()
-		}
-		if current && !a.closed {
-			a.set(Disconnected, NoProblem)
-		}
+		a.dropLogin(s, current)
 
 		return
 	}
@@ -316,6 +366,8 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 			problem = ProblemLoginDenied
 		case errors.Is(err, ErrOffline):
 			problem = ProblemUnreachable
+		case errors.Is(err, ErrVault):
+			problem = ProblemVault
 		default:
 			a.opts.Logf("agent: login failed: %s", errClass(err))
 		}
@@ -325,6 +377,33 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 	}
 	a.session = s
 	_ = a.unlockAndMount(nil)
+}
+
+// dropLogin drops the session of a login that was cancelled (CancelLogin,
+// Logout, Close) or superseded. A session approved meanwhile stored its
+// token: unless the agent is closing (the token then serves the next
+// start), the login is revoked and the vault wiped, when no other session
+// or login took its place. ops is held.
+func (a *Agent) dropLogin(s Session, current bool) {
+	if s != nil {
+		a.mu.Lock()
+		waiting := a.loginStop != nil
+		a.mu.Unlock()
+		if !a.closed && a.session == nil && !waiting {
+			ctx, cancel := context.WithTimeout(a.ctx, revokeTimeout)
+			if err := s.Revoke(ctx); err != nil {
+				a.opts.Logf("agent: revoke of a dropped login: %s", errClass(err))
+			}
+			cancel()
+			if err := a.backend.ForgetAll(); err != nil {
+				a.opts.Logf("agent: wiping the vault: %s", errClass(err))
+			}
+		}
+		s.Close()
+	}
+	if current && !a.closed {
+		a.set(Disconnected, NoProblem)
+	}
 }
 
 // Unlock unlocks the key with the passphrase, which it wipes, and mounts.
@@ -345,10 +424,42 @@ func (a *Agent) Unlock(passphrase []byte) error {
 	return a.unlockAndMount(passphrase)
 }
 
+// unmountNow unmounts for a user's request (logout, quit, remount): ErrBusy
+// changes nothing; ErrUnmountFailed puts the agent in Error with the drive
+// kept. ops is held.
+func (a *Agent) unmountNow(force bool) error {
+	if a.session == nil || a.Status().Drive == "" {
+		return nil
+	}
+	if !force && a.session.LocalFiles() > 0 {
+		// Never sent, they go with the drive: the user decides.
+		return ErrLocalFiles
+	}
+	a.activity(Unmounting)
+	err := a.session.Unmount(a.ctx, force)
+	switch {
+	case err == nil, errors.Is(err, mount.ErrNotMounted):
+		a.update(func(s *Status) { s.Drive = "" })
+
+		return nil
+	case errors.Is(err, ErrBusy):
+		a.activity(Idle)
+
+		return err
+	}
+	a.opts.Logf("agent: unmount: %s", errClass(err))
+	a.setKeepDrive(Error, ProblemUnmount)
+
+	return fmt.Errorf("%w: %w", ErrUnmountFailed, err)
+}
+
 // Logout unmounts, ends the login on the identity provider and wipes the
 // identity and the token (spec § 8.3). Without force, files open for
-// writing refuse it (ErrBusy) and nothing changes. When the vault cannot be
-// wiped the agent is in Error (ProblemVault) and the error is returned.
+// writing refuse it (ErrBusy) and nothing changes. A drive that does not
+// unmount (ErrUnmountFailed) stops it, nothing wiped: the drive would go
+// on serving files of a session that no longer exists. When the vault
+// cannot be wiped the agent is in Error (ProblemVault) and the error is
+// returned.
 func (a *Agent) Logout(force bool) error {
 	a.CancelLogin()
 	a.ops.Lock()
@@ -356,28 +467,31 @@ func (a *Agent) Logout(force bool) error {
 	if a.closed {
 		return ErrNotNow
 	}
-	if s := a.session; s != nil {
-		if a.Status().Drive != "" {
-			a.activity(Unmounting)
-			ctx, cancel := context.WithTimeout(a.ctx, unmountTimeout)
-			err := s.Unmount(ctx, force)
-			cancel()
-			if errors.Is(err, ErrBusy) {
-				a.activity(Idle)
-
-				return err
-			}
-			if err != nil && !errors.Is(err, mount.ErrNotMounted) {
-				a.opts.Logf("agent: unmount at logout: %s", errClass(err))
-			}
+	if err := a.unmountNow(force); err != nil {
+		if errors.Is(err, ErrUnmountFailed) {
+			a.mu.Lock()
+			a.pending = &eviction{logout: true}
+			a.mu.Unlock()
 		}
-		ctx, cancel := context.WithTimeout(a.ctx, revokeTimeout)
+
+		return err
+	}
+
+	return a.finishLogout()
+}
+
+// finishLogout ends a logout once the drive is gone. ops is held.
+func (a *Agent) finishLogout() error {
+	ctx, cancel := context.WithTimeout(a.ctx, revokeTimeout)
+	defer cancel()
+	if s := a.session; s != nil {
 		if err := s.Revoke(ctx); err != nil {
 			a.opts.Logf("agent: revoke at logout: %s", errClass(err))
 		}
-		cancel()
 		s.Close()
 		a.session = nil
+	} else if err := a.backend.RevokeStored(ctx); err != nil {
+		a.opts.Logf("agent: revoke at logout: %s", errClass(err))
 	}
 	a.mu.Lock()
 	a.pending = nil
@@ -393,8 +507,62 @@ func (a *Agent) Logout(force bool) error {
 	return nil
 }
 
+// Remount unmounts and mounts again, for settings that apply at the next
+// mount. Without force, files open for writing (ErrBusy) or local files
+// (ErrLocalFiles) refuse it. Offline it is refused (ErrOffline): the drive
+// could not come back.
+func (a *Agent) Remount(force bool) error {
+	a.ops.Lock()
+	defer a.ops.Unlock()
+	st := a.Status()
+	if a.closed || a.session == nil || st.Drive == "" {
+		return ErrNotNow
+	}
+	if st.State == Offline {
+		return ErrOffline
+	}
+	if err := a.unmountNow(force); err != nil {
+		if errors.Is(err, ErrUnmountFailed) {
+			a.mu.Lock()
+			a.pending = &eviction{remount: true}
+			a.mu.Unlock()
+		}
+
+		return err
+	}
+	a.mu.Lock()
+	a.pending = nil
+	a.mu.Unlock()
+
+	return a.unlockAndMount(nil)
+}
+
+// Stop ends the agent for the user quitting it: the drive is unmounted,
+// refused while files are open for writing or local files hold something,
+// unless force (ErrBusy, ErrLocalFiles: nothing changes, the agent runs on). Nothing is wiped: the next start resumes
+// the session.
+func (a *Agent) Stop(force bool) error {
+	a.ops.Lock()
+	if a.closed {
+		a.ops.Unlock()
+
+		return nil
+	}
+	if err := a.unmountNow(force); errors.Is(err, ErrBusy) || errors.Is(err, ErrLocalFiles) {
+		a.ops.Unlock()
+
+		return err
+	} else if err != nil {
+		a.opts.Logf("agent: unmount at exit: %s", errClass(err))
+	}
+	a.ops.Unlock()
+
+	return a.Close(context.Background())
+}
+
 // Close stops the agent: the drive is unmounted, the files still open being
-// sent within ctx. Nothing is wiped: the next start resumes the session.
+// sent within the drain time of the session. Nothing is wiped. ctx bounds
+// the wait for the operation in progress to give way.
 func (a *Agent) Close(ctx context.Context) error {
 	a.cancel()
 	a.ops.Lock()
@@ -421,6 +589,7 @@ func (a *Agent) Close(ctx context.Context) error {
 
 // resume reads the stored session and goes on to unlock. ops is held.
 func (a *Agent) resume() {
+	a.lastTry = time.Now()
 	a.activity(Starting)
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
 	s, err := a.backend.Resume(ctx)
@@ -445,6 +614,7 @@ func (a *Agent) resume() {
 // unlockAndMount unlocks the key, from the vault when passphrase is nil, and
 // mounts. ops is held.
 func (a *Agent) unlockAndMount(passphrase []byte) error {
+	a.lastTry = time.Now()
 	a.activity(Unlocking)
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
 	err := a.session.Unlock(ctx, passphrase)
@@ -482,16 +652,20 @@ func (a *Agent) unlockAndMount(passphrase []byte) error {
 
 		return err
 	}
+	a.lastCheck = time.Now()
 	a.update(func(s *Status) {
 		s.State, s.Activity, s.Problem, s.Drive = Mounted, Idle, NoProblem, drive
 	})
-	a.poke()
 
 	return nil
 }
 
 // checkKey runs the key check of spec § 8.3. ops is held.
 func (a *Agent) checkKey() {
+	a.lastCheck = time.Now()
+	a.mu.Lock()
+	a.checkSoon = false
+	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
 	err := a.session.CheckKey(ctx)
 	cancel()
@@ -501,55 +675,96 @@ func (a *Agent) checkKey() {
 			a.set(Mounted, NoProblem)
 		}
 	case errors.Is(err, ErrOffline):
+		a.lastTry = time.Now()
 		a.set(Offline, ProblemUnreachable)
 	case errors.Is(err, ErrKeyChanged), errors.Is(err, ErrNoActiveKey):
 		if ferr := a.backend.ForgetIdentity(); ferr != nil {
 			a.opts.Logf("agent: wiping the identity: %s", errClass(ferr))
 		}
-		a.evict(Locked, ProblemKeyChanged)
+		a.evict(eviction{target: Locked, problem: ProblemKeyChanged})
 	case errors.Is(err, ErrSessionEnded), errors.Is(err, ErrNotLoggedIn):
 		if ferr := a.backend.ForgetAll(); ferr != nil {
 			a.opts.Logf("agent: wiping the vault: %s", errClass(ferr))
 		}
-		a.evict(Disconnected, ProblemSessionEnded)
+		a.evict(eviction{target: Disconnected, problem: ProblemSessionEnded})
+	case errors.Is(err, ErrForbidden):
+		a.evict(eviction{target: Error, problem: ProblemForbidden})
 	default:
 		a.opts.Logf("agent: key check: %s", errClass(err))
 	}
 }
 
-// evict unmounts and moves to target. While files are open for writing the
-// drive stays, with ProblemFilesOpen, and the unmount is tried again (never
-// forced in silence, spec § 8.4). ops is held.
-func (a *Agent) evict(target State, problem Problem) {
-	a.activity(Unmounting)
-	ctx, cancel := context.WithTimeout(a.ctx, unmountTimeout)
-	err := a.session.Unmount(ctx, false)
-	cancel()
-	if errors.Is(err, ErrBusy) {
+// evict unmounts and moves to the target of ev, or mounts again. While
+// files are open for writing the drive stays, with ProblemFilesOpen, and
+// the unmount is tried again (never forced in silence, spec § 8.4); a drive
+// that does not unmount is Error (ProblemUnmount), tried again too. ops is
+// held.
+func (a *Agent) evict(ev eviction) {
+	a.lastTry = time.Now()
+	if a.session == nil {
+		// The session went meanwhile (ended, logged out): nothing to
+		// unmount any more.
 		a.mu.Lock()
-		a.pending = &eviction{target: target, problem: problem}
+		a.pending = nil
 		a.mu.Unlock()
-		a.update(func(s *Status) { s.Activity, s.Problem = Idle, ProblemFilesOpen })
-		a.poke()
+		a.set(ev.target, ev.problem)
 
 		return
 	}
-	if err != nil && !errors.Is(err, mount.ErrNotMounted) {
+	a.activity(Unmounting)
+	err := a.session.Unmount(a.ctx, false)
+	switch {
+	case errors.Is(err, ErrBusy):
+		a.mu.Lock()
+		a.pending = &ev
+		a.mu.Unlock()
+		a.update(func(s *Status) { s.Activity, s.Problem = Idle, ProblemFilesOpen })
+
+		return
+	case err != nil && !errors.Is(err, mount.ErrNotMounted):
 		a.opts.Logf("agent: unmount: %s", errClass(err))
+		a.mu.Lock()
+		a.pending = &ev
+		a.mu.Unlock()
+		a.setKeepDrive(Error, ProblemUnmount)
+
+		return
 	}
 	a.mu.Lock()
 	a.pending = nil
 	a.mu.Unlock()
-	if target == Disconnected {
+	a.update(func(s *Status) { s.Drive = "" })
+	switch {
+	case ev.logout:
+		_ = a.finishLogout()
+	case ev.remount:
+		_ = a.unlockAndMount(nil)
+	case ev.target == Disconnected:
 		a.session.Close()
 		a.session = nil
+		a.set(Disconnected, ev.problem)
+	default:
+		a.set(ev.target, ev.problem)
 	}
-	a.set(target, problem)
+}
+
+// mountEnded handles a drive that went away without Unmount (removed from
+// outside, WinFsp stopped): the session forgets it, the agent reports it;
+// Retry mounts again. ops is held.
+func (a *Agent) mountEnded() {
+	a.opts.Logf("agent: the drive ended on its own")
+	if err := a.session.Unmount(a.ctx, true); err != nil && !errors.Is(err, mount.ErrNotMounted) {
+		a.opts.Logf("agent: unmount of an ended drive: %s", errClass(err))
+	}
+	a.set(Error, ProblemMount)
 }
 
 // endSession forgets a session the identity provider refused for good.
 // ops is held; there is no drive.
 func (a *Agent) endSession() {
+	a.mu.Lock()
+	a.pending = nil
+	a.mu.Unlock()
 	if a.session != nil {
 		a.session.Close()
 		a.session = nil
@@ -574,6 +789,10 @@ func (a *Agent) fail(err error, fallback Problem) {
 		problem = ProblemNoKey
 	case errors.Is(err, ErrDriverMissing):
 		problem = ProblemDriver
+	case errors.Is(err, ErrForbidden):
+		problem = ProblemForbidden
+	case errors.Is(err, ErrSpool):
+		problem = ProblemSpool
 	}
 	if problem == fallback {
 		a.opts.Logf("agent: %s", errClass(err))
@@ -590,16 +809,13 @@ func (a *Agent) fail(err error, fallback Problem) {
 			s.Drive = ""
 		}
 	})
-	if state == Offline {
-		a.poke()
-	}
 }
 
-// loop runs the periodic work: the key check while Mounted, the attempts
-// while Offline, the unmounts waiting for files to be closed.
+// loop runs the periodic work (tick) every WatchInterval, and at once when
+// poked.
 func (a *Agent) loop() {
 	defer a.wg.Done()
-	t := time.NewTimer(a.nextDelay())
+	t := time.NewTicker(a.opts.WatchInterval)
 	defer t.Stop()
 	for {
 		select {
@@ -607,13 +823,12 @@ func (a *Agent) loop() {
 			return
 		case <-a.wake:
 		case <-t.C:
-			a.tick()
 		}
-		t.Reset(a.nextDelay())
+		a.tick()
 	}
 }
 
-// poke makes the loop compute its next delay again.
+// poke makes the loop run a tick now.
 func (a *Agent) poke() {
 	select {
 	case a.wake <- struct{}{}:
@@ -621,40 +836,48 @@ func (a *Agent) poke() {
 	}
 }
 
-func (a *Agent) nextDelay() time.Duration {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.pending != nil || a.status.State == Offline {
-		return a.opts.RetryInterval
-	}
-
-	return a.opts.CheckInterval
-}
-
+// tick does what is due: the watch of the mount, an unmount waiting, the
+// key check while Mounted (periodic, or asked by CheckSoon), the attempts
+// while Offline. An operation in progress makes it wait for the next tick.
 func (a *Agent) tick() {
-	a.ops.Lock()
+	if !a.ops.TryLock() {
+		return
+	}
 	defer a.ops.Unlock()
 	if a.closed {
 		return
 	}
+	now := time.Now()
 	a.mu.Lock()
-	pending := a.pending
+	pending, soon := a.pending, a.checkSoon
 	a.mu.Unlock()
-	if pending != nil {
-		a.evict(pending.target, pending.problem)
-
-		return
-	}
 	st := a.Status()
+	retryDue := now.Sub(a.lastTry) >= a.opts.RetryInterval
+	checkDue := now.Sub(a.lastCheck) >= a.opts.CheckInterval ||
+		soon && now.Sub(a.lastCheck) >= a.opts.MinCheckGap
 	switch {
 	case st.Activity != Idle:
-	case st.State == Mounted:
+	case pending != nil:
+		if retryDue {
+			a.evict(*pending)
+		}
+	case a.session != nil && st.Drive != "" && !a.session.Mounted():
+		a.mountEnded()
+	case st.State == Mounted && checkDue:
 		a.checkKey()
-	case st.State == Offline && a.session == nil:
+	case st.State == Offline && retryDue:
+		a.retryOffline(st)
+	}
+}
+
+// retryOffline tries again what the network stopped. ops is held.
+func (a *Agent) retryOffline(st Status) {
+	switch {
+	case a.session == nil:
 		a.resume()
-	case st.State == Offline && st.Drive == "":
+	case st.Drive == "":
 		_ = a.unlockAndMount(nil)
-	case st.State == Offline:
+	default:
 		a.checkKey()
 	}
 }
@@ -675,6 +898,10 @@ func errClass(err error) string {
 		{ErrKeyChanged, "key-changed"},
 		{ErrDriverMissing, "driver-missing"},
 		{ErrBusy, "busy"},
+		{ErrForbidden, "forbidden"},
+		{ErrUnmountFailed, "unmount-failed"},
+		{ErrSpool, "spool-dir"},
+		{ErrLocalFiles, "local-files"},
 		{context.DeadlineExceeded, "timeout"},
 		{context.Canceled, "canceled"},
 	} {

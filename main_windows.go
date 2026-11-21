@@ -3,9 +3,9 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"log"
-	"log/slog"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -39,6 +39,21 @@ func run() int {
 	}
 	logger.Printf("retyc-desktop %s starting", buildinfo.Version)
 
+	migrated, err := settings.Migrate(paths)
+	switch {
+	case errors.Is(err, settings.ErrKeepOld):
+		// config.yaml is in force; the old file stays as it is.
+		logger.Printf("settings: %v", err)
+	case err != nil:
+		logger.Printf("settings: %v", err)
+		fatalBox("L'ancien fichier de configuration de Retyc est invalide :\n" + paths.LegacyConfig() +
+			"\n\n" + err.Error())
+
+		return 1
+	}
+	if migrated {
+		logger.Printf("settings: migrated to config.yaml")
+	}
 	cfg, err := settings.Load(paths.Config())
 	if err != nil {
 		logger.Printf("settings: %v", err)
@@ -46,8 +61,19 @@ func run() int {
 
 		return 1
 	}
-	if cfg.APIURL != buildinfo.ProdAPIBaseURL {
-		logger.Printf("settings: API %s", cfg.APIURL)
+	if cfg.API.BaseURL != buildinfo.ProdAPIBaseURL {
+		logger.Printf("settings: API %s", cfg.API.BaseURL)
+	}
+	store := settings.NewStore(paths.Config(), cfg)
+
+	// The spool files a crash left hold decrypted content: nothing of this
+	// agent is mounted yet (one instance per session), they go.
+	purged := settings.PurgeSpool(paths.Spool())
+	if cfg.Mount.SpoolDir != "" {
+		purged += settings.PurgeSpool(cfg.Mount.SpoolDir)
+	}
+	if purged > 0 {
+		logger.Printf("spool: %d files left by a previous run removed", purged)
 	}
 
 	// The diagnostic output of the core names files: it is dropped, never
@@ -67,20 +93,32 @@ func run() int {
 		return 1
 	}
 	backend := session.New(session.Config{
-		APIURL:    cfg.APIURL,
-		UserAgent: buildinfo.UserAgent(),
-		Vault:     vault.New(paths.Vault(), sealer),
-		Logf:      logger.Printf,
+		APIURL:          cfg.API.BaseURL,
+		UserAgent:       buildinfo.UserAgent(),
+		Vault:           vault.New(paths.Vault(), sealer),
+		Logf:            logger.Printf,
+		Settings:        store.Get,
+		DefaultSpoolDir: paths.Spool(),
+		Drives:          settings.NewDrives(paths.State()),
 	})
+	session.ApplyLive(cfg)
 	ag := agent.New(backend, agent.Options{Logf: logger.Printf})
+	backend.SetOnSuspect(ag.CheckSoon)
 
-	setAutostart(cfg.Autostart, logger)
+	applyAutostart := func(enabled bool) error { return setAutostart(enabled, logger) }
+	_ = applyAutostart(cfg.Desktop.Autostart)
 
 	err = ui.Run(ui.Config{
-		Agent:      ag,
-		WebViewDir: paths.WebView(),
-		Logger:     slog.New(slog.NewTextHandler(logger.Writer(), &slog.HandlerOptions{Level: slog.LevelWarn})),
-		Logf:       logger.Printf,
+		Agent:           ag,
+		Settings:        store,
+		SetAPIURL:       backend.SetAPIURL,
+		ApplyLive:       session.ApplyLive,
+		ApplyAutostart:  applyAutostart,
+		LogsDir:         paths.Logs(),
+		DefaultSpoolDir: paths.Spool(),
+		WebViewDir:      paths.WebView(),
+		Logger:          ui.NewWailsLogger(logger.Writer()),
+		Logf:            logger.Printf,
 	})
 	if err != nil {
 		logger.Printf("interface: %v", err)
@@ -93,18 +131,23 @@ func run() int {
 }
 
 // setAutostart registers the agent to start with the session, or removes
-// it. A development build ("dev") is never registered.
-func setAutostart(enabled bool, logger *log.Logger) {
+// it. A development build ("dev") never touches the registration: it would
+// replace, or delete, the one of the installed release.
+func setAutostart(enabled bool, logger *log.Logger) error {
+	if buildinfo.Version == "dev" {
+		return nil
+	}
 	var err error
-	switch {
-	case !enabled:
-		err = autostart.Disable()
-	case buildinfo.Version != "dev":
+	if enabled {
 		err = autostart.Enable()
+	} else {
+		err = autostart.Disable()
 	}
 	if err != nil {
 		logger.Printf("%v", err)
 	}
+
+	return err
 }
 
 // fatalBox shows an error the agent cannot start with: a release build has

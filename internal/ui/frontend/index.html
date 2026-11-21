@@ -38,5 +38,29 @@
     <div id="buttons" class="buttons"></div>
     <p id="hint" class="hint" hidden></p>
   </main>
+
+  <main id="settings" class="card settings" hidden>
+    <h1 id="settings-title"></h1>
+    <form id="settings-form" autocomplete="off" novalidate></form>
+    <div class="settings-bottom">
+    <div id="settings-confirm" class="notice warning" hidden>
+      <p id="settings-confirm-text"></p>
+      <div class="row-buttons">
+        <button type="button" id="settings-confirm-yes" class="primary"></button>
+        <button type="button" id="settings-confirm-no"></button>
+      </div>
+    </div>
+    <div id="settings-notice" class="notice" hidden>
+      <p id="settings-notice-text"></p>
+      <div class="row-buttons" id="settings-notice-buttons"></div>
+    </div>
+    <div class="settings-footer">
+      <button type="button" id="settings-defaults" class="link"></button>
+      <span class="spacer"></span>
+      <button type="button" id="settings-cancel"></button>
+      <button type="button" id="settings-save" class="primary"></button>
+    </div>
+    </div>
+  </main>
 </body>
 </html>

@@ -83,8 +83,10 @@ type fakeAPI struct {
 	// /dataroom/{id} answer writable false.
 	readOnly bool
 	// noStorage makes every upload refused for lack of room.
-	noStorage  bool
-	unexpected []string
+	noStorage bool
+	// unauthorized makes every request refused 401 (a login revoked).
+	unauthorized bool
+	unexpected   []string
 	// before, when set, sees every request that writes before it is
 	// answered, with mu not held.
 	before func(r *http.Request)
@@ -257,8 +259,13 @@ func refuse(w http.ResponseWriter, status int, body string) {
 func (a *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	a.mu.Lock()
-	readOnly, before := a.readOnly, a.before
+	readOnly, before, unauthorized := a.readOnly, a.before, a.unauthorized
 	a.mu.Unlock()
+	if unauthorized {
+		refuse(w, http.StatusUnauthorized, `{"detail":"not authenticated"}`)
+
+		return
+	}
 	if before != nil && r.Method != http.MethodGet {
 		before(r)
 	}

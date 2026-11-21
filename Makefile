@@ -10,7 +10,7 @@ LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
 WINDOWS_BUILD := -tags production -ldflags "$(LDFLAGS) -H windowsgui"
 
-.PHONY: all build build-windows build-windows-debug test test-coverage vet lint lint-fix icons clean goreleaser
+.PHONY: all build build-windows build-windows-debug test test-coverage vet lint lint-fix icons winres clean goreleaser
 
 ## Default target
 all: build
@@ -53,9 +53,16 @@ lint:
 lint-fix:
 	golangci-lint run ./... --fix
 
-## Regenerate the icons from .media/Retyc_Logo_Blue.png (ImageMagick)
+## Regenerate the icons from .media/Retyc_Logo_Blue.png (ImageMagick), then
+## the Windows resources (exe icon, version 0.0.0, manifest)
 icons:
 	scripts/make-icons.sh
+	$(MAKE) winres
+
+## Regenerate the Windows resources (rsrc_windows_*.syso, committed with
+## version 0.0.0; the release stamps its own version)
+winres:
+	go run ./scripts/winres -version 0.0.0
 
 ## Remove built binaries and artifacts
 clean:

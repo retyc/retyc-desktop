@@ -42,6 +42,21 @@ type Options struct {
 	AccessTTL time.Duration
 	// Now replaces time.Now, for tests.
 	Now func() time.Time
+	// ReadOnly refuses every change (EROFS): the mount is read only
+	// (mount.read_only).
+	ReadOnly bool
+	// LocalFiles are glob patterns (path.Match) on the name of a file
+	// (mount.local_files): a file created under such a name is a local file,
+	// kept in its spool and never sent to the API, until it is removed, the
+	// mount ends, or it is renamed to a name that matches no pattern (it is
+	// sent then). Editors' swap and lock files are the use. The match
+	// ignores case, as Windows names do.
+	LocalFiles []string
+	// OnAuthError is called when an operation meets a refusal of the login
+	// or of the account (401, 403, a refresh refused) or a decryption that
+	// found no identity: the key or the login may have changed (spec
+	// § 8.3). It must return quickly. nil ignores them.
+	OnAuthError func()
 }
 
 // Open flags, as the glue translates them from those of its FUSE layer.

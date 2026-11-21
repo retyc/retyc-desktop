@@ -38,6 +38,11 @@ type Sealer interface {
 	Open(purpose string, sealed []byte) ([]byte, error)
 }
 
+// ErrUnavailable wraps every failure of the vault but an empty slot
+// (os.ErrNotExist): it could not be read, opened, written or wiped. The
+// secrets may still be there; the caller must not take it for "logged out".
+var ErrUnavailable = errors.New("vault unavailable")
+
 // ErrSealer wraps a sealed file that names another Sealer than the vault's:
 // it can be opened once that protection is available again.
 var ErrSealer = errors.New("sealed by another protection")
@@ -117,9 +122,30 @@ func (v *Vault) SaveIdentity(id *Identity) error { return v.save(identityFile, i
 // DeleteIdentity removes the stored identity; none is no error.
 func (v *Vault) DeleteIdentity() error { return v.remove(identityFile) }
 
-// Wipe removes the token and the identity.
+// Wipe removes the token and the identity, and the temporary files an
+// interrupted write may have left.
 func (v *Vault) Wipe() error {
-	return errors.Join(v.DeleteIdentity(), v.DeleteToken())
+	err := errors.Join(v.DeleteIdentity(), v.DeleteToken())
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	return errors.Join(err, v.cleanTempsLocked())
+}
+
+// cleanTempsLocked removes the temporary files of writes that did not end
+// (".token.sealed-123"): they hold sealed secrets.
+func (v *Vault) cleanTempsLocked() error {
+	var errs []error
+	for _, name := range []string{tokenFile, identityFile} {
+		temps, _ := filepath.Glob(filepath.Join(v.dir, "."+name+"-*"))
+		for _, tmp := range temps {
+			if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, fmt.Errorf("%w: %w", ErrUnavailable, err))
+			}
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 // Reseal seals the stored secrets again with s, opening them with the
@@ -166,7 +192,7 @@ func (v *Vault) load(name string, dst any) error {
 	defer clear(b)
 	if err := json.Unmarshal(b, dst); err != nil {
 		// The content is a secret: the error does not quote it.
-		return fmt.Errorf("vault %s: unreadable content", name)
+		return fmt.Errorf("%w: %s: unreadable content", ErrUnavailable, name)
 	}
 
 	return nil
@@ -175,19 +201,22 @@ func (v *Vault) load(name string, dst any) error {
 // openLocked returns the plain content of name.
 func (v *Vault) openLocked(name string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(v.dir, name)) //nolint:gosec // G304: a file of the vault, by constant name
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("vault %s: %w", name, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil || env.Version != 1 {
-		return nil, fmt.Errorf("vault %s: not a sealed file", name)
+		return nil, fmt.Errorf("%w: %s: not a sealed file", ErrUnavailable, name)
 	}
 	if env.Sealer != v.sealer.Name() {
-		return nil, fmt.Errorf("vault %s: %w (%s)", name, ErrSealer, env.Sealer)
+		return nil, fmt.Errorf("%w: %s: %w (%s)", ErrUnavailable, name, ErrSealer, env.Sealer)
 	}
 	b, err := v.sealer.Open(name, env.Data)
 	if err != nil {
-		return nil, fmt.Errorf("vault %s: opening: %w", name, err)
+		return nil, fmt.Errorf("%w: %s: opening: %w", ErrUnavailable, name, err)
 	}
 
 	return b, nil
@@ -197,7 +226,7 @@ func (v *Vault) openLocked(name string) ([]byte, error) {
 func (v *Vault) save(name string, src any) error {
 	b, err := json.Marshal(src)
 	if err != nil {
-		return fmt.Errorf("vault %s: encoding: %w", name, err)
+		return fmt.Errorf("%w: %s: encoding: %w", ErrUnavailable, name, err)
 	}
 	defer clear(b)
 	v.mu.Lock()
@@ -206,38 +235,47 @@ func (v *Vault) save(name string, src any) error {
 	return v.writeLocked(name, b)
 }
 
-// writeLocked seals plain into name, through a temporary file renamed over
-// the old one so that an interrupted write never leaves half a secret.
+// writeLocked seals plain into name, through a temporary file synced to
+// disk and renamed over the old one, so that an interrupted write never
+// leaves half a secret. Failures wrap ErrUnavailable.
 func (v *Vault) writeLocked(name string, plain []byte) error {
-	sealed, err := v.sealer.Seal(name, plain)
-	if err != nil {
-		return fmt.Errorf("vault %s: sealing: %w", name, err)
-	}
-	raw, err := json.Marshal(envelope{Version: 1, Sealer: v.sealer.Name(), Data: sealed})
-	if err != nil {
-		return fmt.Errorf("vault %s: encoding: %w", name, err)
-	}
-	if err := os.MkdirAll(v.dir, 0o700); err != nil {
-		return fmt.Errorf("vault: %w", err)
-	}
-	tmp, err := os.CreateTemp(v.dir, "."+name+"-*")
-	if err != nil {
-		return fmt.Errorf("vault %s: %w", name, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-
-		return fmt.Errorf("vault %s: %w", name, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("vault %s: %w", name, err)
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(v.dir, name)); err != nil {
-		return fmt.Errorf("vault %s: %w", name, err)
+	if err := v.writeFileLocked(name, plain); err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}
 
 	return nil
+}
+
+func (v *Vault) writeFileLocked(name string, plain []byte) error {
+	sealed, err := v.sealer.Seal(name, plain)
+	if err != nil {
+		return fmt.Errorf("sealing: %w", err)
+	}
+	raw, err := json.Marshal(envelope{Version: 1, Sealer: v.sealer.Name(), Data: sealed})
+	if err != nil {
+		return fmt.Errorf("encoding: %w", err)
+	}
+	if err := os.MkdirAll(v.dir, 0o700); err != nil {
+		return err
+	}
+	_ = v.cleanTempsLocked()
+	tmp, err := os.CreateTemp(v.dir, "."+name+"-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, err = tmp.Write(raw)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+
+	return os.Rename(tmp.Name(), filepath.Join(v.dir, name))
 }
 
 // remove deletes name; none is no error.
@@ -245,7 +283,7 @@ func (v *Vault) remove(name string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if err := os.Remove(filepath.Join(v.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("vault %s: %w", name, err)
+		return fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}
 
 	return nil

@@ -52,6 +52,10 @@ type openSpool struct {
 	// unlinked: the file was removed while open; the spool is a local file,
 	// no longer registered.
 	unlinked bool
+	// local: a local file (Options.LocalFiles), never sent. The FS holds a
+	// reference on it, dropped when it is unlinked or renamed to a name
+	// that is not local.
+	local bool
 	// closing: the last reference is gone and the spool is being sent and
 	// closed (or Shutdown took it). done is closed once that is over.
 	closing bool
@@ -245,9 +249,13 @@ func (f *FS) forget(sp *openSpool) {
 	close(sp.done)
 }
 
-// send flushes the spool when it is dirty (an unlinked spool never is).
+// send flushes the spool when it is dirty (an unlinked spool never is). A
+// local file is never sent.
 func (f *FS) send(ctx context.Context, sp *openSpool) error {
-	if !sp.spool.Dirty() {
+	f.mu.Lock()
+	local := sp.local
+	f.mu.Unlock()
+	if local || !sp.spool.Dirty() {
 		return nil
 	}
 	if _, err := sp.spool.Flush(ctx); err != nil {
@@ -267,9 +275,9 @@ func (f *FS) sendAndClose(ctx context.Context, sp *openSpool, when string) error
 	}
 	node, _ := sp.spool.Node()
 	f.logf("a file could not be sent at %s, its changes are lost: dataroom %s, node %q: %s",
-		when, sp.drID, node.ID, toErrno(err))
+		when, sp.drID, node.ID, f.errno(err))
 
-	return fmt.Errorf("%w: %s", errUploadLost, toErrno(err))
+	return fmt.Errorf("%w: %s", errUploadLost, f.errno(err))
 }
 
 // errUploadLost is the error of a spool that could not be sent at its
@@ -293,16 +301,19 @@ func (f *FS) spoolsUnderLocked(drID, sub string) []*openSpool {
 // for writing (no spool, registered, unlinked or being sent), it refuses
 // every new open for writing from then on and returns 0. Otherwise it
 // changes nothing and returns the number of files open for writing: the
-// caller reports the unmount refused (spec § 8.4).
+// caller reports the unmount refused (spec § 8.4). Local files do not count:
+// nothing of them would be sent anyway.
 func (f *FS) Seal() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	busy := make(map[*openSpool]bool)
 	for _, sp := range f.spools {
-		busy[sp] = true
+		if !sp.local {
+			busy[sp] = true
+		}
 	}
 	for _, h := range f.handles {
-		if h.sp != nil {
+		if h.sp != nil && !h.sp.local {
 			busy[h.sp] = true
 		}
 	}

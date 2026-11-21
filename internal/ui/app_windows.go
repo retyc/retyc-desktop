@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/settings"
 )
 
 //go:embed frontend
@@ -39,16 +40,36 @@ const UniqueID = "com.retyc.desktop"
 // viewEvent carries the View to the page.
 const viewEvent = "retyc:view"
 
-// quitTimeout bounds the unmount at exit, which sends the files still open.
-const quitTimeout = 2 * time.Minute
+// quitTimeout bounds the unmount at exit when Wails shuts down (the files
+// still open are sent within the drain time of the settings).
+const quitTimeout = 10 * time.Minute
+
+// The sizes of the window: the small screens, and the settings.
+const (
+	winWidth, winHeight           = 440, 600
+	settingsWidth, settingsHeight = 620, 760
+)
 
 // Config configures Run.
 type Config struct {
 	// Agent is the state machine the interface follows; Run starts it.
 	Agent *agent.Agent
+	// Settings holds the settings the « Réglages » screen edits.
+	Settings *settings.Store
+	// SetAPIURL changes the API of the backend (logged out).
+	SetAPIURL func(url string)
+	// ApplyLive applies the settings that take effect at once.
+	ApplyLive func(settings.Config)
+	// ApplyAutostart registers the launch at session start, or removes it.
+	ApplyAutostart func(enabled bool) error
+	// LogsDir is the directory « Ouvrir le dossier des journaux » opens.
+	LogsDir string
+	// DefaultSpoolDir is the spool directory when the settings leave it
+	// empty.
+	DefaultSpoolDir string
 	// WebViewDir is the user data directory of the WebView2.
 	WebViewDir string
-	// Logger receives the messages of Wails.
+	// Logger receives the messages of Wails (NewWailsLogger).
 	Logger *slog.Logger
 	// Logf receives the messages of the interface (no secret, no name).
 	Logf func(format string, args ...any)
@@ -62,8 +83,10 @@ type App struct {
 	tray     *application.SystemTray
 	menu     *application.Menu
 	notifier *notifier
+	win32    win32State
 
-	itemStatus, itemOpenDrive, itemShow, itemLogout *application.MenuItem
+	// items are the menu items by MenuEntry ID.
+	items map[string]*application.MenuItem
 
 	mu      sync.Mutex
 	last    agent.Status
@@ -74,9 +97,11 @@ type App struct {
 	shown bool
 	// offline is whether the tray shows the greyed icon.
 	offline bool
+	// large is whether the window has the size of the settings.
+	large bool
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
-	quitting bool
+	quitting atomic.Bool
 }
 
 // Run runs the interface until the user quits. When another instance runs
@@ -88,7 +113,7 @@ func Run(cfg Config) error {
 		Description: "Retyc Desktop",
 		Icon:        appIcon,
 		Logger:      cfg.Logger,
-		LogLevel:    slog.LevelWarn,
+		LogLevel:    WailsLogLevel,
 		Services: []application.Service{
 			application.NewService(&Bridge{a: a}),
 			application.NewService(a.notifier),
@@ -101,6 +126,7 @@ func Run(cfg Config) error {
 		Windows: application.WindowsOptions{
 			DisableQuitOnLastWindowClosed: true,
 			WebviewUserDataPath:           cfg.WebViewDir,
+			WndProcInterceptor:            a.intercept,
 		},
 		OnShutdown: a.shutdown,
 	})
@@ -108,8 +134,8 @@ func Run(cfg Config) error {
 	a.win = a.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                       "main",
 		Title:                      "Retyc",
-		Width:                      440,
-		Height:                     600,
+		Width:                      winWidth,
+		Height:                     winHeight,
 		DisableResize:              true,
 		Hidden:                     true,
 		URL:                        "/",
@@ -156,17 +182,25 @@ func (a *App) start() {
 	}
 }
 
-// buildTray creates the icon of the notification area and its menu.
+// buildTray creates the icon of the notification area and its menu, from
+// MenuEntries (the menu shown from the keyboard is made from them too).
 func (a *App) buildTray() {
 	a.menu = a.app.NewMenu()
-	a.itemStatus = a.menu.Add("Retyc").SetEnabled(false)
-	a.menu.AddSeparator()
-	a.itemOpenDrive = a.menu.Add(MenuOpenDrive).SetEnabled(false).
-		OnClick(func(*application.Context) { a.openDrive() })
-	a.itemShow = a.menu.Add(MenuShowLogin).OnClick(func(*application.Context) { application.InvokeAsync(a.showWindow) })
-	a.itemLogout = a.menu.Add(MenuLogout).OnClick(func(*application.Context) { a.askLogout() })
-	a.menu.AddSeparator()
-	a.menu.Add(MenuQuit).OnClick(func(*application.Context) { a.app.Quit() })
+	a.items = map[string]*application.MenuItem{}
+	for _, e := range MenuEntries(agent.Status{State: agent.Disconnected}) {
+		if e.Separator {
+			a.menu.AddSeparator()
+
+			continue
+		}
+		id := e.ID
+		item := a.menu.Add(e.Label)
+		if id != MenuIDStatus {
+			item.OnClick(func(*application.Context) { a.menuAction(id) })
+		}
+		a.items[id] = item
+	}
+	a.items[MenuIDStatus].SetEnabled(false)
 
 	a.tray = a.app.SystemTray.New()
 	a.tray.SetIcon(trayIcon)
@@ -175,9 +209,25 @@ func (a *App) buildTray() {
 	a.tray.OnClick(a.onTrayClick)
 }
 
+// menuAction runs an item of the menu of the icon.
+func (a *App) menuAction(id string) {
+	switch id {
+	case MenuIDOpenDrive:
+		a.openDrive()
+	case MenuIDShow:
+		a.setOverlay(NoOverlay)
+	case MenuIDSettings:
+		a.setOverlay(SettingsOverlay)
+	case MenuIDLogout:
+		a.setOverlay(ConfirmLogout)
+	case MenuIDQuit:
+		go a.quit(false)
+	}
+}
+
 // onTrayClick opens the drive when it is there, the window otherwise.
 func (a *App) onTrayClick() {
-	if st := a.cfg.Agent.Status(); st.Drive != "" && st.Problem != agent.ProblemFilesOpen {
+	if st := a.cfg.Agent.Status(); st.Drive != "" && st.State == agent.Mounted && st.Problem == agent.NoProblem {
 		a.openDrive()
 
 		return
@@ -188,36 +238,21 @@ func (a *App) onTrayClick() {
 // onStatus follows the agent. It is called in the order of the changes and
 // must return quickly: the work goes to the main thread.
 func (a *App) onStatus(st agent.Status) {
-	a.mu.Lock()
-	if a.quitting {
-		a.mu.Unlock()
-
+	if a.quitting.Load() {
 		return
 	}
+	a.mu.Lock()
 	before := a.last
 	a.last = st
 	started, shown := a.started, a.shown
-	if st.State == agent.Disconnected && st.Activity == agent.Idle {
+	if st.State == agent.Disconnected && st.Activity == agent.Idle && a.overlay != SettingsOverlay {
 		a.overlay = NoOverlay
 	}
+	settingsOpen := a.overlay == SettingsOverlay
 	a.mu.Unlock()
 
-	show, hide := false, false
-	notice := ""
-	switch {
-	case st.State == agent.Mounted && st.Activity == agent.Idle && before.State != agent.Mounted &&
-		st.Problem == agent.NoProblem:
-		// Mounted after the user logged in or typed the passphrase: the
-		// window goes, a notification says where the drive is.
-		if shown {
-			hide, notice = true, MountedNotice(st.Drive)
-		}
-	case started && NeedsWindow(before, st):
-		show = true
-		if !shown {
-			notice = AttentionNotice(st)
-		}
-	}
+	r := ReactTo(before, st, WindowState{Started: started, Shown: shown, Settings: settingsOpen})
+	show, hide, notice := r.Show, r.Hide, r.Notice
 	application.InvokeAsync(func() {
 		a.refresh()
 		switch {
@@ -259,28 +294,43 @@ func (a *App) refresh() {
 		}
 	}
 
-	a.itemStatus.SetLabel(StatusLine(st))
-	a.itemOpenDrive.SetEnabled(st.Drive != "")
-	label := ShowLabel(st)
-	a.itemShow.SetHidden(label == "")
-	if label != "" {
-		a.itemShow.SetLabel(label)
+	for _, e := range MenuEntries(st) {
+		item := a.items[e.ID]
+		if item == nil {
+			continue
+		}
+		item.SetHidden(e.Hidden)
+		if e.Label != "" {
+			item.SetLabel(e.Label)
+		}
+		item.SetEnabled(e.Enabled)
 	}
-	a.itemLogout.SetEnabled(st.State != agent.Disconnected || st.Activity == agent.WaitingLogin)
 	a.tray.SetMenu(a.menu)
 }
 
-// showWindow brings the window to the front. Main thread.
+// showWindow brings the window to the front, at the size of its screen.
+// Main thread.
 func (a *App) showWindow() {
 	a.mu.Lock()
 	a.shown = true
+	large := a.overlay == SettingsOverlay
+	resize := large != a.large
+	a.large = large
 	a.mu.Unlock()
 	a.app.Event.Emit(viewEvent, a.view())
+	if resize {
+		if large {
+			a.win.SetSize(settingsWidth, settingsHeight)
+		} else {
+			a.win.SetSize(winWidth, winHeight)
+		}
+		a.win.Center()
+	}
 	a.win.Show()
 	a.win.Focus()
 }
 
-// hideWindow hides the window, and ends a logout confirmation.
+// hideWindow hides the window, and ends an overlay.
 func (a *App) hideWindow() {
 	a.mu.Lock()
 	a.shown = false
@@ -289,7 +339,7 @@ func (a *App) hideWindow() {
 	a.win.Hide()
 }
 
-// setOverlay changes the overlay and shows it.
+// setOverlay changes the overlay and shows the window.
 func (a *App) setOverlay(o Overlay) {
 	a.mu.Lock()
 	a.overlay = o
@@ -297,33 +347,90 @@ func (a *App) setOverlay(o Overlay) {
 	application.InvokeAsync(a.showWindow)
 }
 
-// askLogout shows the logout confirmation.
-func (a *App) askLogout() { a.setOverlay(ConfirmLogout) }
+// closeOverlay ends an overlay: the window goes when the drive is mounted
+// and nothing needs the user.
+func (a *App) closeOverlay() {
+	a.setOverlay(NoOverlay)
+	if st := a.cfg.Agent.Status(); st.State == agent.Mounted && st.Problem == agent.NoProblem {
+		application.InvokeAsync(a.hideWindow)
+	}
+}
 
 // logout logs out; files open for writing are asked about.
 func (a *App) logout(force bool) {
 	a.setOverlay(NoOverlay)
 	err := a.cfg.Agent.Logout(force)
 	switch {
+	case errors.Is(err, agent.ErrLocalFiles):
+		a.setOverlay(BusyLogout | OverlayLocal)
+
+		return
 	case errors.Is(err, agent.ErrBusy):
 		a.setOverlay(BusyLogout)
-	case err != nil:
-		a.cfg.Logf("ui: logout failed")
-		application.InvokeAsync(a.refresh)
-	default:
-		application.InvokeAsync(a.refresh)
+
+		return
 	}
+	if err != nil {
+		a.cfg.Logf("ui: logout did not complete")
+	}
+	application.InvokeAsync(a.refresh)
+}
+
+// remount mounts the drive again (settings of the next mount); files open
+// for writing are asked about.
+func (a *App) remount(force bool) {
+	a.setOverlay(NoOverlay)
+	err := a.cfg.Agent.Remount(force)
+	switch {
+	case errors.Is(err, agent.ErrLocalFiles):
+		a.setOverlay(BusyRemount | OverlayLocal)
+	case errors.Is(err, agent.ErrOffline):
+		// Refused: the drive could not come back. The window says
+		// Retyc is offline.
+	case errors.Is(err, agent.ErrBusy):
+		a.setOverlay(BusyRemount)
+	case err == nil:
+		application.InvokeAsync(a.hideWindow)
+	default:
+		a.cfg.Logf("ui: remount did not complete")
+	}
+}
+
+// quit unmounts and exits: files open for writing are asked about (spec
+// § 8.4, never forced in silence). It runs off the main thread; the agent's
+// status (Démontage du lecteur…) tells the user meanwhile.
+func (a *App) quit(force bool) {
+	if force {
+		// Sending the files may take a while: show it.
+		a.setOverlay(NoOverlay)
+	}
+	switch err := a.cfg.Agent.Stop(force); {
+	case errors.Is(err, agent.ErrLocalFiles):
+		a.setOverlay(BusyQuit | OverlayLocal)
+
+		return
+	case errors.Is(err, agent.ErrBusy):
+		a.setOverlay(BusyQuit)
+
+		return
+	}
+	a.quitting.Store(true)
+	a.app.Quit()
 }
 
 // openDrive opens Explorer on the drive.
 func (a *App) openDrive() {
-	drive := a.cfg.Agent.Status().Drive
-	if drive == "" {
+	a.explore(a.cfg.Agent.Status().Drive + `\`)
+}
+
+// explore opens Explorer on dir.
+func (a *App) explore(dir string) {
+	if dir == `\` || dir == "" {
 		return
 	}
 	// explorer.exe exits with 1 even when it opened the folder.
-	//nolint:gosec // G204: the drive letter the mount chose
-	if err := exec.CommandContext(context.Background(), "explorer.exe", drive+`\`).Start(); err != nil {
+	//nolint:gosec // G204: the drive letter the mount chose, or the agent's own folder
+	if err := exec.CommandContext(context.Background(), "explorer.exe", dir).Start(); err != nil {
 		a.cfg.Logf("ui: opening Explorer failed")
 	}
 }
@@ -363,56 +470,42 @@ func (a *App) action(id string) {
 	case ActClose:
 		application.InvokeAsync(a.hideWindow)
 	default:
-		a.logoutAction(id)
+		a.overlayAction(id)
 	}
 }
 
-// logoutAction runs an action of the logout screens.
-func (a *App) logoutAction(id string) {
+// overlayAction runs an action of the logout, remount and exit screens.
+func (a *App) overlayAction(id string) {
 	switch id {
 	case ActLogout:
-		a.askLogout()
+		a.setOverlay(ConfirmLogout)
 	case ActLogoutConfirm:
 		a.logout(false)
 	case ActLogoutForce:
 		a.logout(true)
-	case ActLogoutCancel:
-		a.setOverlay(NoOverlay)
-		if st := a.cfg.Agent.Status(); st.State == agent.Mounted && st.Problem == agent.NoProblem {
-			application.InvokeAsync(a.hideWindow)
-		}
+	case ActRemount:
+		a.remount(false)
+	case ActRemountForce:
+		a.remount(true)
+	case ActQuitRetry:
+		a.quit(false)
+	case ActQuitForce:
+		a.quit(true)
+	case ActLogoutCancel, ActCancel:
+		a.closeOverlay()
+	case ActOpenLogs:
+		a.explore(a.cfg.LogsDir)
 	}
 }
 
-// shutdown runs when the application quits: the drive is unmounted.
+// shutdown runs when the application quits: the drive is unmounted, if the
+// exit did not do it already.
 func (a *App) shutdown() {
-	a.mu.Lock()
-	a.quitting = true
-	a.mu.Unlock()
+	a.quitting.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), quitTimeout)
 	defer cancel()
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at exit did not complete")
-	}
-}
-
-// Bridge is the service the page calls. Every exported method is callable
-// from the page: keep it to these.
-type Bridge struct {
-	a *App
-}
-
-// View returns what the window shows now.
-func (b *Bridge) View() View { return b.a.view() }
-
-// Action runs an action of the window (the Act… IDs).
-func (b *Bridge) Action(id string) { b.a.action(id) }
-
-// Unlock unlocks the key with passphrase. The outcome comes as a new View.
-func (b *Bridge) Unlock(passphrase string) {
-	p := []byte(passphrase)
-	if err := b.a.cfg.Agent.Unlock(p); err != nil && !errors.Is(err, agent.ErrWrongPassphrase) {
-		b.a.cfg.Logf("ui: unlock did not complete")
 	}
 }
 

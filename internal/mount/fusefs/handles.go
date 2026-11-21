@@ -61,7 +61,7 @@ func (f *FS) open(p string, flags int) (Errno, uint64, error) {
 	ctx := f.ctx
 	t, err := f.resolve(ctx, p)
 	if err != nil {
-		return toErrno(err), NoHandle, err
+		return f.errno(err), NoHandle, err
 	}
 	if t.isDir() {
 		return EISDIR, NoHandle, nil
@@ -75,7 +75,7 @@ func (f *FS) open(p string, flags int) (Errno, uint64, error) {
 	if write || t.sp != nil {
 		sp, err := f.joinSpool(ctx, t, flags&FlagTrunc != 0, false, false)
 		if err != nil {
-			return toErrno(err), NoHandle, err
+			return f.errno(err), NoHandle, err
 		}
 
 		return OK, f.addHandle(&handle{
@@ -84,7 +84,7 @@ func (f *FS) open(p string, flags int) (Errno, uint64, error) {
 	}
 	file, err := f.tree.Open(ctx, t.drID, t.node)
 	if err != nil {
-		return toErrno(err), NoHandle, nil
+		return f.errno(err), NoHandle, nil
 	}
 
 	return OK, f.addHandle(&handle{drID: t.drID, sub: t.sub, file: file}), nil
@@ -116,7 +116,7 @@ func (f *FS) create(p string, flags int) (Errno, uint64, error) {
 	case err == nil:
 		return f.open(p, flags|FlagWrite|FlagTrunc)
 	case !errors.Is(err, vfs.ErrNotExist):
-		return toErrno(err), NoHandle, nil
+		return f.errno(err), NoHandle, nil
 	}
 	parent, name, e := f.resolveParent(ctx, p)
 	if e != OK {
@@ -128,7 +128,10 @@ func (f *FS) create(p string, flags int) (Errno, uint64, error) {
 	t = target{kind: kindNode, drID: parent.drID, drName: parent.drName, sub: path.Join(parent.sub, name)}
 	sp, err := f.joinSpool(ctx, t, true, true, flags&FlagExcl != 0)
 	if err != nil {
-		return toErrno(err), NoHandle, err
+		return f.errno(err), NoHandle, err
+	}
+	if f.isLocal(name) {
+		f.makeLocal(sp)
 	}
 
 	return OK, f.addHandle(&handle{
@@ -151,7 +154,7 @@ func (f *FS) Read(_ string, buff []byte, ofst int64, fh uint64) int {
 		n, err = h.file.ReadAtContext(f.ctx, buff, ofst)
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
-		return -int(toErrno(err))
+		return -int(f.errno(err))
 	}
 
 	return n
@@ -169,7 +172,7 @@ func (f *FS) Write(_ string, buff []byte, ofst int64, fh uint64) int {
 	}
 	n, err := h.sp.spool.WriteAt(buff, ofst)
 	if n == 0 && err != nil {
-		return -int(toErrno(err))
+		return -int(f.errno(err))
 	}
 
 	return n
@@ -187,7 +190,7 @@ func (f *FS) Flush(_ string, fh uint64) Errno {
 	if h.sp == nil || !h.writable {
 		return OK
 	}
-	e := toErrno(f.send(f.ctx, h.sp))
+	e := f.errno(f.send(f.ctx, h.sp))
 	if e != OK {
 		// WinFsp flushes from Close, whose result no program sees.
 		node, _ := h.sp.spool.Node()
@@ -247,7 +250,7 @@ func (f *FS) Getattr(p string, st *Stat, fh uint64) Errno {
 	}
 	t, err := f.resolve(f.ctx, p)
 	if err != nil {
-		return toErrno(err)
+		return f.errno(err)
 	}
 	*st = targetStat(t)
 
@@ -310,7 +313,7 @@ func (f *FS) Truncate(p string, size int64, fh uint64) Errno {
 				return EBADF
 			}
 
-			return toErrno(h.sp.spool.Truncate(size))
+			return f.errno(h.sp.spool.Truncate(size))
 		}
 	}
 	for range maxAttempts {
@@ -329,7 +332,7 @@ func (f *FS) truncate(p string, size int64) (Errno, error) {
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err), nil
+		return f.errno(err), nil
 	case t.isDir():
 		return EISDIR, nil
 	case t.sp == nil && t.node.Size == size:
@@ -340,13 +343,13 @@ func (f *FS) truncate(p string, size int64) (Errno, error) {
 	}
 	sp, err := f.joinSpool(ctx, t, size == 0, false, false)
 	if err != nil {
-		return toErrno(err), err
+		return f.errno(err), err
 	}
 	if err := sp.spool.Truncate(size); err != nil {
 		_ = f.dropRef(ctx, sp)
 
-		return toErrno(err), nil
+		return f.errno(err), nil
 	}
 
-	return toErrno(f.dropRef(ctx, sp)), nil
+	return f.errno(f.dropRef(ctx, sp)), nil
 }

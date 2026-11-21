@@ -26,6 +26,7 @@ import (
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
+	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -47,6 +48,8 @@ type fakeIDP struct {
 	pending        int    // polls answered authorization_pending before the token
 	pollError      string // OAuth error answered to the polls instead
 	refreshError   string // OAuth error answered to the refreshes
+	refreshStatus  int    // a status without OAuth error answered to them (a proxy)
+	verifyURL      string // replaces the verification URLs when set
 	accessTokens   map[string]bool
 	issued         int
 	revoked        []string
@@ -138,11 +141,15 @@ func (f *fakeIDP) discovery(w http.ResponseWriter, _ *http.Request) {
 
 func (f *fakeIDP) device(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	f.with(func(f *fakeIDP) { f.scope = r.PostForm.Get("scope") })
+	verify := ""
+	f.with(func(f *fakeIDP) { f.scope, verify = r.PostForm.Get("scope"), f.verifyURL })
+	if verify == "" {
+		verify = f.srv.URL + "/realm/verify"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"device_code": "dev-code", "user_code": "WXYZ-1234",
-		"verification_uri":          f.srv.URL + "/realm/verify",
-		"verification_uri_complete": f.srv.URL + "/realm/verify?user_code=WXYZ-1234",
+		"verification_uri":          verify,
+		"verification_uri_complete": verify + "?user_code=WXYZ-1234",
 		"expires_in":                600, "interval": 1,
 	})
 }
@@ -177,6 +184,12 @@ func (f *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, f.issue())
 	case "refresh_token":
+		if f.refreshStatus != 0 {
+			w.WriteHeader(f.refreshStatus)
+			_, _ = w.Write([]byte("<html>proxy</html>"))
+
+			return
+		}
 		if f.refreshError != "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": f.refreshError})
 
@@ -260,14 +273,21 @@ type fakeMounter struct {
 	mu      sync.Mutex
 	mounted bool
 	busy    bool
+	// stuck makes Unmount time out with WinFsp not stopping.
+	stuck bool
+	opts  MountOptions
+	point string // the point asked by the last Mount
 }
 
-func (m *fakeMounter) Mount(context.Context, string) (string, error) {
+func (m *fakeMounter) Mount(_ context.Context, point string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.mounted = true
+	m.mounted, m.point = true, point
+	if point == "" {
+		point = string(m.opts.FirstDrive) + ":"
+	}
 
-	return "R:", nil
+	return point, nil
 }
 
 func (m *fakeMounter) Unmount(_ context.Context, force bool) error {
@@ -279,12 +299,45 @@ func (m *fakeMounter) Unmount(_ context.Context, force bool) error {
 	if m.busy && !force {
 		return mount.ErrBusy
 	}
+	if m.stuck {
+		return errors.New("unmount: WinFsp did not stop")
+	}
 	m.mounted = false
 
 	return nil
 }
 
-func (m *fakeMounter) State() (mount.State, error) { return mount.Unmounted, nil }
+func (m *fakeMounter) State() (mount.State, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.mounted && m.stuck:
+		return mount.Unmounting, nil
+	case m.mounted:
+		return mount.Mounted, nil
+	}
+
+	return mount.Unmounted, nil
+}
+
+// memDrives is a DriveMemory in memory.
+type memDrives struct {
+	mu   sync.Mutex
+	last string
+}
+
+func (d *memDrives) LastDrive() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.last
+}
+
+func (d *memDrives) SetLastDrive(drive string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.last = drive
+}
 
 // env is a Backend over a fake identity provider and a vault.
 type env struct {
@@ -292,8 +345,18 @@ type env struct {
 	vault   *vault.Vault
 	backend *Backend
 	mounter *fakeMounter
+	drives  *memDrives
+	cfg     settings.Config
+	cfgMu   sync.Mutex
 	log     *strings.Builder
 	logMu   *sync.Mutex
+}
+
+func (e *env) settings() settings.Config {
+	e.cfgMu.Lock()
+	defer e.cfgMu.Unlock()
+
+	return e.cfg
 }
 
 func newEnv(t *testing.T, idp *fakeIDP, v *vault.Vault) *env {
@@ -301,12 +364,21 @@ func newEnv(t *testing.T, idp *fakeIDP, v *vault.Vault) *env {
 	if v == nil {
 		v = vault.New(filepath.Join(t.TempDir(), "vault"), newSealer(t))
 	}
-	e := &env{idp: idp, vault: v, mounter: &fakeMounter{}, log: &strings.Builder{}, logMu: &sync.Mutex{}}
+	e := &env{
+		idp: idp, vault: v, mounter: &fakeMounter{}, drives: &memDrives{}, cfg: settings.Defaults(),
+		log: &strings.Builder{}, logMu: &sync.Mutex{},
+	}
 	e.backend = New(Config{
 		APIURL: idp.srv.URL, UserAgent: "retyc-desktop/test", Vault: v,
 		HTTPClient:   &http.Client{Timeout: 5 * time.Second},
 		PollInterval: time.Millisecond,
-		NewMounter: func(*vfs.FS, func(string, ...any)) mount.Mounter {
+		Settings:     e.settings,
+		Drives:       e.drives,
+		NewMounter: func(_ *vfs.FS, opts MountOptions) mount.Mounter {
+			e.mounter.mu.Lock()
+			e.mounter.opts = opts
+			e.mounter.mu.Unlock()
+
 			return e.mounter
 		},
 		Logf: func(format string, args ...any) {
@@ -722,5 +794,246 @@ func TestAgentEndToEnd(t *testing.T) {
 		if strings.Contains(e.log.String(), secret) {
 			t.Fatalf("the log carries %q:\n%s", secret, e.log.String())
 		}
+	}
+}
+
+func TestRefreshRefusedByAProxyIsOffline(t *testing.T) {
+	// A 4xx without an OAuth error comes from whatever stands in between:
+	// nothing is wiped.
+	idp := newFakeIDP(t)
+	idp.with(func(f *fakeIDP) { f.refreshStatus = http.StatusForbidden })
+	e := newEnv(t, idp, nil)
+	expired := &oauth2.Token{AccessToken: "old", RefreshToken: refreshToken, Expiry: time.Now().Add(-time.Hour)}
+	if err := e.vault.SaveToken(expired); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.backend.Resume(ctx(t))
+	if !errors.Is(err, agent.ErrOffline) || errors.Is(err, agent.ErrSessionEnded) {
+		t.Fatalf("Resume = %v, want ErrOffline", err)
+	}
+}
+
+func TestRefreshedTokenNotStoredIsVault(t *testing.T) {
+	// The refresh works but the vault cannot store its token: a vault
+	// problem, not "logged out".
+	if os.Getuid() == 0 {
+		t.Skip("root writes in a read-only directory")
+	}
+	idp := newFakeIDP(t)
+	dir := filepath.Join(t.TempDir(), "vault")
+	e := newEnv(t, idp, vault.New(dir, newSealer(t)))
+	expired := &oauth2.Token{AccessToken: "old", RefreshToken: refreshToken, Expiry: time.Now().Add(-time.Hour)}
+	if err := e.vault.SaveToken(expired); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: the test's temporary directory
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: idem
+	if _, err := e.backend.Resume(ctx(t)); !errors.Is(err, agent.ErrVault) || errors.Is(err, agent.ErrSessionEnded) {
+		t.Fatalf("Resume = %v, want ErrVault", err)
+	}
+}
+
+func TestPersistent401EndsTheSession(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	s := e.login(t)
+	// Every access token is refused, the refresh works.
+	idp.with(func(f *fakeIDP) { f.keyStatus = http.StatusUnauthorized })
+	if err := s.CheckKey(ctx(t)); !errors.Is(err, agent.ErrSessionEnded) {
+		t.Fatalf("CheckKey = %v", err)
+	}
+	idp.with(func(f *fakeIDP) { f.keyStatus = http.StatusForbidden })
+	if err := s.CheckKey(ctx(t)); !errors.Is(err, agent.ErrForbidden) {
+		t.Fatalf("CheckKey = %v", err)
+	}
+}
+
+func TestVerificationURLMustBeHTTPS(t *testing.T) {
+	idp := newFakeIDP(t)
+	idp.with(func(f *fakeIDP) { f.verifyURL = "http://idp.example.test/verify" })
+	e := newEnv(t, idp, nil)
+	if _, err := e.backend.StartLogin(ctx(t)); err == nil {
+		t.Fatal("an http verification page was accepted")
+	}
+	idp.with(func(f *fakeIDP) { f.verifyURL = "javascript:alert(1)" })
+	if _, err := e.backend.StartLogin(ctx(t)); err == nil {
+		t.Fatal("a javascript: verification page was accepted")
+	}
+}
+
+func TestAbandonedApprovalIsRevokedNotStored(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	l, err := e.backend.StartLogin(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dl := l.(*deviceLogin)
+	tok := &oauth2.Token{AccessToken: "a", RefreshToken: refreshToken}
+	dl.revoke(tok)
+	idp.with(func(f *fakeIDP) {
+		if len(f.revoked) != 1 {
+			t.Fatalf("revoked = %v", f.revoked)
+		}
+	})
+	if _, err := e.vault.LoadToken(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a token was stored: %v", err)
+	}
+}
+
+func TestRevokeStored(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	if err := e.backend.RevokeStored(ctx(t)); err != nil {
+		t.Fatalf("RevokeStored without token = %v", err)
+	}
+	e.login(t)
+	if err := e.backend.RevokeStored(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	idp.with(func(f *fakeIDP) {
+		if len(f.revoked) != 1 || f.revoked[0] != refreshToken {
+			t.Fatalf("revoked = %v", f.revoked)
+		}
+	})
+}
+
+func TestMountFollowsTheSettings(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	s := e.login(t)
+	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
+		t.Fatal(err)
+	}
+	// Automatic: from R:, then the letter remembered.
+	if p, err := s.Mount(ctx(t)); err != nil || p != "R:" || e.drives.LastDrive() != "R:" {
+		t.Fatalf("Mount = %q, %v; remembered %q", p, err, e.drives.LastDrive())
+	}
+	if err := s.Unmount(ctx(t), false); err != nil {
+		t.Fatal(err)
+	}
+	e.drives.SetLastDrive("S:")
+	e.cfgMu.Lock()
+	e.cfg.Mount.ReadOnly = true
+	e.cfg.Mount.LocalFiles = []string{"~$*"}
+	e.cfgMu.Unlock()
+	if err := s.Unlock(ctx(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Mount(ctx(t)); err != nil || p != "S:" {
+		t.Fatalf("Mount = %q, %v; want the remembered S:", p, err)
+	}
+	e.mounter.mu.Lock()
+	opts := e.mounter.opts
+	e.mounter.mu.Unlock()
+	if !opts.ReadOnly || len(opts.LocalFiles) != 1 {
+		t.Fatalf("mount options = %+v", opts)
+	}
+	if err := s.Unmount(ctx(t), false); err != nil {
+		t.Fatal(err)
+	}
+	// A fixed letter is asked as is.
+	e.cfgMu.Lock()
+	e.cfg.Desktop.Drive = "T:"
+	e.cfgMu.Unlock()
+	if err := s.Unlock(ctx(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Mount(ctx(t)); err != nil || p != "T:" || e.mounter.point != "T:" {
+		t.Fatalf("Mount = %q, %v", p, err)
+	}
+	if e.drives.LastDrive() != "S:" {
+		t.Fatal("a fixed letter was remembered as the automatic one")
+	}
+}
+
+func TestUnmountThatDoesNotStopKeepsTheDrive(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	s := e.login(t)
+	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mount(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.mounter.mu.Lock()
+	e.mounter.stuck = true
+	e.mounter.mu.Unlock()
+	short, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := s.Unmount(short, true); !errors.Is(err, agent.ErrUnmountFailed) {
+		t.Fatalf("Unmount = %v", err)
+	}
+	if _, err := s.Mount(ctx(t)); !errors.Is(err, mount.ErrAlreadyMounted) {
+		t.Fatalf("Mount while the drive may still be there = %v", err)
+	}
+	e.mounter.mu.Lock()
+	e.mounter.stuck = false
+	e.mounter.mu.Unlock()
+	if err := s.Unmount(ctx(t), true); err != nil {
+		t.Fatalf("Unmount again = %v", err)
+	}
+	if s.Mounted() {
+		t.Fatal("Mounted after Unmount")
+	}
+}
+
+func TestMountReportsAuthErrors(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	s := e.login(t)
+	var asked int
+	e.backend.SetOnSuspect(func() { asked++ })
+	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mount(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
+	e.mounter.mu.Lock()
+	hook := e.mounter.opts.OnAuthError
+	e.mounter.mu.Unlock()
+	if hook == nil {
+		t.Fatal("the mount has no hook for authentication errors")
+	}
+	hook()
+	if asked != 1 {
+		t.Fatalf("asked %d times", asked)
+	}
+}
+
+func TestMountChecksTheSpoolDir(t *testing.T) {
+	idp := newFakeIDP(t)
+	e := newEnv(t, idp, nil)
+	s := e.login(t)
+	missing := filepath.Join(t.TempDir(), "spool")
+	e.backend.cfg.DefaultSpoolDir = missing
+	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mount(ctx(t)); err != nil {
+		t.Fatalf("Mount = %v", err)
+	}
+	if fi, err := os.Stat(missing); err != nil || !fi.IsDir() {
+		t.Fatalf("the spool directory was not created: %v", err)
+	}
+	if err := s.Unmount(ctx(t), false); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.cfgMu.Lock()
+	e.cfg.Mount.SpoolDir = file
+	e.cfgMu.Unlock()
+	if err := s.Unlock(ctx(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mount(ctx(t)); !errors.Is(err, agent.ErrSpool) {
+		t.Fatalf("Mount over a file = %v", err)
 	}
 }

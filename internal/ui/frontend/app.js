@@ -1,19 +1,33 @@
 // The window of Retyc Desktop. It renders the View the agent sends (every
 // text comes from Go, internal/ui/view.go) and sends back the actions.
 import { Call, Events } from "/wails/runtime.js";
+import { createSettings } from "./settings.js";
 
 const bridge = "github.com/retyc/retyc-desktop/internal/ui.Bridge";
 const call = (method, ...args) => Call.ByName(`${bridge}.${method}`, ...args);
 
 const $ = (id) => document.getElementById(id);
 const card = $("card");
+const settingsCard = $("settings");
 const passphrase = $("passphrase");
+const settings = createSettings(call);
 let current = null;
 
 function render(view) {
   if (!view) return;
   const screenChanged = !current || current.screen !== view.screen || current.title !== view.title;
   current = view;
+
+  // The settings screen keeps what is being typed: it is drawn once, when
+  // it opens.
+  const inSettings = view.screen === "settings";
+  settingsCard.hidden = !inSettings;
+  document.body.classList.toggle("scroll", inSettings);
+  if (inSettings) {
+    card.hidden = true;
+    if (screenChanged) settings.open();
+    return;
+  }
 
   card.dataset.screen = view.screen;
   card.hidden = false;
@@ -104,7 +118,9 @@ for (const ev of ["mouseup", "mouseleave"]) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") call("Action", "close");
+  if (e.key !== "Escape") return;
+  if (current && current.screen === "settings") call("CloseSettings");
+  else call("Action", "close");
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 

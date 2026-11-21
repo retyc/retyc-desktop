@@ -14,7 +14,7 @@ import (
 
 // platformMounter has no mount to offer outside Windows yet: FUSE-T and the
 // Linux driver come with lots 4 and 5.
-func platformMounter(*vfs.FS, func(format string, args ...any)) mount.Mounter {
+func platformMounter(*vfs.FS, MountOptions) mount.Mounter {
 	return unsupported{}
 }
 

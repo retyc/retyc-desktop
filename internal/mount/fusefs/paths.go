@@ -221,7 +221,7 @@ func (f *FS) resolveParent(ctx context.Context, p string) (target, string, Errno
 	}
 	parent, err := f.resolve(ctx, "/"+strings.Join(comps[:len(comps)-1], "/"))
 	if err != nil {
-		return target{}, "", toErrno(err)
+		return target{}, "", f.errno(err)
 	}
 	if !parent.isDir() {
 		return target{}, "", ENOTDIR
@@ -247,6 +247,9 @@ type accessEntry struct {
 // EROFS ("write protected"). The answer is kept for Options.AccessTTL. When
 // the API cannot tell, the write goes on and the API decides.
 func (f *FS) writable(ctx context.Context, drID string) Errno {
+	if f.opts.ReadOnly {
+		return EROFS
+	}
 	now := f.opts.Now()
 	f.mu.Lock()
 	e, ok := f.access.entries[drID]
@@ -254,7 +257,7 @@ func (f *FS) writable(ctx context.Context, drID string) Errno {
 	if !ok || now.Sub(e.at) >= f.opts.AccessTTL {
 		a, err := f.tree.Access(ctx, drID)
 		if err != nil {
-			f.logf("the access of dataroom %s could not be read, writes are let through: %s", drID, toErrno(err))
+			f.logf("the access of dataroom %s could not be read, writes are let through: %s", drID, f.errno(err))
 
 			return OK
 		}

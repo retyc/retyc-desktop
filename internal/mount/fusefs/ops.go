@@ -18,7 +18,7 @@ import (
 func (f *FS) Getpath(p string, _ uint64) (Errno, string) {
 	t, err := f.resolve(f.ctx, p)
 	if err != nil {
-		return toErrno(err), ""
+		return f.errno(err), ""
 	}
 
 	return OK, t.fullPath()
@@ -30,7 +30,7 @@ func (f *FS) Opendir(p string) (Errno, uint64) {
 	t, err := f.resolve(f.ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err), NoHandle
+		return f.errno(err), NoHandle
 	case !t.isDir():
 		return ENOTDIR, NoHandle
 	}
@@ -54,7 +54,7 @@ func (f *FS) Readdir(p string, fill func(name string, st *Stat, ofst int64) bool
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err)
+		return f.errno(err)
 	case !t.isDir():
 		return ENOTDIR
 	}
@@ -67,7 +67,7 @@ func (f *FS) Readdir(p string, fill func(name string, st *Stat, ofst int64) bool
 	}
 	nodes, err := f.tree.ReadDir(ctx, t.drID, t.sub)
 	if err != nil {
-		return toErrno(err)
+		return f.errno(err)
 	}
 	listed := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
@@ -97,7 +97,7 @@ func (f *FS) Readdir(p string, fill func(name string, st *Stat, ofst int64) bool
 func (f *FS) readRoot(ctx context.Context, fill func(name string, st *Stat, ofst int64) bool) Errno {
 	list, err := f.tree.Datarooms(ctx)
 	if err != nil {
-		return toErrno(err)
+		return f.errno(err)
 	}
 	for _, dr := range list {
 		if !validName(dr.DisplayName) {
@@ -144,7 +144,7 @@ func (f *FS) Mkdir(p string, _ uint32) Errno {
 	case err == nil:
 		return EEXIST
 	case !errors.Is(err, vfs.ErrNotExist):
-		return toErrno(err)
+		return f.errno(err)
 	}
 	parent, name, e := f.resolveParent(ctx, p)
 	if e != OK {
@@ -155,7 +155,7 @@ func (f *FS) Mkdir(p string, _ uint32) Errno {
 	}
 	_, err := f.tree.Mkdir(ctx, parent.drID, path.Join(parent.sub, name))
 
-	return toErrno(err)
+	return f.errno(err)
 }
 
 // Rmdir removes the empty folder at p. A dataroom is never removed here.
@@ -164,7 +164,7 @@ func (f *FS) Rmdir(p string) Errno {
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err)
+		return f.errno(err)
 	case t.kind != kindNode:
 		return EACCES
 	case !t.isDir():
@@ -173,8 +173,15 @@ func (f *FS) Rmdir(p string) Errno {
 	if e := f.writable(ctx, t.drID); e != OK {
 		return e
 	}
+	f.mu.Lock()
+	inside := len(f.spoolsUnderLocked(t.drID, t.sub)) > 0
+	f.mu.Unlock()
+	if inside {
+		// Files being written, or local files, that the API does not hold.
+		return ENOTEMPTY
+	}
 
-	return f.logged("rmdir", t.drID, toErrno(f.tree.Remove(ctx, t.drID, t.sub, false)))
+	return f.logged("rmdir", t.drID, f.errno(f.tree.Remove(ctx, t.drID, t.sub, false)))
 }
 
 // logged reports a failure of an operation whose result WinFsp does not
@@ -210,7 +217,7 @@ func (f *FS) unlink(p string) (Errno, error) {
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err), nil
+		return f.errno(err), nil
 	case t.isDir():
 		return EISDIR, nil
 	}
@@ -218,18 +225,18 @@ func (f *FS) unlink(p string) (Errno, error) {
 		return e, nil
 	}
 	if t.sp == nil {
-		return f.logged("unlink", t.drID, toErrno(f.tree.Remove(ctx, t.drID, t.sub, false))), nil
+		return f.logged("unlink", t.drID, f.errno(f.tree.Remove(ctx, t.drID, t.sub, false))), nil
 	}
 	// Pinned, the spool cannot be closed (and its file created by its last
 	// flush) before it is told it was unlinked: Unlinked cancels a flush in
 	// flight, or deletes what one created.
 	if err := f.pin(t.sp, t.sub); err != nil {
-		return toErrno(err), err
+		return f.errno(err), err
 	}
 	defer func() { _ = f.dropRef(ctx, t.sp) }()
 	if _, exists := t.sp.spool.Node(); exists {
 		if err := f.tree.Remove(ctx, t.drID, t.sub, false); err != nil {
-			return f.logged("unlink", t.drID, toErrno(err)), nil
+			return f.logged("unlink", t.drID, f.errno(err)), nil
 		}
 	}
 	t.sp.spool.Unlinked()
@@ -239,7 +246,12 @@ func (f *FS) unlink(p string) (Errno, error) {
 	if f.spools[key] == t.sp {
 		delete(f.spools, key)
 	}
+	wasLocal := t.sp.local
+	t.sp.local = false
 	f.mu.Unlock()
+	if wasLocal {
+		_ = f.dropRef(ctx, t.sp)
+	}
 
 	return OK, nil
 }
@@ -267,7 +279,7 @@ func (f *FS) rename(oldpath, newpath string) (Errno, error) {
 	ctx := f.ctx
 	src, err := f.resolve(ctx, oldpath)
 	if err != nil {
-		return toErrno(err), nil
+		return f.errno(err), nil
 	}
 	if src.kind != kindNode {
 		return EACCES, nil
@@ -282,25 +294,35 @@ func (f *FS) rename(oldpath, newpath string) (Errno, error) {
 	if e := f.writable(ctx, src.drID); e != OK {
 		return e, nil
 	}
-	dst, err := f.renameDestination(ctx, src, newpath, path.Join(parent.sub, name))
+	dst, held, err := f.renameDestination(ctx, src, newpath, path.Join(parent.sub, name))
 	if err != nil {
-		return toErrno(err), nil
+		return f.errno(err), nil
 	}
 	if dst == src.sub {
 		return OK, nil
 	}
-	if f.spoolAt(src.drID, dst) != nil {
-		// The destination is being written here: replacing it would leave
-		// its handles writing a file that no longer exists.
-		return EBUSY, nil
+	if over := f.spoolAt(src.drID, dst); over != nil {
+		f.mu.Lock()
+		local := over.local
+		f.mu.Unlock()
+		if !local {
+			// The destination is being written here: replacing it would
+			// leave its handles writing a file that no longer exists.
+			return EBUSY, nil
+		}
+		// A local file there is replaced, at no request.
+		f.discardLocal(ctx, over)
 	}
 	if src.sp != nil {
-		err := f.renameSpool(ctx, src, dst)
+		err := f.renameSpool(ctx, src, dst, held)
+		if errors.Is(err, errStale) {
+			return OK, err
+		}
 
-		return toErrno(err), err
+		return f.errno(err), nil
 	}
 	if err := f.tree.Rename(ctx, src.drID, src.sub, dst, true); err != nil {
-		return toErrno(err), nil
+		return f.errno(err), nil
 	}
 	f.moveSpools(src.drID, src.sub, dst)
 
@@ -310,20 +332,24 @@ func (f *FS) rename(oldpath, newpath string) (Errno, error) {
 // renameDestination returns the path a rename of src to newpath goes to:
 // asked, the path of the parent as stored joined with the name as given;
 // the stored path of a file that newpath names in another case, unless that
-// file is src.
-func (f *FS) renameDestination(ctx context.Context, src target, newpath, asked string) (string, error) {
+// file is src. held reports that the API holds a node at that path.
+func (f *FS) renameDestination(ctx context.Context, src target, newpath, asked string) (string, bool, error) {
 	dst, err := f.resolve(ctx, newpath)
 	switch {
 	case errors.Is(err, vfs.ErrNotExist):
-		return asked, nil
+		return asked, false, nil
 	case err != nil:
-		return "", err
+		return "", false, err
 	case dst.sub == src.sub || (dst.sp != nil && dst.sp == src.sp) ||
 		(dst.node.ID != "" && dst.node.ID == src.node.ID):
-		return asked, nil
+		return asked, false, nil
+	}
+	held := dst.node.ID != ""
+	if dst.sp != nil {
+		_, held = dst.sp.spool.Node()
 	}
 
-	return dst.sub, nil
+	return dst.sub, held, nil
 }
 
 // renameSpool renames a file open for writing: at the API when it holds the
@@ -331,7 +357,7 @@ func (f *FS) renameDestination(ctx context.Context, src target, newpath, asked s
 // (vfs.Spool's Rename does both with the flushes excluded). The spool is
 // pinned meanwhile; it is registered under its new path only if it still is
 // under its old one (not unlinked meanwhile).
-func (f *FS) renameSpool(ctx context.Context, src target, dst string) error {
+func (f *FS) renameSpool(ctx context.Context, src target, dst string, held bool) error {
 	sp := src.sp
 	if err := f.pin(sp, src.sub); err != nil {
 		return err
@@ -348,12 +374,19 @@ func (f *FS) renameSpool(ctx context.Context, src target, dst string) error {
 		return fmt.Errorf("rename: %w", err)
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	old := spoolKey{src.drID, sp.path}
 	sp.path = dst
 	if f.spools[old] == sp {
 		delete(f.spools, old)
 		f.spools[spoolKey{src.drID, dst}] = sp
+	}
+	// A local file stays one under a local name the dataroom does not
+	// hold. Under any other name, or over a node of the API, it becomes an
+	// ordinary file, sent now (an editor saving through a temporary name).
+	publish := sp.local && (held || !f.isLocal(path.Base(dst)))
+	f.mu.Unlock()
+	if publish {
+		return f.publishLocal(ctx, sp, src.sub)
 	}
 
 	return nil
@@ -384,7 +417,7 @@ func (f *FS) Utimens(p string, tmsp []time.Time) Errno {
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return toErrno(err)
+		return f.errno(err)
 	case t.isDir():
 		return OK
 	}
@@ -392,7 +425,7 @@ func (f *FS) Utimens(p string, tmsp []time.Time) Errno {
 		return e
 	}
 	if t.sp == nil {
-		return toErrno(f.tree.SetModTime(ctx, t.drID, t.sub, tmsp[1]))
+		return f.errno(f.tree.SetModTime(ctx, t.drID, t.sub, tmsp[1]))
 	}
 	if err := f.pin(t.sp, t.sub); err != nil {
 		// Closed meanwhile: the file is at the API, dated there.
@@ -400,12 +433,12 @@ func (f *FS) Utimens(p string, tmsp []time.Time) Errno {
 			return f.Utimens(p, tmsp)
 		}
 
-		return toErrno(err)
+		return f.errno(err)
 	}
 	err = t.sp.spool.SetModTime(ctx, tmsp[1])
 	_ = f.dropRef(ctx, t.sp)
 
-	return toErrno(err)
+	return f.errno(err)
 }
 
 // Chmod does nothing: modes are not presented (see filePerm). It succeeds,

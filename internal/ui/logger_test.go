@@ -1,0 +1,32 @@
+package ui
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+// TestWailsLoggerDropsCalls pins the level of the logger of Wails: a call of
+// the page, logged by Wails at Debug or Info with its arguments, never
+// reaches agent.log.
+func TestWailsLoggerDropsCalls(t *testing.T) {
+	if WailsLogLevel < slog.LevelWarn {
+		t.Fatalf("WailsLogLevel = %v: the calls of the page would be logged", WailsLogLevel)
+	}
+	var b strings.Builder
+	l := NewWailsLogger(&b)
+	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo} {
+		if l.Enabled(context.Background(), level) {
+			t.Fatalf("level %v enabled", level)
+		}
+		l.Log(context.Background(), level, "Call Binding", "method", "Bridge.Unlock", "args", `["s3cret-pass"]`)
+	}
+	if strings.Contains(b.String(), "s3cret") {
+		t.Fatalf("the log carries a call argument: %s", b.String())
+	}
+	l.Warn("tray icon failed")
+	if !strings.Contains(b.String(), "tray icon failed") {
+		t.Fatalf("warnings are lost: %q", b.String())
+	}
+}

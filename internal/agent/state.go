@@ -131,6 +131,15 @@ const (
 	// ended) but files are open for writing; the agent tries again
 	// (Mounted).
 	ProblemFilesOpen Problem = "files-open"
+	// ProblemUnmount: the drive did not unmount (WinFsp not stopping);
+	// it may still be there (Error, the drive kept). The agent tries again.
+	ProblemUnmount Problem = "unmount-failed"
+	// ProblemForbidden: the API refuses the account although the login is
+	// valid (403): the drive is unmounted (Error).
+	ProblemForbidden Problem = "forbidden"
+	// ProblemSpool: the folder of the files being written cannot be
+	// created or written (Error): no write could work.
+	ProblemSpool Problem = "spool-dir"
 	// ProblemInternal: anything else (Error); trying again may help.
 	ProblemInternal Problem = "internal"
 )
@@ -186,6 +195,15 @@ var (
 	ErrLoginDenied = errors.New("login denied")
 	// ErrDriverMissing: the mount driver is not installed.
 	ErrDriverMissing = errors.New("mount driver missing")
+	// ErrForbidden: the API refuses the account (403) with a valid login.
+	ErrForbidden = errors.New("access forbidden")
+	// ErrUnmountFailed: the drive did not unmount and may still be there.
+	ErrUnmountFailed = errors.New("unmount failed")
+	// ErrSpool: the folder of the files being written is unusable.
+	ErrSpool = errors.New("spool directory unusable")
+	// ErrLocalFiles: local files (mount.local_files) hold something an
+	// unmount would lose.
+	ErrLocalFiles = errors.New("local files would be lost")
 	// ErrBusy: files are open for writing on the drive.
 	ErrBusy = mount.ErrBusy
 	// ErrNotNow: the call does not apply to the current state.

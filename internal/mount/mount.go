@@ -21,6 +21,8 @@ const (
 	// Mounted: the datarooms are reachable at the mount point.
 	Mounted
 	// Unmounting: Unmount is running; the files still open are being sent.
+	// An Unmount that gave up waiting for the volume to go leaves the
+	// Mounter Unmounting (State returns the error) until it is gone.
 	Unmounting
 	// Failed: the last Mount or the mount itself failed. Mount may be called
 	// again.
