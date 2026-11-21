@@ -353,9 +353,13 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 - L'agent est construit avec une version (`cmd.Version` ou son équivalent après le
   lot 0) : l'API répond 426 à un client sous sa version minimale ; ce cas affiche
   « mise à jour requise ».
-- Environnement **[proposé]** : API de production par défaut ; URL de l'API
-  modifiable par un fichier de configuration ou une stratégie d'entreprise, pas par
-  l'interface.
+- Réglages **[décidé, 2026-11-21]** : un menu « Réglages… » de l'icône ouvre un écran
+  qui reprend les réglages de la CLI utiles au client graphique (démarrage automatique,
+  lettre de lecteur, lecture seule, concurrence et rejeu, cache, dossier tampon,
+  fichiers locaux) ; l'URL de l'API (production par défaut) est dans une section
+  « Avancé » et impose une reconnexion. Le fichier de configuration sous
+  `%LOCALAPPDATA%\Retyc` reste la source, éditable aussi par une stratégie
+  d'entreprise.
 
 ### 8.6 Critères d'acceptation du lot 1
 
