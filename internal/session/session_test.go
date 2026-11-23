@@ -37,7 +37,7 @@ const (
 
 // fakeIDP is the identity provider and the API: the public login
 // configuration, the OIDC discovery, the device login, the token endpoint,
-// end_session and GET /user/me/key/active.
+// end_session, GET /user/me and GET /user/me/key/active.
 type fakeIDP struct {
 	t   *testing.T
 	srv *httptest.Server
@@ -75,6 +75,7 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	mux.HandleFunc("POST /realm/token", f.token)
 	mux.HandleFunc("POST /realm/logout", f.logout)
 	mux.HandleFunc("GET /user/me/key/active", f.activeKey)
+	mux.HandleFunc("GET /user/me", f.me)
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.requests++
@@ -205,6 +206,18 @@ func (f *fakeIDP) logout(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	f.with(func(f *fakeIDP) { f.revoked = append(f.revoked, r.PostForm.Get("refresh_token")) })
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// me answers GET /user/me with the account's e-mail.
+func (f *fakeIDP) me(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.accessTokens[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")] {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"detail": "unauthorized"})
+
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": map[string]any{"id": "u-1", "email": "alice@example.test"}})
 }
 
 func (f *fakeIDP) activeKey(w http.ResponseWriter, r *http.Request) {
@@ -450,8 +463,14 @@ func TestLoginUnlockMount(t *testing.T) {
 	if _, err := e.vault.LoadIdentity(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a wrong passphrase stored an identity: %v", err)
 	}
+	if s.Account() != "" {
+		t.Fatalf("account known before the unlock: %q", s.Account())
+	}
 	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
 		t.Fatalf("Unlock(right) = %v", err)
+	}
+	if got := s.Account(); got != "alice@example.test" {
+		t.Fatalf("Account = %q", got)
 	}
 	id, err := e.vault.LoadIdentity()
 	if err != nil || id.Secret != idp.identitySecret || id.KeyID != "key-1" ||

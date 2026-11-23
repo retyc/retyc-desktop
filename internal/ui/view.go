@@ -1,7 +1,8 @@
 // Package ui is the interface of the agent: an icon in the notification area
-// with its menu, and one small window for the login, the passphrase and the
-// problems. It follows the agent (package agent) and calls it; it holds no
-// state of its own but the confirmation of a logout.
+// with its menu, and one small window for the login, the passphrase, the
+// problems and, once the drive is mounted, the status of the agent. It
+// follows the agent (package agent) and calls it; it holds no state of its
+// own but the confirmation of a logout.
 //
 // This file, the view model, is the same on every platform and holds every
 // text of the interface (French only for now; spec § 5 wants French or
@@ -41,7 +42,25 @@ const (
 	ActLogoutConfirm = "logout-confirm"
 	ActLogoutForce   = "logout-force"
 	ActLogoutCancel  = "logout-cancel"
+	ActSettings      = "settings"
+	ActQuit          = "quit"
 )
+
+// ActionMenuID returns the menu item an action of the window does the same
+// as (the status screen offers some of the items of the menu), and whether
+// there is one.
+func ActionMenuID(id string) (string, bool) {
+	switch id {
+	case ActSettings:
+		return MenuIDSettings, true
+	case ActLogout:
+		return MenuIDLogout, true
+	case ActQuit:
+		return MenuIDQuit, true
+	}
+
+	return "", false
+}
 
 // Button is a button of the window.
 type Button struct {
@@ -53,12 +72,14 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message".
+	// "message", "status", "settings".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
 	Tone    string `json:"tone"`
 	Title   string `json:"title"`
 	Message string `json:"message"`
+	// Account names the logged-in account (status screen).
+	Account string `json:"account,omitempty"`
 	// Code is the code of the device login, to compare in the browser.
 	Code string `json:"code,omitempty"`
 	// Error is shown under the passphrase field.
@@ -87,6 +108,9 @@ const (
 	txtClose         = "Fermer"
 	txtLogout        = "Se déconnecter"
 	txtLogoutForce   = "Forcer la déconnexion"
+	// txtStaysInTray is the note of the status screen: closing the window
+	// does not stop the agent.
+	txtStaysInTray = "Retyc reste actif dans la zone de notification : fermer cette fenêtre ne l'arrête pas."
 )
 
 // The items of the menu of the notification area icon.
@@ -95,8 +119,10 @@ const (
 	MenuShowLogin = "Se connecter…"
 	MenuShowLock  = "Saisir la passphrase…"
 	MenuShowError = "Afficher le problème…"
-	MenuLogout    = "Se déconnecter"
-	MenuQuit      = "Quitter"
+	// MenuShowStatus opens the status screen while the drive is mounted.
+	MenuShowStatus = "Afficher l'état…"
+	MenuLogout     = "Se déconnecter"
+	MenuQuit       = "Quitter"
 )
 
 // NotifyTitle is the title of the notifications.
@@ -210,11 +236,7 @@ func Describe(st agent.Status, overlay Overlay) View {
 			return message("warning", st.Problem, ActOpenDrive, txtOpenDrive)
 		}
 
-		return View{
-			Screen: "message", Tone: "success", Title: "Votre lecteur est prêt",
-			Message: "Vos datarooms sont disponibles sur le lecteur " + st.Drive + " (un dossier par dataroom).",
-			Buttons: []Button{{ActOpenDrive, txtOpenDrive, true}, {ActClose, txtClose, false}},
-		}
+		return describeMounted(st)
 	case agent.Offline:
 		v := message("warning", agent.ProblemUnreachable, ActRetry, txtRetry)
 		v.Buttons = append(v.Buttons, Button{ActClose, txtClose, false})
@@ -225,6 +247,27 @@ func Describe(st agent.Status, overlay Overlay) View {
 	}
 
 	return message("error", agent.ProblemInternal, ActRetry, txtRetry)
+}
+
+// describeMounted is the status screen: the drive, the account, and the
+// actions of every day.
+func describeMounted(st agent.Status) View {
+	v := View{
+		Screen: "status", Tone: "success", Title: "Lecteur monté sur " + st.Drive,
+		Message: "Vos datarooms sont disponibles dans l'Explorateur, un dossier par dataroom.",
+		Buttons: []Button{
+			{ActOpenDrive, txtOpenDrive, true},
+			{ActSettings, MenuSettings, false},
+			{ActLogout, txtLogout, false},
+			{ActQuit, MenuQuit, false},
+		},
+		Hint: txtStaysInTray,
+	}
+	if st.Account != "" {
+		v.Account = "Connecté en tant que " + st.Account
+	}
+
+	return v
 }
 
 // OverlayLocal marks a logout, remount or exit refused because local files
@@ -385,6 +428,45 @@ func Tooltip(st agent.Status) string {
 	return appName + " — " + StatusLine(st)
 }
 
+// TrayBadge is the status dot of the tray icon.
+type TrayBadge int
+
+// The tray icons, one per status dot (internal/ui/icons/tray-*.ico).
+const (
+	// BadgeOK: the drive is mounted and all is well (blue, green dot).
+	BadgeOK TrayBadge = iota
+	// BadgeWarn: the user is expected, or the agent is at work (blue,
+	// orange dot).
+	BadgeWarn
+	// BadgeOff: disconnected (blue, red dot).
+	BadgeOff
+	// BadgeOffline: the API cannot be reached (grey, orange dot).
+	BadgeOffline
+	// BadgeError: the agent is stuck on an error (grey, red dot).
+	BadgeError
+)
+
+// TrayIcon is the status dot shown on the tray icon for st.
+func TrayIcon(st agent.Status) TrayBadge {
+	switch st.State {
+	case agent.Offline:
+		return BadgeOffline
+	case agent.Error:
+		return BadgeError
+	case agent.Disconnected:
+		if st.Activity == agent.Idle {
+			return BadgeOff
+		}
+	case agent.Mounted:
+		if st.Activity == agent.Idle && st.Problem == agent.NoProblem {
+			return BadgeOK
+		}
+	case agent.Locked:
+	}
+
+	return BadgeWarn
+}
+
 // StatusLine says in a few words where the agent stands, for the tooltip
 // and the first line of the menu.
 func StatusLine(st agent.Status) string {
@@ -437,12 +519,11 @@ func AttentionNotice(st agent.Status) string {
 	return title
 }
 
-// ShowLabel is the label of the menu item that opens the window, "" when
-// the window has nothing to offer (the drive is mounted).
+// ShowLabel is the label of the menu item that opens the window.
 func ShowLabel(st agent.Status) string {
 	switch {
 	case st.State == agent.Mounted && st.Problem != agent.ProblemFilesOpen:
-		return ""
+		return MenuShowStatus
 	case st.State == agent.Disconnected:
 		return MenuShowLogin
 	case st.State == agent.Locked:
@@ -686,21 +767,22 @@ type WindowState struct {
 
 // Reaction is what the interface does when the agent moves.
 type Reaction struct {
-	Show, Hide bool
+	Show bool
 	// Notice is a notification to show, "" for none.
 	Notice string
 }
 
 // ReactTo returns what the interface does when the agent moves from before
-// to st: a drive mounted after the user logged in or typed the passphrase
-// closes the window and says where the drive is; a state that needs the
-// user opens it (with a notification when it was not on screen).
+// to st: a window on screen stays (it shows the status once the drive is
+// mounted); a drive mounted after the user typed the passphrase and closed
+// the window is told by a notification; a state that needs the user opens
+// the window (with a notification when it was not on screen).
 func ReactTo(before, st agent.Status, w WindowState) Reaction {
 	switch {
 	case st.State == agent.Mounted && st.Activity == agent.Idle && before.State != agent.Mounted &&
 		st.Problem == agent.NoProblem:
-		if w.Shown && !w.Settings {
-			return Reaction{Hide: true, Notice: MountedNotice(st.Drive)}
+		if !w.Shown && before.State == agent.Locked {
+			return Reaction{Notice: MountedNotice(st.Drive)}
 		}
 	case w.Started && NeedsWindow(before, st):
 		r := Reaction{Show: true}

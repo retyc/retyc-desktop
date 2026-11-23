@@ -164,6 +164,9 @@ type Status struct {
 	Login *LoginPrompt
 	// WebURL is the web application, set with ProblemNoKey when known.
 	WebURL string
+	// Account is the e-mail of the logged-in account, for display only
+	// (never logged); "" when unknown or Disconnected.
+	Account string
 }
 
 // The errors a Backend and a Session report, which the agent maps to its

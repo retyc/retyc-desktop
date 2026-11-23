@@ -34,6 +34,8 @@ function render(view) {
   $("title").textContent = view.title || "";
   $("message").textContent = view.message || "";
   $("message").hidden = !view.message;
+  $("account").textContent = view.account || "";
+  $("account").hidden = !view.account;
 
   $("spinner").hidden = !view.spinner;
   const badge = $("badge");

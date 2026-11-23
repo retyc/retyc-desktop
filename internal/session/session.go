@@ -630,11 +630,20 @@ type Session struct {
 	mu       sync.Mutex
 	identity *age.HybridIdentity
 	key      *vault.Identity // what was unlocked, without the secret
-	tree     *vfs.FS
-	mounter  mount.Mounter
+	// account is the e-mail of the account, for display; never logged.
+	account string
+	tree    *vfs.FS
+	mounter mount.Mounter
 }
 
-var _ agent.Session = (*Session)(nil)
+var (
+	_ agent.Session        = (*Session)(nil)
+	_ agent.AccountSession = (*Session)(nil)
+)
+
+// accountTimeout bounds the fetch of the account's e-mail: it is only
+// shown, and must not hold the mount back.
+const accountTimeout = 10 * time.Second
 
 // Client returns the API client of the session.
 func (s *Session) Client() *api.Client { return s.client }
@@ -714,12 +723,45 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 		// again at the next start.
 		s.b.logf("session: the identity could not be stored in the vault")
 	}
+	account := s.fetchAccount(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.identity = identity
 	s.key = &vault.Identity{KeyID: key.ID, PublicKey: key.PublicKey, PrivateKeyEncSHA256: Fingerprint(key)}
+	if account != "" {
+		s.account = account
+	}
 
 	return nil
+}
+
+// fetchAccount returns the e-mail of the account (GET /user/me), "" when it
+// cannot be had: best effort, once per session.
+func (s *Session) fetchAccount(ctx context.Context) string {
+	s.mu.Lock()
+	known := s.account
+	s.mu.Unlock()
+	if known != "" {
+		return known
+	}
+	ctx, cancel := context.WithTimeout(ctx, accountTimeout)
+	defer cancel()
+	me, err := s.client.GetMe(ctx)
+	if err != nil || me == nil {
+		s.b.logf("session: the account e-mail is unavailable")
+
+		return ""
+	}
+
+	return me.Email
+}
+
+// Account implements agent.AccountSession.
+func (s *Session) Account() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.account
 }
 
 // CheckKey implements agent.Session (spec § 8.3).

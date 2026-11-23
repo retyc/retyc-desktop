@@ -137,6 +137,15 @@ type fakeSession struct {
 	closed      int
 	checks      int
 	seenPassLen int
+	account     string
+}
+
+// Account implements AccountSession.
+func (s *fakeSession) Account() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.account
 }
 
 func (s *fakeSession) Unlock(_ context.Context, passphrase []byte) error {
@@ -317,6 +326,21 @@ func TestStartSilentMount(t *testing.T) {
 	defer mu.Unlock()
 	if len(seen) != 2 || seen[1] != Mounted {
 		t.Fatalf("states seen = %v", seen)
+	}
+}
+
+func TestAccountShownWhileLoggedIn(t *testing.T) {
+	b := &fakeBackend{session: &fakeSession{account: "alice@example.test"}}
+	a, _ := newAgent(t, b)
+	a.Start()
+	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Account != "alice@example.test" {
+		t.Fatalf("status = %+v", st)
+	}
+	if err := a.Logout(false); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.Status(); st.State != Disconnected || st.Account != "" {
+		t.Fatalf("after the logout: %+v", st)
 	}
 }
 

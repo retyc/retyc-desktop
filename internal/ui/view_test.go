@@ -63,9 +63,27 @@ func TestDescribeScreens(t *testing.T) {
 			screen: "message", primary: ActRetry,
 		},
 		{
-			name: "mounted", st: agent.Status{State: agent.Mounted, Drive: "R:"},
+			name: "mounted", st: agent.Status{State: agent.Mounted, Drive: "R:", Account: "alice@example.test"},
+			screen: "status", primary: ActOpenDrive,
+			check: func(v View) bool {
+				ids := []string{}
+				for _, b := range v.Buttons {
+					ids = append(ids, b.ID)
+				}
+
+				return v.Title == "Lecteur monté sur R:" && v.Account == "Connecté en tant que alice@example.test" &&
+					strings.Join(ids, ",") == "open-drive,settings,logout,quit" &&
+					strings.Contains(v.Hint, "zone de notification")
+			},
+		},
+		{
+			name: "mounted without account", st: agent.Status{State: agent.Mounted, Drive: "R:"},
+			screen: "status", primary: ActOpenDrive,
+			check: func(v View) bool { return v.Account == "" },
+		},
+		{
+			name: "mounted, files open", st: agent.Status{State: agent.Mounted, Drive: "R:", Problem: agent.ProblemFilesOpen},
 			screen: "message", primary: ActOpenDrive,
-			check: func(v View) bool { return strings.Contains(v.Message, "R:") },
 		},
 		{
 			name: "confirm logout", st: agent.Status{State: agent.Mounted, Drive: "R:"}, overlay: ConfirmLogout,
@@ -117,8 +135,8 @@ func TestTooltipAndMenu(t *testing.T) {
 	if got := Tooltip(mounted); got != "Retyc — Lecteur monté sur R:" {
 		t.Fatalf("Tooltip = %q", got)
 	}
-	if ShowLabel(mounted) != "" {
-		t.Fatal("the window is offered while the drive is mounted")
+	if got := ShowLabel(mounted); got != MenuShowStatus {
+		t.Fatalf("ShowLabel(mounted) = %q", got)
 	}
 	if got := ShowLabel(agent.Status{State: agent.Disconnected}); got != MenuShowLogin {
 		t.Fatalf("ShowLabel = %q", got)
@@ -160,15 +178,20 @@ func TestNeedsWindow(t *testing.T) {
 func TestReactTo(t *testing.T) {
 	locked := agent.Status{State: agent.Locked}
 	mounted := agent.Status{State: agent.Mounted, Drive: "R:"}
-	r := ReactTo(locked, mounted, WindowState{Started: true, Shown: true})
-	if !r.Hide || r.Notice != "Lecteur Retyc monté sur R:" {
+	// The window on screen shows the status: it stays, and says it all.
+	if r := ReactTo(locked, mounted, WindowState{Started: true, Shown: true}); r != (Reaction{}) {
 		t.Fatalf("after the passphrase: %+v", r)
 	}
-	if r := ReactTo(locked, mounted, WindowState{Started: true, Shown: true, Settings: true}); r.Hide {
-		t.Fatal("a remount from the settings closed them")
+	// The window closed while the drive was mounting: a notification.
+	if r := ReactTo(locked, mounted, WindowState{Started: true}); r.Show || r.Notice != "Lecteur Retyc monté sur R:" {
+		t.Fatalf("after the passphrase, window closed: %+v", r)
 	}
-	if r := ReactTo(locked, mounted, WindowState{}); r.Hide || r.Notice != "" {
+	starting := agent.Status{State: agent.Disconnected, Activity: agent.Mounting}
+	if r := ReactTo(starting, mounted, WindowState{}); r != (Reaction{}) {
 		t.Fatalf("a silent start: %+v", r)
+	}
+	if r := ReactTo(starting, mounted, WindowState{Shown: true}); r != (Reaction{}) {
+		t.Fatalf("a start by the user: %+v", r)
 	}
 	changed := agent.Status{State: agent.Locked, Problem: agent.ProblemKeyChanged}
 	if r := ReactTo(mounted, changed, WindowState{Started: true}); !r.Show || r.Notice == "" {
@@ -204,7 +227,8 @@ func TestMenuEntries(t *testing.T) {
 		return m
 	}
 	m := byID(agent.Status{State: agent.Mounted, Drive: "R:"})
-	if !m[MenuIDOpenDrive].Enabled || !m[MenuIDShow].Hidden || !m[MenuIDLogout].Enabled || !m[MenuIDSettings].Enabled {
+	if !m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowStatus ||
+		!m[MenuIDLogout].Enabled || !m[MenuIDSettings].Enabled {
 		t.Fatalf("mounted menu = %+v", m)
 	}
 	m = byID(agent.Status{State: agent.Disconnected})
@@ -214,5 +238,50 @@ func TestMenuEntries(t *testing.T) {
 	}
 	if m[MenuIDStatus].Label != "Déconnecté" || m[MenuIDStatus].Enabled {
 		t.Fatalf("status line = %+v", m[MenuIDStatus])
+	}
+}
+
+func TestActionMenuID(t *testing.T) {
+	for act, want := range map[string]string{
+		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit,
+	} {
+		if got, ok := ActionMenuID(act); !ok || got != want {
+			t.Errorf("ActionMenuID(%q) = %q, %t; want %q", act, got, ok, want)
+		}
+	}
+	for _, act := range []string{ActOpenDrive, ActClose, ActLogoutConfirm, ActLogin, ActQuitForce} {
+		if got, ok := ActionMenuID(act); ok {
+			t.Errorf("ActionMenuID(%q) = %q: the window runs it itself", act, got)
+		}
+	}
+	// Every button of the status screen is handled.
+	for _, b := range Describe(agent.Status{State: agent.Mounted, Drive: "R:"}, NoOverlay).Buttons {
+		if _, ok := ActionMenuID(b.ID); !ok && b.ID != ActOpenDrive {
+			t.Errorf("button %q of the status screen has no handler", b.ID)
+		}
+	}
+}
+
+func TestTrayIcon(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		st   agent.Status
+		want TrayBadge
+	}{
+		{"mounted", agent.Status{State: agent.Mounted, Drive: "R:"}, BadgeOK},
+		{"files open", agent.Status{State: agent.Mounted, Drive: "R:", Problem: agent.ProblemFilesOpen}, BadgeWarn},
+		{"unmounting", agent.Status{State: agent.Mounted, Activity: agent.Unmounting}, BadgeWarn},
+		{"locked", agent.Status{State: agent.Locked}, BadgeWarn},
+		{"disconnected", agent.Status{State: agent.Disconnected}, BadgeOff},
+		{"session ended", agent.Status{State: agent.Disconnected, Problem: agent.ProblemSessionEnded}, BadgeOff},
+		{"logging in", agent.Status{State: agent.Disconnected, Activity: agent.WaitingLogin}, BadgeWarn},
+		{"offline", agent.Status{State: agent.Offline}, BadgeOffline},
+		{"error", agent.Status{State: agent.Error, Problem: agent.ProblemVault}, BadgeError},
+	}
+	for _, c := range cases {
+		if got := TrayIcon(c.st); got != c.want {
+			t.Errorf("%s: TrayIcon = %d, want %d", c.name, got, c.want)
+		}
 	}
 }

@@ -23,8 +23,9 @@ import (
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
-// run runs the agent until the user quits.
-func run() int {
+// run runs the agent until the user quits. hidden is the launch at session
+// start: the window stays hidden unless the agent needs the user.
+func run(hidden bool) int {
 	paths, err := settings.DefaultPaths()
 	if err != nil {
 		fatalBox("Retyc ne trouve pas son dossier de données.")
@@ -37,7 +38,7 @@ func run() int {
 	} else {
 		defer func() { _ = closer.Close() }()
 	}
-	logger.Printf("retyc-desktop %s starting", buildinfo.Version)
+	logger.Printf("retyc-desktop %s starting (session start: %t)", buildinfo.Version, hidden)
 
 	migrated, err := settings.Migrate(paths)
 	switch {
@@ -105,11 +106,14 @@ func run() int {
 	ag := agent.New(backend, agent.Options{Logf: logger.Printf})
 	backend.SetOnSuspect(ag.CheckSoon)
 
+	// Applied at every start: it also rewrites a Run value an older version
+	// wrote (another path, no autostart.Flag).
 	applyAutostart := func(enabled bool) error { return setAutostart(enabled, logger) }
 	_ = applyAutostart(cfg.Desktop.Autostart)
 
 	err = ui.Run(ui.Config{
 		Agent:           ag,
+		StartHidden:     hidden,
 		Settings:        store,
 		SetAPIURL:       backend.SetAPIURL,
 		ApplyLive:       session.ApplyLive,

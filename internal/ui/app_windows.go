@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/settings"
 )
 
@@ -27,11 +28,26 @@ var frontend embed.FS
 var (
 	//go:embed icons/app.png
 	appIcon []byte
-	//go:embed icons/tray.ico
-	trayIcon []byte
+	//go:embed icons/tray-ok.ico
+	trayOKIcon []byte
+	//go:embed icons/tray-warn.ico
+	trayWarnIcon []byte
+	//go:embed icons/tray-off.ico
+	trayOffIcon []byte
 	//go:embed icons/tray-offline.ico
 	trayOfflineIcon []byte
+	//go:embed icons/tray-error.ico
+	trayErrorIcon []byte
 )
+
+// trayIcons are the tray icons by status dot.
+var trayIcons = map[TrayBadge][]byte{
+	BadgeOK:      trayOKIcon,
+	BadgeWarn:    trayWarnIcon,
+	BadgeOff:     trayOffIcon,
+	BadgeOffline: trayOfflineIcon,
+	BadgeError:   trayErrorIcon,
+}
 
 // UniqueID identifies the agent for its single instance: one per user
 // session (a named mutex in the session namespace).
@@ -54,6 +70,9 @@ const (
 type Config struct {
 	// Agent is the state machine the interface follows; Run starts it.
 	Agent *agent.Agent
+	// StartHidden is the launch at session start: the window opens only
+	// when the agent needs the user. Any other launch opens it at once.
+	StartHidden bool
 	// Settings holds the settings the « Réglages » screen edits.
 	Settings *settings.Store
 	// SetAPIURL changes the API of the backend (logged out).
@@ -95,17 +114,21 @@ type App struct {
 	// shown is whether the window is on screen (as far as the agent's
 	// flow is concerned).
 	shown bool
-	// offline is whether the tray shows the greyed icon.
-	offline bool
+	// badge is the status dot the tray icon shows.
+	badge TrayBadge
 	// large is whether the window has the size of the settings.
 	large bool
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
 	quitting atomic.Bool
+	// webReady is set once the WebView2 of the window exists: Focus
+	// dereferences it, and the window may be shown before (at startup).
+	webReady atomic.Bool
 }
 
 // Run runs the interface until the user quits. When another instance runs
-// in the session, Wails asks it to show itself and exits the process.
+// in the session, Wails asks it to show its window (unless this launch is
+// the one at session start) and exits the process.
 func Run(cfg Config) error {
 	a := &App{cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf}}
 	a.app = application.New(application.Options{
@@ -120,8 +143,12 @@ func Run(cfg Config) error {
 		},
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(sub(frontend, "frontend"))},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               UniqueID,
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) { a.onTrayClick() },
+			UniqueID: UniqueID,
+			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+				if !autostart.Requested(d.Args) {
+					a.onTrayClick()
+				}
+			},
 		},
 		Windows: application.WindowsOptions{
 			DisableQuitOnLastWindowClosed: true,
@@ -146,6 +173,15 @@ func Run(cfg Config) error {
 	})
 	// Closing the window hides it: the agent keeps running in the
 	// notification area.
+	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		a.webReady.Store(true)
+		a.mu.Lock()
+		shown := a.shown
+		a.mu.Unlock()
+		if shown {
+			application.InvokeAsync(a.win.Focus)
+		}
+	})
 	a.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
 		a.hideWindow()
@@ -154,6 +190,12 @@ func Run(cfg Config) error {
 	a.buildTray()
 	cfg.Agent.Subscribe(a.onStatus)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if !cfg.StartHidden {
+			// Started by the user: the window shows the agent settling.
+			application.InvokeAsync(a.showWindow)
+		}
+		go promoteTrayIcon(cfg.Logf)
+		go a.reapplyTrayIcon()
 		go a.start()
 	})
 
@@ -170,7 +212,8 @@ func sub(fsys fs.FS, dir string) fs.FS {
 }
 
 // start starts the agent and opens the window when it needs the user (no
-// login, passphrase, problem). A stored session mounts without a window.
+// login, passphrase, problem). At session start, a stored session mounts
+// without a window.
 func (a *App) start() {
 	a.cfg.Agent.Start()
 	a.mu.Lock()
@@ -203,7 +246,8 @@ func (a *App) buildTray() {
 	a.items[MenuIDStatus].SetEnabled(false)
 
 	a.tray = a.app.SystemTray.New()
-	a.tray.SetIcon(trayIcon)
+	a.badge = BadgeOff
+	a.tray.SetIcon(trayIcons[a.badge])
 	a.tray.SetTooltip("Retyc")
 	a.tray.SetMenu(a.menu)
 	a.tray.OnClick(a.onTrayClick)
@@ -225,13 +269,9 @@ func (a *App) menuAction(id string) {
 	}
 }
 
-// onTrayClick opens the drive when it is there, the window otherwise.
+// onTrayClick shows the window (the status screen once the drive is
+// mounted): a click of the icon, Enter on it, a second launch.
 func (a *App) onTrayClick() {
-	if st := a.cfg.Agent.Status(); st.Drive != "" && st.State == agent.Mounted && st.Problem == agent.NoProblem {
-		a.openDrive()
-
-		return
-	}
 	application.InvokeAsync(a.showWindow)
 }
 
@@ -252,14 +292,11 @@ func (a *App) onStatus(st agent.Status) {
 	a.mu.Unlock()
 
 	r := ReactTo(before, st, WindowState{Started: started, Shown: shown, Settings: settingsOpen})
-	show, hide, notice := r.Show, r.Hide, r.Notice
+	show, notice := r.Show, r.Notice
 	application.InvokeAsync(func() {
 		a.refresh()
-		switch {
-		case show:
+		if show {
 			a.showWindow()
-		case hide:
-			a.hideWindow()
 		}
 	})
 	if notice != "" {
@@ -281,17 +318,13 @@ func (a *App) refresh() {
 
 	st := a.cfg.Agent.Status()
 	a.tray.SetTooltip(Tooltip(st))
-	offline := st.State == agent.Offline || st.State == agent.Error
+	badge := TrayIcon(st)
 	a.mu.Lock()
-	changed := offline != a.offline
-	a.offline = offline
+	changed := badge != a.badge
+	a.badge = badge
 	a.mu.Unlock()
 	if changed {
-		if offline {
-			a.tray.SetIcon(trayOfflineIcon)
-		} else {
-			a.tray.SetIcon(trayIcon)
-		}
+		a.tray.SetIcon(trayIcons[badge])
 	}
 
 	for _, e := range MenuEntries(st) {
@@ -306,6 +339,28 @@ func (a *App) refresh() {
 		item.SetEnabled(e.Enabled)
 	}
 	a.tray.SetMenu(a.menu)
+}
+
+// trayIconRetries are the delays after startup at which the status dot is
+// set again: Wails adds the icon to the shell asynchronously, and a change
+// of icon made before is dropped (NIM_MODIFY on an icon not registered).
+var trayIconRetries = []time.Duration{time.Second, 3 * time.Second}
+
+// reapplyTrayIcon sets the current status dot again once the icon is
+// registered with the shell.
+func (a *App) reapplyTrayIcon() {
+	for _, d := range trayIconRetries {
+		time.Sleep(d)
+		if a.quitting.Load() {
+			return
+		}
+		application.InvokeAsync(func() {
+			a.mu.Lock()
+			badge := a.badge
+			a.mu.Unlock()
+			a.tray.SetIcon(trayIcons[badge])
+		})
+	}
 }
 
 // showWindow brings the window to the front, at the size of its screen.
@@ -327,7 +382,9 @@ func (a *App) showWindow() {
 		a.win.Center()
 	}
 	a.win.Show()
-	a.win.Focus()
+	if a.webReady.Load() {
+		a.win.Focus()
+	}
 }
 
 // hideWindow hides the window, and ends an overlay.
@@ -347,13 +404,10 @@ func (a *App) setOverlay(o Overlay) {
 	application.InvokeAsync(a.showWindow)
 }
 
-// closeOverlay ends an overlay: the window goes when the drive is mounted
-// and nothing needs the user.
+// closeOverlay ends an overlay: the window goes back to the screen of the
+// agent's state (the status screen once the drive is mounted).
 func (a *App) closeOverlay() {
 	a.setOverlay(NoOverlay)
-	if st := a.cfg.Agent.Status(); st.State == agent.Mounted && st.Problem == agent.NoProblem {
-		application.InvokeAsync(a.hideWindow)
-	}
 }
 
 // logout logs out; files open for writing are asked about.
@@ -390,7 +444,7 @@ func (a *App) remount(force bool) {
 	case errors.Is(err, agent.ErrBusy):
 		a.setOverlay(BusyRemount)
 	case err == nil:
-		application.InvokeAsync(a.hideWindow)
+		// The window shows the status screen of the drive mounted again.
 	default:
 		a.cfg.Logf("ui: remount did not complete")
 	}
@@ -445,8 +499,14 @@ func (a *App) openURL(url string) {
 	}
 }
 
-// action runs an action of the window.
+// action runs an action of the window. The ones the menu of the icon has
+// too run as the menu does.
 func (a *App) action(id string) {
+	if menu, ok := ActionMenuID(id); ok {
+		a.menuAction(menu)
+
+		return
+	}
 	ag := a.cfg.Agent
 	switch id {
 	case ActLogin:
@@ -477,8 +537,6 @@ func (a *App) action(id string) {
 // overlayAction runs an action of the logout, remount and exit screens.
 func (a *App) overlayAction(id string) {
 	switch id {
-	case ActLogout:
-		a.setOverlay(ConfirmLogout)
 	case ActLogoutConfirm:
 		a.logout(false)
 	case ActLogoutForce:

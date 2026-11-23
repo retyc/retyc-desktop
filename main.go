@@ -2,15 +2,17 @@
 // agent in the notification area that mounts the user's datarooms as a
 // drive (Windows first; see docs/specs).
 //
-// It takes no argument but --version, which prints the version. Any other
-// argument is ignored: Windows starts the agent with its own ones (a
-// notification clicked while it does not run adds -Embedding).
+// It takes two arguments: --version prints the version; --autostart is the
+// launch at session start (autostart.Flag), which starts without its window.
+// Any other argument is ignored: Windows starts the agent with its own ones
+// (a notification clicked while it does not run adds -Embedding).
 package main
 
 import (
 	"fmt"
 	"os"
 
+	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
 )
 
@@ -22,7 +24,7 @@ func main() {
 			return
 		}
 	}
-	os.Exit(run())
+	os.Exit(run(autostart.Requested(os.Args[1:])))
 }
 
 // versionLine is what --version prints.

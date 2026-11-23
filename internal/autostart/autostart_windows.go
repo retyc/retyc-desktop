@@ -1,7 +1,5 @@
 //go:build windows
 
-// Package autostart launches the agent when the user logs in (spec § 8.5):
-// a value of HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
 package autostart
 
 import (
@@ -18,10 +16,8 @@ const (
 	valueName = "Retyc"
 )
 
-// Command returns the command line the Run value holds for exe.
-func Command(exe string) string { return `"` + exe + `"` }
-
-// Enable registers the running executable, or updates its path.
+// Enable registers the running executable, or updates its command line (a
+// value written by an older version, without Flag, is rewritten).
 func Enable() error {
 	exe, err := os.Executable()
 	if err != nil {

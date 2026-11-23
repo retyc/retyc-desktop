@@ -53,7 +53,7 @@ lint:
 lint-fix:
 	golangci-lint run ./... --fix
 
-## Regenerate the icons from .media/Retyc_Logo_Blue.png (ImageMagick), then
+## Regenerate the icons from .media/Retyc_Icon_Blue.svg (ImageMagick), then
 ## the Windows resources (exe icon, version 0.0.0, manifest)
 icons:
 	scripts/make-icons.sh

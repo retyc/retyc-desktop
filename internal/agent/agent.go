@@ -72,6 +72,14 @@ type Session interface {
 	Close()
 }
 
+// AccountSession is a Session that knows the e-mail of its account, which
+// the interface shows. Optional: a Session without it shows none.
+type AccountSession interface {
+	// Account returns the e-mail of the account, "" when unknown. It does
+	// not block (known once Unlock succeeded).
+	Account() string
+}
+
 // Options tunes an Agent. Zero values take the defaults.
 type Options struct {
 	// CheckInterval is the period of the key check of spec § 8.3; 5
@@ -223,6 +231,9 @@ func (a *Agent) set(state State, problem Problem) {
 		s.State, s.Activity, s.Problem = state, Idle, problem
 		if state != Mounted && state != Offline {
 			s.Drive = ""
+		}
+		if state == Disconnected {
+			s.Account = ""
 		}
 	})
 }
@@ -653,8 +664,12 @@ func (a *Agent) unlockAndMount(passphrase []byte) error {
 		return err
 	}
 	a.lastCheck = time.Now()
+	account := ""
+	if as, ok := a.session.(AccountSession); ok {
+		account = as.Account()
+	}
 	a.update(func(s *Status) {
-		s.State, s.Activity, s.Problem, s.Drive = Mounted, Idle, NoProblem, drive
+		s.State, s.Activity, s.Problem, s.Drive, s.Account = Mounted, Idle, NoProblem, drive, account
 	})
 
 	return nil

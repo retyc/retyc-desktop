@@ -13,7 +13,7 @@ func printVersion(version string) { printTo(os.Stdout, version) }
 
 // run explains that the agent runs on Windows only so far: macOS and Linux
 // come with lots 4 and 5 of the spec.
-func run() int {
+func run(bool) int {
 	fmt.Fprintf(os.Stderr, "retyc-desktop: the agent runs on Windows only for now, not on %s\n", runtime.GOOS)
 
 	return 1

@@ -135,6 +135,16 @@ h1 {
   margin: 0 0 20px;
 }
 
+.account {
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin: -8px 0 20px;
+  overflow-wrap: anywhere;
+}
+
 .code {
   font: 600 24px/1 "Cascadia Mono", Consolas, ui-monospace, monospace;
   letter-spacing: .12em;
@@ -238,6 +248,20 @@ input.invalid { border-color: var(--error); }
 .buttons button:focus-visible, .reveal:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+/* Status screen: the drive mounted. The primary action and Quitter take
+   the whole width; Réglages and Se déconnecter share a row. */
+[data-screen="status"] .logo { margin-bottom: 16px; }
+
+[data-screen="status"] .buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+[data-screen="status"] .buttons button.primary,
+[data-screen="status"] .buttons button:last-child {
+  grid-column: 1 / -1;
 }
 
 .hint {
