@@ -54,7 +54,6 @@ var (
 	procTrackPopupMenuEx       = user32.NewProc("TrackPopupMenuEx")
 	procDestroyMenu            = user32.NewProc("DestroyMenu")
 	procPostMessageW           = user32.NewProc("PostMessageW")
-	procGetCursorPos           = user32.NewProc("GetCursorPos")
 )
 
 // win32State is what the interceptor remembers. The interceptor runs on
@@ -75,9 +74,9 @@ type win32State struct {
 //
 //   - The tray icon used from the keyboard (Win+B, arrows): Enter or Space
 //     (NIN_KEYSELECT, sent twice by the shell) does what a click does;
-//     Shift+F10 or the menu key (WM_CONTEXTMENU at the icon, not at the
-//     mouse) opens the menu at the icon. A right-click of the mouse also
-//     arrives as WM_CONTEXTMENU, at the cursor: it is left to Wails.
+//     a right-click, Shift+F10 or the menu key (WM_CONTEXTMENU, at the
+//     cursor or at the icon) opens the menu of trayMenu, not the one of
+//     Wails, which does not show on Windows 11 (see trayMenu).
 //   - The end of the Windows session: see querySession and endSession.
 func (a *App) intercept(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, bool) {
 	switch msg {
@@ -92,11 +91,7 @@ func (a *App) intercept(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintp
 			return 0, true
 		case wmContextMenu:
 			x, y := int32(int16(wParam&0xffff)), int32(int16((wParam>>16)&0xffff)) //nolint:gosec // G115: signed words
-			if atCursor(x, y) {
-				return 0, false // the mouse: Wails opens its menu
-			}
-			a.logKeyboard(event)
-			a.keyboardMenu(hwnd, x, y)
+			a.trayMenu(hwnd, x, y)
 
 			return 0, true
 		}
@@ -143,20 +138,9 @@ func (a *App) firstKeySelect() bool {
 	return true
 }
 
-// atCursor reports whether (x, y) is where the mouse is: the anchor of a
-// right-click, not of the keyboard.
-func atCursor(x, y int32) bool {
-	var pt struct{ X, Y int32 }
-	if r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); r == 0 { //nolint:gosec // G103: Win32 call
-		return false
-	}
-	dx, dy := pt.X-x, pt.Y-y
-
-	return dx*dx+dy*dy <= 16*16
-}
-
-// keyboardMenu shows the menu of the icon at (x, y), the anchor of the icon
-// the shell gives with NOTIFYICON_VERSION_4, and runs the item chosen.
+// trayMenu shows the menu of the icon at (x, y), the anchor the shell gives
+// with NOTIFYICON_VERSION_4 (the cursor for a right-click, the icon for the
+// keyboard), and runs the item chosen.
 //
 // The menu of Wails is not used here: it places itself with
 // Shell_NotifyIconGetRect, which no longer answers for an icon of the
@@ -165,7 +149,7 @@ func atCursor(x, y int32) bool {
 // window brought to the foreground first, with the WM_NULL that lets it
 // close (TrackPopupMenu, Remarks), and returns the command chosen instead
 // of posting it.
-func (a *App) keyboardMenu(hwnd uintptr, x, y int32) {
+func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 	h, _, _ := procCreatePopupMenu.Call()
 	if h == 0 {
 		return
