@@ -241,8 +241,8 @@ func (a *App) endSession(ending bool) {
 }
 
 // forceForeground brings hwnd to the foreground, joining the input of the
-// thread in the foreground (the taskbar) when Windows refuses it otherwise.
-// For the keyboard only: a click of the mouse gives Wails what it needs.
+// thread in the foreground (the taskbar) when Windows refuses it otherwise,
+// so that the popup of trayMenu closes when the user clicks elsewhere.
 func forceForeground(hwnd uintptr) {
 	fg := windows.GetForegroundWindow()
 	if uintptr(fg) == hwnd {

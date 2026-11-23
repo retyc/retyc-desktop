@@ -73,6 +73,9 @@ type Config struct {
 	// StartHidden is the launch at session start: the window opens only
 	// when the agent needs the user. Any other launch opens it at once.
 	StartHidden bool
+	// BeforeStart runs once this process is known to be the only agent of
+	// the session (a second launch exits before), before the agent starts.
+	BeforeStart func()
 	// Settings holds the settings the « Réglages » screen edits.
 	Settings *settings.Store
 	// SetAPIURL changes the API of the backend (logged out).
@@ -171,8 +174,7 @@ func Run(cfg Config) error {
 		MaximiseButtonState:        application.ButtonHidden,
 		DefaultContextMenuDisabled: true,
 	})
-	// Closing the window hides it: the agent keeps running in the
-	// notification area.
+	// Focus needs the WebView2, which may come after the first Show.
 	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		a.webReady.Store(true)
 		a.mu.Lock()
@@ -182,6 +184,8 @@ func Run(cfg Config) error {
 			application.InvokeAsync(a.win.Focus)
 		}
 	})
+	// Closing the window hides it: the agent keeps running in the
+	// notification area.
 	a.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
 		a.hideWindow()
@@ -196,7 +200,12 @@ func Run(cfg Config) error {
 		}
 		go promoteTrayIcon(cfg.Logf)
 		go a.reapplyTrayIcon()
-		go a.start()
+		go func() {
+			if cfg.BeforeStart != nil {
+				cfg.BeforeStart()
+			}
+			a.start()
+		}()
 	})
 
 	return a.app.Run()
@@ -246,11 +255,16 @@ func (a *App) buildTray() {
 	a.items[MenuIDStatus].SetEnabled(false)
 
 	a.tray = a.app.SystemTray.New()
-	a.badge = BadgeOff
+	// The agent is starting: orange until it settles.
+	a.badge = BadgeWarn
 	a.tray.SetIcon(trayIcons[a.badge])
 	a.tray.SetTooltip("Retyc")
 	a.tray.SetMenu(a.menu)
 	a.tray.OnClick(a.onTrayClick)
+	// The menu is opened by trayMenu (winmsg_windows.go) on WM_CONTEXTMENU;
+	// the WM_RBUTTONUP the shell may also send must not open the one of
+	// Wails as well.
+	a.tray.OnRightClick(func() {})
 }
 
 // menuAction runs an item of the menu of the icon.
@@ -288,10 +302,9 @@ func (a *App) onStatus(st agent.Status) {
 	if st.State == agent.Disconnected && st.Activity == agent.Idle && a.overlay != SettingsOverlay {
 		a.overlay = NoOverlay
 	}
-	settingsOpen := a.overlay == SettingsOverlay
 	a.mu.Unlock()
 
-	r := ReactTo(before, st, WindowState{Started: started, Shown: shown, Settings: settingsOpen})
+	r := ReactTo(before, st, WindowState{Started: started, Shown: shown})
 	show, notice := r.Show, r.Notice
 	application.InvokeAsync(func() {
 		a.refresh()

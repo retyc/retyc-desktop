@@ -344,6 +344,26 @@ func TestAccountShownWhileLoggedIn(t *testing.T) {
 	}
 }
 
+func TestSetAccountWhenMounted(t *testing.T) {
+	b := &fakeBackend{session: &fakeSession{}}
+	a, _ := newAgent(t, b)
+	a.Start()
+	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Account != "" {
+		t.Fatalf("status = %+v", st)
+	}
+	a.SetAccount("alice@example.test")
+	if st := a.Status(); st.Account != "alice@example.test" {
+		t.Fatalf("after SetAccount: %+v", st)
+	}
+	if err := a.Logout(false); err != nil {
+		t.Fatal(err)
+	}
+	a.SetAccount("late@example.test")
+	if st := a.Status(); st.Account != "" {
+		t.Fatalf("an e-mail shown while logged out: %+v", st)
+	}
+}
+
 func TestStartVaultFailureKeepsSecrets(t *testing.T) {
 	b := &fakeBackend{resumeErr: fmt.Errorf("%w: %w", ErrVault, errors.New("CryptUnprotectData"))}
 	a, _ := newAgent(t, b)

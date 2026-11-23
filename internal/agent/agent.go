@@ -294,6 +294,16 @@ func (a *Agent) CheckSoon() {
 	a.poke()
 }
 
+// SetAccount shows the e-mail of the account once it is known, when the
+// drive is already mounted (the session fetches it in the background).
+func (a *Agent) SetAccount(email string) {
+	a.update(func(s *Status) {
+		if s.State == Mounted && s.Account == "" {
+			s.Account = email
+		}
+	})
+}
+
 // Login starts a device login and returns what the user needs to approve
 // it; the agent then waits for the approval (WaitingLogin) and goes on to
 // unlock. A login already waiting is returned as it is.

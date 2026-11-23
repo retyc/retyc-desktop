@@ -119,6 +119,7 @@ type Backend struct {
 	oidc      *config.OIDCConfig
 	webURL    string
 	onSuspect func()
+	onAccount func(email string)
 }
 
 var _ agent.Backend = (*Backend)(nil)
@@ -171,6 +172,24 @@ func (b *Backend) SetOnSuspect(fn func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.onSuspect = fn
+}
+
+// SetOnAccount sets the function called when the e-mail of the account
+// becomes known after the drive may already be mounted (agent.SetAccount).
+func (b *Backend) SetOnAccount(fn func(email string)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.onAccount = fn
+}
+
+// accountKnown calls the function of SetOnAccount.
+func (b *Backend) accountKnown(email string) {
+	b.mu.Lock()
+	fn := b.onAccount
+	b.mu.Unlock()
+	if fn != nil {
+		fn(email)
+	}
 }
 
 // suspect calls the function of SetOnSuspect.
@@ -632,8 +651,10 @@ type Session struct {
 	key      *vault.Identity // what was unlocked, without the secret
 	// account is the e-mail of the account, for display; never logged.
 	account string
-	tree    *vfs.FS
-	mounter mount.Mounter
+	// fetching is set while fetchAccount runs.
+	fetching bool
+	tree     *vfs.FS
+	mounter  mount.Mounter
 }
 
 var (
@@ -641,9 +662,12 @@ var (
 	_ agent.AccountSession = (*Session)(nil)
 )
 
-// accountTimeout bounds the fetch of the account's e-mail: it is only
-// shown, and must not hold the mount back.
+// accountTimeout bounds one fetch of the account's e-mail.
 const accountTimeout = 10 * time.Second
+
+// accountRetries are the waits before the attempts of fetchAccount after the
+// first: the e-mail is only shown, a few tries are enough.
+var accountRetries = []time.Duration{30 * time.Second, 2 * time.Minute}
 
 // Client returns the API client of the session.
 func (s *Session) Client() *api.Client { return s.client }
@@ -723,37 +747,51 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 		// again at the next start.
 		s.b.logf("session: the identity could not be stored in the vault")
 	}
-	account := s.fetchAccount(ctx)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.identity = identity
 	s.key = &vault.Identity{KeyID: key.ID, PublicKey: key.PublicKey, PrivateKeyEncSHA256: Fingerprint(key)}
-	if account != "" {
-		s.account = account
+	fetch := s.account == "" && !s.fetching
+	s.fetching = s.fetching || fetch
+	s.mu.Unlock()
+	if fetch {
+		// In the background: the mount does not wait for a display detail.
+		go s.fetchAccount(context.WithoutCancel(ctx))
 	}
 
 	return nil
 }
 
-// fetchAccount returns the e-mail of the account (GET /user/me), "" when it
-// cannot be had: best effort, once per session.
-func (s *Session) fetchAccount(ctx context.Context) string {
-	s.mu.Lock()
-	known := s.account
-	s.mu.Unlock()
-	if known != "" {
-		return known
-	}
-	ctx, cancel := context.WithTimeout(ctx, accountTimeout)
-	defer cancel()
-	me, err := s.client.GetMe(ctx)
-	if err != nil || me == nil {
-		s.b.logf("session: the account e-mail is unavailable")
+// fetchAccount gets the e-mail of the account (GET /user/me), with a few
+// retries, and hands it to the backend's SetOnAccount function. Best effort.
+func (s *Session) fetchAccount(ctx context.Context) {
+	defer func() {
+		s.mu.Lock()
+		s.fetching = false
+		s.mu.Unlock()
+	}()
+	for attempt := 0; ; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, accountTimeout)
+		me, err := s.client.GetMe(actx)
+		cancel()
+		if err == nil && me != nil && me.Email != "" {
+			s.mu.Lock()
+			s.account = me.Email
+			s.mu.Unlock()
+			s.b.accountKnown(me.Email)
 
-		return ""
-	}
+			return
+		}
+		if attempt >= len(accountRetries) {
+			s.b.logf("session: the account e-mail is unavailable")
 
-	return me.Email
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(accountRetries[attempt]):
+		}
+	}
 }
 
 // Account implements agent.AccountSession.

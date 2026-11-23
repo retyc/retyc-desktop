@@ -67,16 +67,6 @@ func run(hidden bool) int {
 	}
 	store := settings.NewStore(paths.Config(), cfg)
 
-	// The spool files a crash left hold decrypted content: nothing of this
-	// agent is mounted yet (one instance per session), they go.
-	purged := settings.PurgeSpool(paths.Spool())
-	if cfg.Mount.SpoolDir != "" {
-		purged += settings.PurgeSpool(cfg.Mount.SpoolDir)
-	}
-	if purged > 0 {
-		logger.Printf("spool: %d files left by a previous run removed", purged)
-	}
-
 	// The diagnostic output of the core names files: it is dropped, never
 	// copied to the log (spec § 8.3).
 	diag.SetOutput(io.Discard)
@@ -105,6 +95,7 @@ func run(hidden bool) int {
 	session.ApplyLive(cfg)
 	ag := agent.New(backend, agent.Options{Logf: logger.Printf})
 	backend.SetOnSuspect(ag.CheckSoon)
+	backend.SetOnAccount(ag.SetAccount)
 
 	// Applied at every start: it also rewrites a Run value an older version
 	// wrote (another path, no autostart.Flag).
@@ -112,8 +103,20 @@ func run(hidden bool) int {
 	_ = applyAutostart(cfg.Desktop.Autostart)
 
 	err = ui.Run(ui.Config{
-		Agent:           ag,
-		StartHidden:     hidden,
+		Agent:       ag,
+		StartHidden: hidden,
+		// The spool files a crash left hold decrypted content: once this
+		// is the only agent of the session, nothing of it is mounted, they
+		// go. A second launch never gets here.
+		BeforeStart: func() {
+			purged := settings.PurgeSpool(paths.Spool())
+			if dir := store.Get().Mount.SpoolDir; dir != "" {
+				purged += settings.PurgeSpool(dir)
+			}
+			if purged > 0 {
+				logger.Printf("spool: %d files left by a previous run removed", purged)
+			}
+		},
 		Settings:        store,
 		SetAPIURL:       backend.SetAPIURL,
 		ApplyLive:       session.ApplyLive,

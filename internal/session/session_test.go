@@ -431,6 +431,8 @@ func TestLoginUnlockMount(t *testing.T) {
 	idp := newFakeIDP(t)
 	idp.with(func(f *fakeIDP) { f.pending = 2 })
 	e := newEnv(t, idp, nil)
+	known := make(chan string, 1)
+	e.backend.SetOnAccount(func(email string) { known <- email })
 
 	l, err := e.backend.StartLogin(ctx(t))
 	if err != nil {
@@ -468,6 +470,15 @@ func TestLoginUnlockMount(t *testing.T) {
 	}
 	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
 		t.Fatalf("Unlock(right) = %v", err)
+	}
+	// The e-mail is fetched in the background, then handed to the agent.
+	select {
+	case got := <-known:
+		if got != "alice@example.test" {
+			t.Fatalf("SetOnAccount got %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the account e-mail was never handed over")
 	}
 	if got := s.Account(); got != "alice@example.test" {
 		t.Fatalf("Account = %q", got)

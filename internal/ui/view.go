@@ -761,8 +761,6 @@ type WindowState struct {
 	Started bool
 	// Shown: the window is on screen.
 	Shown bool
-	// Settings: the settings screen is open.
-	Settings bool
 }
 
 // Reaction is what the interface does when the agent moves.
