@@ -294,6 +294,12 @@ func (a *Agent) CheckSoon() {
 	a.poke()
 }
 
+// WebApp returns the address of the web application, "" when unknown (the
+// API cannot be reached, or does not say).
+func (a *Agent) WebApp(ctx context.Context) string {
+	return a.backend.WebURL(ctx)
+}
+
 // SetAccount shows the e-mail of the account once it is known, when the
 // drive is already mounted (the session fetches it in the background).
 func (a *Agent) SetAccount(email string) {

@@ -44,6 +44,7 @@ const (
 	ActLogoutCancel  = "logout-cancel"
 	ActSettings      = "settings"
 	ActQuit          = "quit"
+	ActOpenRetyc     = "open-retyc"
 )
 
 // ActionMenuID returns the menu item an action of the window does the same
@@ -57,6 +58,8 @@ func ActionMenuID(id string) (string, bool) {
 		return MenuIDLogout, true
 	case ActQuit:
 		return MenuIDQuit, true
+	case ActOpenRetyc:
+		return MenuIDOpenRetyc, true
 	}
 
 	return "", false
@@ -91,6 +94,9 @@ type View struct {
 	Buttons []Button `json:"buttons"`
 	// Hint is a small line at the bottom.
 	Hint string `json:"hint,omitempty"`
+	// Seq orders the views sent to the page: the answer to its first
+	// request may arrive after an event carrying a newer view.
+	Seq uint64 `json:"seq"`
 }
 
 // The texts of the interface.
@@ -116,6 +122,9 @@ const (
 // The items of the menu of the notification area icon.
 const (
 	MenuOpenDrive = "Ouvrir le lecteur"
+	// MenuOpenRetyc opens the web application, which does what the agent
+	// does not (sharing, transfers, administration).
+	MenuOpenRetyc = "Accéder à Retyc"
 	MenuShowLogin = "Se connecter…"
 	MenuShowLock  = "Saisir la passphrase…"
 	MenuShowError = "Afficher le problème…"
@@ -257,6 +266,7 @@ func describeMounted(st agent.Status) View {
 		Message: "Vos datarooms sont disponibles dans l'Explorateur, un dossier par dataroom.",
 		Buttons: []Button{
 			{ActOpenDrive, txtOpenDrive, true},
+			{ActOpenRetyc, MenuOpenRetyc, false},
 			{ActSettings, MenuSettings, false},
 			{ActLogout, txtLogout, false},
 			{ActQuit, MenuQuit, false},
@@ -808,6 +818,7 @@ type MenuEntry struct {
 const (
 	MenuIDStatus    = "status"
 	MenuIDOpenDrive = "open-drive"
+	MenuIDOpenRetyc = "open-retyc"
 	MenuIDShow      = "show"
 	MenuIDSettings  = "settings"
 	MenuIDLogout    = "logout"
@@ -822,6 +833,7 @@ func MenuEntries(st agent.Status) []MenuEntry {
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
 		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != ""},
+		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},
 		{ID: MenuIDSettings, Label: MenuSettings, Enabled: true},
 		{ID: MenuIDLogout, Label: MenuLogout, Enabled: st.State != agent.Disconnected || st.Activity == agent.WaitingLogin},

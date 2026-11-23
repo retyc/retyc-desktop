@@ -15,6 +15,9 @@ let current = null;
 
 function render(view) {
   if (!view) return;
+  // An older view (the answer to the first request, overtaken by an event)
+  // is dropped.
+  if (current && view.seq < current.seq) return;
   const screenChanged = !current || current.screen !== view.screen || current.title !== view.title;
   current = view;
 

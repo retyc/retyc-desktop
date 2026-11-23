@@ -117,6 +117,8 @@ type App struct {
 	// shown is whether the window is on screen (as far as the agent's
 	// flow is concerned).
 	shown bool
+	// viewSeq numbers the views sent to the page (View.Seq).
+	viewSeq uint64
 	// badge is the status dot the tray icon shows.
 	badge TrayBadge
 	// large is whether the window has the size of the settings.
@@ -162,12 +164,14 @@ func Run(cfg Config) error {
 	})
 
 	a.win = a.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:                       "main",
-		Title:                      "Retyc",
-		Width:                      winWidth,
-		Height:                     winHeight,
-		DisableResize:              true,
-		Hidden:                     true,
+		Name:          "main",
+		Title:         "Retyc",
+		Width:         winWidth,
+		Height:        winHeight,
+		DisableResize: true,
+		// A launch by the user shows the window from its creation: a Show
+		// racing the creation is not enough (see showWindow).
+		Hidden:                     cfg.StartHidden,
 		URL:                        "/",
 		InitialPosition:            application.WindowCentered,
 		BackgroundColour:           application.NewRGB(245, 247, 251),
@@ -272,6 +276,8 @@ func (a *App) menuAction(id string) {
 	switch id {
 	case MenuIDOpenDrive:
 		a.openDrive()
+	case MenuIDOpenRetyc:
+		go a.openRetyc()
 	case MenuIDShow:
 		a.setOverlay(NoOverlay)
 	case MenuIDSettings:
@@ -321,8 +327,11 @@ func (a *App) onStatus(st agent.Status) {
 func (a *App) view() View {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.viewSeq++
+	v := Describe(a.last, a.overlay)
+	v.Seq = a.viewSeq
 
-	return Describe(a.last, a.overlay)
+	return v
 }
 
 // refresh updates the window, the icon and the menu. Main thread.
@@ -394,6 +403,10 @@ func (a *App) showWindow() {
 		}
 		a.win.Center()
 	}
+	// Before the native window exists, Show only creates it, with the
+	// options it was made with (Hidden): the second call shows it. On an
+	// existing window the second call does nothing more.
+	a.win.Show()
 	a.win.Show()
 	if a.webReady.Load() {
 		a.win.Focus()
@@ -510,6 +523,23 @@ func (a *App) openURL(url string) {
 	if err := a.app.Browser.OpenURL(url); err != nil {
 		a.cfg.Logf("ui: opening the browser failed")
 	}
+}
+
+// webAppTimeout bounds the lookup of the web application's address.
+const webAppTimeout = 10 * time.Second
+
+// openRetyc opens the web application in the browser (its address comes
+// from the API, cached by the backend).
+func (a *App) openRetyc() {
+	ctx, cancel := context.WithTimeout(context.Background(), webAppTimeout)
+	defer cancel()
+	u := a.cfg.Agent.WebApp(ctx)
+	if u == "" {
+		a.cfg.Logf("ui: the address of the web application is unknown")
+
+		return
+	}
+	a.openURL(u)
 }
 
 // action runs an action of the window. The ones the menu of the icon has

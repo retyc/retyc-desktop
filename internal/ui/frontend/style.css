@@ -250,8 +250,8 @@ input.invalid { border-color: var(--error); }
   outline-offset: 2px;
 }
 
-/* Status screen: the drive mounted. The primary action and Quitter take
-   the whole width; Réglages and Se déconnecter share a row. */
+/* Status screen: the drive mounted. The primary action takes the whole
+   width; the four others go two by two. */
 [data-screen="status"] .logo { margin-bottom: 16px; }
 
 [data-screen="status"] .buttons {
@@ -259,8 +259,7 @@ input.invalid { border-color: var(--error); }
   grid-template-columns: 1fr 1fr;
 }
 
-[data-screen="status"] .buttons button.primary,
-[data-screen="status"] .buttons button:last-child {
+[data-screen="status"] .buttons button.primary {
   grid-column: 1 / -1;
 }
 

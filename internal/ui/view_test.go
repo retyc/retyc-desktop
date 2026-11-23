@@ -72,7 +72,7 @@ func TestDescribeScreens(t *testing.T) {
 				}
 
 				return v.Title == "Lecteur monté sur R:" && v.Account == "Connecté en tant que alice@example.test" &&
-					strings.Join(ids, ",") == "open-drive,settings,logout,quit" &&
+					strings.Join(ids, ",") == "open-drive,open-retyc,settings,logout,quit" &&
 					strings.Contains(v.Hint, "zone de notification")
 			},
 		},
@@ -243,7 +243,7 @@ func TestMenuEntries(t *testing.T) {
 
 func TestActionMenuID(t *testing.T) {
 	for act, want := range map[string]string{
-		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit,
+		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit, ActOpenRetyc: MenuIDOpenRetyc,
 	} {
 		if got, ok := ActionMenuID(act); !ok || got != want {
 			t.Errorf("ActionMenuID(%q) = %q, %t; want %q", act, got, ok, want)
