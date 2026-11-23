@@ -242,6 +242,18 @@ Exigences (le « comment » est laissé au constructeur) :
 Menu de l'icône : Ouvrir le lecteur · État · Réglages · Se déconnecter · Quitter
 ```
 
+Fenêtre d'état **[décidé, 2026-11-23]** : une fois le lecteur monté, la fenêtre montre
+l'état (« Lecteur monté sur R: », compte connecté) et les actions du menu (Ouvrir le
+lecteur, Réglages…, Se déconnecter, Quitter) ; la fermer la masque, l'agent reste dans
+la zone de notification. Elle s'ouvre au lancement par l'utilisateur, à un second
+lancement et au clic sur l'icône ; seul le lancement à l'ouverture de session
+(`--autostart` dans la valeur Run) reste silencieux. Sous Windows 11, l'icône est
+rendue visible près de l'horloge au premier lancement (`IsPromoted` sous
+`HKCU\Control Panel\NotifyIconSettings`), sauf si l'utilisateur a déjà choisi.
+L'icône est celle de la charte (`brand-assets/Icon`) et porte une pastille d'état : verte
+(lecteur monté), orange (action attendue ou en cours), rouge (déconnecté) ; grisée avec
+pastille orange hors ligne, rouge en erreur.
+
 Hypothèse **[proposé]** : le compte et la clé existent déjà (créés dans l'application
 web). Sans clé active, l'agent l'explique et renvoie vers l'application web.
 
