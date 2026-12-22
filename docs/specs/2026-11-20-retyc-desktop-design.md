@@ -177,11 +177,11 @@ c'est là que la CLI pose le plus de problèmes.
 ## 7. Lot 0 — rendre le cœur de `retyc-cli` importable
 
 **État au 2026-11-20 : réalisé et fusionné sur `master`** de `retyc-cli` (commit
-`b077a3bf73323a5e064b588c18bc01ce8656e6a0`, PR #104). Aucune version étiquetée ne le
-contient encore (dernière étiquette : `v1.6.3`, antérieure) : le client épingle ce
-commit par pseudo-version tant qu'une étiquette n'existe pas.
-`internal/` est devenu `pkg/` ; la section « Importable core (`pkg/`) » du `CLAUDE.md`
-de `retyc-cli` décrit les règles et les points d'entrée (`pkg/dav`, `pkg/diag`,
+`b077a3bf73323a5e064b588c18bc01ce8656e6a0`, PR #104). Depuis, le
+cœur est un module à part, `github.com/retyc/retyc-cli/core`, étiqueté avec la CLI : le
+client épingle la version `v1.7.3`.
+`internal/` est devenu `pkg/`, puis `core/` (sauf `pkg/dav`) ; la section « Core module
+(`core/`) » du `CLAUDE.md` de `retyc-cli` décrit les règles et les points d'entrée (`pkg/dav`, `core/diag`,
 `auth.SetTokenStore`, `service.SetIdentityCache`, `auth.Watch`) : c'est la référence
 à lire avant le lot 1. Les tests n'ont pas été exécutés sous Windows ni macOS (code
 compilé et vérifié par `go vet` seulement).

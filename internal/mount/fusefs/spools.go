@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // The registry of the files open for writing.

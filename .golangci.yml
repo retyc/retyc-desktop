@@ -42,9 +42,6 @@ linters:
     - gocognit
 
   settings:
-    gomoddirectives:
-      # go.mod replaces retyc-cli with ../retyc_cli until the core is tagged.
-      replace-local: true
     cyclop:
       max-complexity: 15
     errcheck:

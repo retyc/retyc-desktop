@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 func TestSafeLogfDropsErrorText(t *testing.T) {

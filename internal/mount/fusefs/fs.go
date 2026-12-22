@@ -1,5 +1,5 @@
 // Package fusefs is the platform-neutral filesystem the FUSE mounts of the
-// agent serve: a path-based adapter over pkg/vfs of retyc-cli, shaped after
+// agent serve: a path-based adapter over core/vfs of retyc-cli, shaped after
 // the FileSystemInterface of cgofuse (one method per FUSE operation, paths in
 // the POSIX form, file handles as integers) without importing it, so that it
 // builds and is tested anywhere. Package winfsp is the thin glue that hands
@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // Options configures an FS.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // Getpath returns p in the case of the names as stored: what a

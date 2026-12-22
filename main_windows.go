@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/diag"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/diag"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/applog"
@@ -70,7 +70,7 @@ func run(hidden bool) int {
 	// The diagnostic output of the core names files: it is dropped, never
 	// copied to the log (spec § 8.3).
 	diag.SetOutput(io.Discard)
-	if _, err := api.InitTLSRoots(); err != nil {
+	if err := api.InitTLSRoots(); err != nil {
 		logger.Printf("TLS roots: %v", err)
 		fatalBox("Retyc n'a pas pu charger les autorités de certification du système.")
 

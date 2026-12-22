@@ -7,7 +7,7 @@ import (
 	"errors"
 	"runtime"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/mount"
 )

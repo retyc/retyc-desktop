@@ -32,11 +32,12 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/auth"
-	"github.com/retyc/retyc-cli/pkg/diag"
-	"github.com/retyc/retyc-cli/pkg/service"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/auth"
+	coreconfig "github.com/retyc/retyc-cli/core/config"
+	"github.com/retyc/retyc-cli/core/diag"
+	"github.com/retyc/retyc-cli/core/service"
+	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/mount"
@@ -96,7 +97,7 @@ func run(
 	// The core's diagnostic output names files (download errors, progress):
 	// it is dropped, never copied to the logs.
 	diag.SetOutput(io.Discard)
-	if _, err := api.InitTLSRoots(); err != nil {
+	if err := api.InitTLSRoots(); err != nil {
 		return fmt.Errorf("TLS roots: %w", err)
 	}
 	auth.SetTokenStore(tokenFile{path: cfg.token})
@@ -105,7 +106,7 @@ func run(
 	if err != nil {
 		return err
 	}
-	identity, err := service.UnlockUserIdentity(ctx, client, readPassphrase)
+	identity, err := service.UnlockUserIdentity(ctx, &coreconfig.Config{}, client, readPassphrase)
 	if err != nil {
 		return fmt.Errorf("unlocking the key: %w", err)
 	}
@@ -174,7 +175,7 @@ func login(ctx context.Context, apiURL string) (*api.Client, error) {
 	}
 	src := auth.NewRefreshingTokenSource(tok, *oidc, httpClient, true)
 
-	return api.New(apiURL, buildinfo.UserAgent(), src, false, false), nil
+	return api.New(apiURL, buildinfo.UserAgent(), src, false), nil
 }
 
 // readPassphrase prompts for the key passphrase on the console, without

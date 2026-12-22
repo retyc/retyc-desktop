@@ -5,7 +5,7 @@ import (
 	"io"
 	"path"
 
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // handle is an open file.

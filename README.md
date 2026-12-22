@@ -13,17 +13,8 @@
 
 ## Build
 
-The module depends on the core of [retyc-cli](https://github.com/retyc/retyc-cli),
-which must be checked out next to this repository (see the `replace` directive
-in `go.mod`):
-
-```
-dev/
-├── retyc_cli/
-└── retyc-desktop/
-```
-
-Then:
+The module depends on the core of [retyc-cli](https://github.com/retyc/retyc-cli)
+(`github.com/retyc/retyc-cli/core`), at the tagged version pinned in `go.mod`.
 
 ```bash
 make build                 # host platform (the agent runs on Windows only for now)

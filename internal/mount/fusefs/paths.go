@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // kind tells what a path names.

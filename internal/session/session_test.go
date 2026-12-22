@@ -20,9 +20,9 @@ import (
 	"filippo.io/age"
 	"golang.org/x/oauth2"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/crypto"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/crypto"
+	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
@@ -134,6 +134,7 @@ func (f *fakeIDP) publicConfig(w http.ResponseWriter, _ *http.Request) {
 
 func (f *fakeIDP) discovery(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer":                        f.srv.URL + "/realm",
 		"device_authorization_endpoint": f.srv.URL + "/realm/device",
 		"token_endpoint":                f.srv.URL + "/realm/token",
 		"end_session_endpoint":          f.srv.URL + "/realm/logout",

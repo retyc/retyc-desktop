@@ -10,9 +10,9 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/auth"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/auth"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // errno maps err to its errno, telling Options.OnAuthError of a refusal of

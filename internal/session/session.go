@@ -29,11 +29,11 @@ import (
 	"filippo.io/age"
 	"golang.org/x/oauth2"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/auth"
-	"github.com/retyc/retyc-cli/pkg/config"
-	"github.com/retyc/retyc-cli/pkg/service"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/auth"
+	"github.com/retyc/retyc-cli/core/config"
+	"github.com/retyc/retyc-cli/core/service"
+	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
@@ -309,7 +309,7 @@ func (b *Backend) newSession(oidc config.OIDCConfig, tok *oauth2.Token) *Session
 // newClient returns a client of the API over the token source of s, with
 // the settings c (unsafe_write, retry).
 func (s *Session) newClient(c settings.Config) *api.Client {
-	return api.New(s.apiURL, s.b.cfg.UserAgent, s.src, false, false,
+	return api.New(s.apiURL, s.b.cfg.UserAgent, s.src, false,
 		api.WithUnsafeWrite(c.API.UnsafeWrite),
 		api.WithRetry(c.API.Retry.MaxWait.D(), c.API.Retry.MaxAttempts))
 }

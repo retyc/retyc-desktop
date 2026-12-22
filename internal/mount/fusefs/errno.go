@@ -5,9 +5,9 @@ import (
 	"errors"
 	"os"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/auth"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/auth"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // Errno is the error of an operation, in the vocabulary of FUSE. Its values
@@ -66,7 +66,7 @@ const (
 	statusForbidden    = 403
 )
 
-// toErrno maps an error of pkg/vfs, or one of the API that crossed it, to the
+// toErrno maps an error of core/vfs, or one of the API that crossed it, to the
 // errno of the operation. It is the only place that does, and follows the
 // table of the Linux driver of retyc-cli (pkg/retycfs, errno.go), which is
 // unexported and Linux-only: see the order rules there. The differences:

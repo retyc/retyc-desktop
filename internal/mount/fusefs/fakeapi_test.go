@@ -19,10 +19,10 @@ import (
 	"filippo.io/age"
 	"golang.org/x/oauth2"
 
-	"github.com/retyc/retyc-cli/pkg/api"
-	"github.com/retyc/retyc-cli/pkg/crypto"
-	"github.com/retyc/retyc-cli/pkg/service"
-	"github.com/retyc/retyc-cli/pkg/vfs"
+	"github.com/retyc/retyc-cli/core/api"
+	"github.com/retyc/retyc-cli/core/crypto"
+	"github.com/retyc/retyc-cli/core/service"
+	"github.com/retyc/retyc-cli/core/vfs"
 )
 
 // The fake of the dataroom API the tests run against. retyc-cli exports no
@@ -673,7 +673,7 @@ func newHarness(t *testing.T, a *fakeAPI) *harness {
 	srv := httptest.NewServer(a)
 	t.Cleanup(srv.Close)
 	client := api.New(srv.URL, "retyc-desktop-test/1.0",
-		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "test", TokenType: "Bearer"}), false, false)
+		oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "test", TokenType: "Bearer"}), false)
 	logs := &logRecorder{}
 	tree := vfs.New(client, TreeOptions(vfs.Options{
 		Logf:     logs.logf,
