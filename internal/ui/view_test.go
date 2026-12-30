@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 func TestDescribeScreens(t *testing.T) {
@@ -218,7 +219,7 @@ func TestLocalFilesScreens(t *testing.T) {
 func TestMenuEntries(t *testing.T) {
 	byID := func(st agent.Status) map[string]MenuEntry {
 		m := map[string]MenuEntry{}
-		for _, e := range MenuEntries(st) {
+		for _, e := range MenuEntries(st, transfer.Snapshot{}) {
 			if !e.Separator {
 				m[e.ID] = e
 			}
@@ -244,6 +245,7 @@ func TestMenuEntries(t *testing.T) {
 func TestActionMenuID(t *testing.T) {
 	for act, want := range map[string]string{
 		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit, ActOpenRetyc: MenuIDOpenRetyc,
+		ActTransfer: MenuIDTransfer,
 	} {
 		if got, ok := ActionMenuID(act); !ok || got != want {
 			t.Errorf("ActionMenuID(%q) = %q, %t; want %q", act, got, ok, want)

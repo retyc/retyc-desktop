@@ -4,6 +4,7 @@ package ui
 
 import (
 	"errors"
+	"path/filepath"
 
 	"golang.org/x/sys/windows"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 // Bridge is the service the page calls. Every exported method is callable
@@ -67,6 +69,56 @@ func (b *Bridge) BrowseFolder(current string) string {
 	return dir
 }
 
+// SendTransfer sends the transfer with what the user filled in. The outcome
+// comes as new Views.
+func (b *Bridge) SendTransfer(form transfer.Form) { b.a.cfg.Transfers.Send(form) }
+
+// RemoveTransferItem takes an item out of the transfer.
+func (b *Bridge) RemoveTransferItem(id int) { b.a.cfg.Transfers.Remove(id) }
+
+// PickFiles asks for files to add to the transfer.
+func (b *Bridge) PickFiles() {
+	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle).
+		AddFilter(PickAllFiles, "*.*"))
+}
+
+// PickFolders asks for folders to add to the transfer: the dialog of Windows
+// does not take both.
+func (b *Bridge) PickFolders() {
+	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(PickFoldersTitle))
+}
+
+// pick adds what the user chooses in d to the transfer. d opens in the folder
+// of the last choice, in the documents of the user before: the working
+// directory of the agent, which Windows takes otherwise, is System32 when the
+// agent starts with the session.
+func (a *App) pick(d *application.OpenFileDialogStruct) {
+	a.mu.Lock()
+	last := a.pickFolder
+	a.mu.Unlock()
+	d.SetDirectory(transfer.FirstFolder(
+		last, knownFolder(windows.FOLDERID_Documents), knownFolder(windows.FOLDERID_Profile)))
+	paths, err := d.AttachToWindow(a.win).PromptForMultipleSelection()
+	if err != nil || len(paths) == 0 {
+		return // cancelled
+	}
+	a.mu.Lock()
+	a.pickFolder = filepath.Dir(paths[0])
+	a.mu.Unlock()
+	a.cfg.Transfers.Add(paths)
+}
+
+// knownFolder returns a folder of the user, wherever it was moved (OneDrive),
+// "" when there is none.
+func knownFolder(id *windows.KNOWNFOLDERID) string {
+	dir, err := windows.KnownFolderPath(id, windows.KF_FLAG_DEFAULT)
+	if err != nil {
+		return ""
+	}
+
+	return dir
+}
+
 // CloseSettings leaves the settings screen.
 func (b *Bridge) CloseSettings() { b.a.closeOverlay() }
 
@@ -111,9 +163,20 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 		return SaveResult{}, false, true
 	}
 	if !confirm {
-		return SaveResult{Confirm: ConfirmReloginText(st)}, false, false
+		return SaveResult{Confirm: ConfirmReloginText(st, a.cfg.Transfers.Snapshot())}, false, false
 	}
-	switch err := a.cfg.Agent.Logout(false); {
+	err := a.cfg.Agent.CheckUnmount(false)
+	if err == nil {
+		switch a.stopSending() {
+		case transfer.AlreadySent:
+			return SaveResult{Error: TransferSentMeanwhile}, false, false
+		case transfer.StillStopping:
+			return SaveResult{Error: TransferStillStopping}, false, false
+		case transfer.Stopped:
+		}
+		err = a.cfg.Agent.Logout(false)
+	}
+	switch {
 	case errors.Is(err, agent.ErrLocalFiles):
 		return SaveResult{Error: txtReloginLocal}, false, false
 	case errors.Is(err, agent.ErrBusy):
@@ -137,6 +200,11 @@ func (a *App) applySaved(ch Change, c settings.Config) SaveResult {
 	if ch.Autostart {
 		if err := a.cfg.ApplyAutostart(c.Desktop.Autostart); err != nil {
 			a.cfg.Logf("ui: autostart: %v", err)
+		}
+	}
+	if ch.ExplorerMenu {
+		if err := a.cfg.ApplyExplorerMenu(c.Desktop.ExplorerMenu); err != nil {
+			a.cfg.Logf("ui: explorer menu: %v", err)
 		}
 	}
 	res := SaveResult{Saved: true, Notice: txtSaved}

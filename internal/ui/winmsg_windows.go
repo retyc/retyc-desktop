@@ -44,16 +44,17 @@ const endSessionTimeout = 30 * time.Second
 const keySelectGap = 500 * time.Millisecond
 
 var (
-	user32                     = windows.NewLazySystemDLL("user32.dll")
-	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
-	procAttachThreadInput      = user32.NewProc("AttachThreadInput")
-	procShutdownBlockReasonCre = user32.NewProc("ShutdownBlockReasonCreate")
-	procShutdownBlockReasonDes = user32.NewProc("ShutdownBlockReasonDestroy")
-	procCreatePopupMenu        = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW            = user32.NewProc("AppendMenuW")
-	procTrackPopupMenuEx       = user32.NewProc("TrackPopupMenuEx")
-	procDestroyMenu            = user32.NewProc("DestroyMenu")
-	procPostMessageW           = user32.NewProc("PostMessageW")
+	user32                       = windows.NewLazySystemDLL("user32.dll")
+	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
+	procAllowSetForegroundWindow = user32.NewProc("AllowSetForegroundWindow")
+	procAttachThreadInput        = user32.NewProc("AttachThreadInput")
+	procShutdownBlockReasonCre   = user32.NewProc("ShutdownBlockReasonCreate")
+	procShutdownBlockReasonDes   = user32.NewProc("ShutdownBlockReasonDestroy")
+	procCreatePopupMenu          = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW              = user32.NewProc("AppendMenuW")
+	procTrackPopupMenuEx         = user32.NewProc("TrackPopupMenuEx")
+	procDestroyMenu              = user32.NewProc("DestroyMenu")
+	procPostMessageW             = user32.NewProc("PostMessageW")
 )
 
 // win32State is what the interceptor remembers. The interceptor runs on
@@ -156,7 +157,7 @@ func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 	}
 	defer func() { _, _, err := procDestroyMenu.Call(h); _ = err }()
 	ids := map[uintptr]string{}
-	for i, e := range MenuEntries(a.cfg.Agent.Status()) {
+	for i, e := range MenuEntries(a.cfg.Agent.Status(), a.cfg.Transfers.Snapshot()) {
 		switch {
 		case e.Hidden:
 			continue
@@ -190,18 +191,23 @@ func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 }
 
 // querySession answers that the session may end: the agent is not closed
-// here (the end may still be cancelled), but while a drive is mounted a
-// reason is shown, so that Windows waits for WM_ENDSESSION's unmount.
+// here (the end may still be cancelled), but while a drive is mounted or a
+// transfer sent a reason is shown, so that Windows waits for WM_ENDSESSION's
+// unmount, or for the send to be cancelled.
 func (a *App) querySession(hwnd uintptr) {
+	text := ShutdownReason
 	if a.cfg.Agent.Status().Drive == "" {
-		return
+		if !a.sending() {
+			return
+		}
+		text = ShutdownReasonSending
 	}
 	a.win32.mu.Lock()
 	defer a.win32.mu.Unlock()
 	if a.win32.blockHwnd != 0 {
 		return
 	}
-	reason, err := windows.UTF16PtrFromString(ShutdownReason)
+	reason, err := windows.UTF16PtrFromString(text)
 	if err != nil {
 		return
 	}
@@ -235,9 +241,19 @@ func (a *App) endSession(ending bool) {
 	a.cfg.Logf("ui: session ending, unmounting")
 	ctx, cancel := context.WithTimeout(context.Background(), endSessionTimeout)
 	defer cancel()
+	a.stopSending()
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at the end of the session did not complete")
 	}
+}
+
+// AllowForeground lets the agent that already runs take the foreground: only
+// the process the user just started may give that right. Call it before Run,
+// which hands over to that agent.
+func AllowForeground() {
+	const anyProcess = 0xFFFFFFFF // ASFW_ANY
+	_, _, err := procAllowSetForegroundWindow.Call(anyProcess)
+	_ = err
 }
 
 // forceForeground brings hwnd to the foreground, joining the input of the

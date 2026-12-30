@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 func TestReadyScreen(t *testing.T) {
@@ -19,7 +20,7 @@ func TestReadyScreen(t *testing.T) {
 	}
 	if v.Screen != "status" || v.Tone != "success" || v.Title != "Prêt" ||
 		v.Account != "Connecté en tant que alice@example.test" || !v.Buttons[0].Primary ||
-		strings.Join(ids, ",") != "open-retyc,settings,logout,quit" {
+		strings.Join(ids, ",") != "transfer,open-retyc,settings,logout,quit" {
 		t.Fatalf("view = %+v", v)
 	}
 	if got := Tooltip(ready); got != "Retyc — Prêt" {
@@ -40,7 +41,7 @@ func TestReadyScreen(t *testing.T) {
 func TestNoMountMenuHidesTheDrive(t *testing.T) {
 	for _, state := range []agent.State{agent.Disconnected, agent.Ready, agent.Offline, agent.Error} {
 		for _, noMount := range []bool{false, true} {
-			for _, e := range MenuEntries(agent.Status{State: state, NoMount: noMount}) {
+			for _, e := range MenuEntries(agent.Status{State: state, NoMount: noMount}, transfer.Snapshot{}) {
 				if e.ID == MenuIDOpenDrive && e.Hidden != noMount {
 					t.Errorf("%s, NoMount %t: open-drive hidden = %t", state, noMount, e.Hidden)
 				}
@@ -86,8 +87,8 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 				check("button", st, b.Label)
 			}
 		}
-		check("notice", st, Tooltip(st), AttentionNotice(st), ConfirmReloginText(st))
-		for _, e := range MenuEntries(st) {
+		check("notice", st, Tooltip(st), AttentionNotice(st), ConfirmReloginText(st, transfer.Snapshot{}))
+		for _, e := range MenuEntries(st, transfer.Snapshot{}) {
 			if !e.Hidden {
 				check("menu", st, e.Label)
 			}

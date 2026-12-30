@@ -38,6 +38,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -661,6 +662,8 @@ type Session struct {
 var (
 	_ agent.Session        = (*Session)(nil)
 	_ agent.AccountSession = (*Session)(nil)
+	_ agent.BusySession    = (*Session)(nil)
+	_ transfer.Session     = (*Session)(nil)
 )
 
 // accountTimeout bounds one fetch of the account's e-mail.
@@ -669,6 +672,11 @@ const accountTimeout = 10 * time.Second
 // accountRetries are the waits before the attempts of fetchAccount after the
 // first: the e-mail is only shown, a few tries are enough.
 var accountRetries = []time.Duration{30 * time.Second, 2 * time.Minute}
+
+// TransferClient implements transfer.Session: a client of its own, with the
+// settings in force now (retry), where the one of the session keeps those of
+// the last mount.
+func (s *Session) TransferClient() *api.Client { return s.newClient(s.b.cfg.Settings()) }
 
 // Client returns the API client of the session.
 func (s *Session) Client() *api.Client { return s.client }

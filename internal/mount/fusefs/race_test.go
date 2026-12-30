@@ -255,6 +255,9 @@ func TestSeal(t *testing.T) {
 	if e != OK {
 		t.Fatal(e)
 	}
+	if busy := w.fs.Busy(); busy != 1 {
+		t.Fatalf("Busy with a file open for writing = %d, want 1", busy)
+	}
 	if busy := w.fs.Seal(); busy != 1 {
 		t.Fatalf("Seal with a file open for writing = %d, want 1", busy)
 	}

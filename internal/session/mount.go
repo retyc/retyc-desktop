@@ -100,6 +100,18 @@ func (s *Session) LocalFiles() int {
 	return 0
 }
 
+// Busy implements agent.BusySession.
+func (s *Session) Busy() int {
+	s.mu.Lock()
+	m := s.mounter
+	s.mu.Unlock()
+	if counter, ok := m.(interface{ Busy() int }); ok {
+		return counter.Busy()
+	}
+
+	return 0
+}
+
 // waitStopped waits, within ctx, for m to leave Unmounting, and returns its
 // state.
 func waitStopped(ctx context.Context, m mount.Mounter) mount.State {

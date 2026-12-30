@@ -374,6 +374,19 @@ func (m *Mounter) LocalFiles() int {
 	return fs.LocalFiles()
 }
 
+// Busy returns how many files are open for writing: they would refuse an
+// Unmount without force.
+func (m *Mounter) Busy() int {
+	m.mu.Lock()
+	fs := m.fs
+	m.mu.Unlock()
+	if fs == nil {
+		return 0
+	}
+
+	return fs.Busy()
+}
+
 // Unmount implements mount.Mounter. Without force, files open for writing
 // refuse it (mount.ErrBusy) and no new one can be opened once it goes on.
 // The volume is removed (WinFsp closes the files still open, whose releases

@@ -103,6 +103,10 @@ type Options struct {
 	// MinCheckGap is the least time between two key checks asked by
 	// CheckSoon; a minute by default.
 	MinCheckGap time.Duration
+	// OnSessionEnd is called each time a session is dropped, whoever ends it:
+	// what belongs to its account must go. It must not call the agent, but for
+	// Status and Session.
+	OnSessionEnd func()
 	// Logf receives the transitions, with states and problem codes only.
 	// nil discards them.
 	Logf func(format string, args ...any)
@@ -135,8 +139,10 @@ type Agent struct {
 	// attempt (offline, unmount waiting) was last made.
 	lastCheck, lastTry time.Time
 
-	mu        sync.Mutex
-	status    Status
+	mu     sync.Mutex
+	status Status
+	// live is session, for Session, which must not wait for an operation.
+	live      Session
 	pending   *eviction
 	checkSoon bool
 	loginSeq  int
@@ -189,6 +195,27 @@ func (a *Agent) Subscribe(fn func(Status)) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.listeners = append(a.listeners, fn)
+}
+
+// Session returns the session, nil while logged out. It does not block. The
+// session may end at any time: its requests then fail.
+func (a *Agent) Session() Session {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return a.live
+}
+
+// setSession changes the session. ops is held.
+func (a *Agent) setSession(s Session) {
+	ended := a.session != nil && a.session != s
+	a.session = s
+	a.mu.Lock()
+	a.live = s
+	a.mu.Unlock()
+	if ended && a.opts.OnSessionEnd != nil {
+		a.opts.OnSessionEnd()
+	}
 }
 
 // Status returns the current status.
@@ -412,7 +439,7 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 
 		return
 	}
-	a.session = s
+	a.setSession(s)
 	a.settle()
 }
 
@@ -490,6 +517,30 @@ func (a *Agent) unmountNow(force bool) error {
 	return fmt.Errorf("%w: %w", ErrUnmountFailed, err)
 }
 
+// BusySession is a Session that tells how many files are open for writing on
+// its drive.
+type BusySession interface {
+	Busy() int
+}
+
+// CheckUnmount returns what would refuse a Logout or a Stop now, ErrBusy or
+// ErrLocalFiles, and changes nothing: a caller asks before what it cannot undo.
+func (a *Agent) CheckUnmount(force bool) error {
+	a.ops.Lock()
+	defer a.ops.Unlock()
+	if force || a.session == nil || a.Status().Drive == "" {
+		return nil
+	}
+	if a.session.LocalFiles() > 0 {
+		return ErrLocalFiles
+	}
+	if s, ok := a.session.(BusySession); ok && s.Busy() > 0 {
+		return ErrBusy
+	}
+
+	return nil
+}
+
 // Logout unmounts, ends the login on the identity provider and wipes the
 // identity and the token (spec § 8.3). Without force, files open for
 // writing refuse it (ErrBusy) and nothing changes. A drive that does not
@@ -526,7 +577,7 @@ func (a *Agent) finishLogout() error {
 			a.opts.Logf("agent: revoke at logout: %s", errClass(err))
 		}
 		s.Close()
-		a.session = nil
+		a.setSession(nil)
 	} else if err := a.backend.RevokeStored(ctx); err != nil {
 		a.opts.Logf("agent: revoke at logout: %s", errClass(err))
 	}
@@ -615,7 +666,7 @@ func (a *Agent) Close(ctx context.Context) error {
 				}
 			}
 			s.Close()
-			a.session = nil
+			a.setSession(nil)
 		}
 	}
 	a.ops.Unlock()
@@ -633,7 +684,7 @@ func (a *Agent) resume() {
 	cancel()
 	switch {
 	case err == nil:
-		a.session = s
+		a.setSession(s)
 		a.settle()
 	case errors.Is(err, ErrNotLoggedIn):
 		// Not "logged out by the vault failing": that is ErrVault.
@@ -868,7 +919,7 @@ func (a *Agent) evict(ev eviction) {
 		_ = a.unlockAndMount(nil)
 	case ev.target == Disconnected:
 		a.session.Close()
-		a.session = nil
+		a.setSession(nil)
 		a.set(Disconnected, ev.problem)
 	default:
 		a.set(ev.target, ev.problem)
@@ -894,7 +945,7 @@ func (a *Agent) endSession() {
 	a.mu.Unlock()
 	if a.session != nil {
 		a.session.Close()
-		a.session = nil
+		a.setSession(nil)
 	}
 	if err := a.backend.ForgetAll(); err != nil {
 		a.opts.Logf("agent: wiping the vault: %s", errClass(err))

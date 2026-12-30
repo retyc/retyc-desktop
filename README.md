@@ -32,6 +32,14 @@ The drive is off by default. Set the environment variable
 `RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
 then needs WinFsp installed on the machine.
 
+## Command line (Windows)
+
+`retyc-desktop.exe --send <path>...` opens a transfer with these files and
+folders, in the running agent when there is one: it is what « Envoyer avec
+Retyc » runs. `--remove-explorer-menu` removes that menu item and exits, for an
+uninstaller; the agent adds it back at its next start unless the settings turn
+it off.
+
 ## Files of the agent (Windows)
 
 Everything lives in `%LOCALAPPDATA%\Retyc`:
@@ -69,6 +77,7 @@ mount:
   local_files: [".*.swp", ".*.swx", "*~", "4913"]   # names never sent, any case; ["none"]: no pattern
 desktop:
   autostart: true      # HKCU Run; a "dev" build never touches it
+  explorer_menu: true  # « Envoyer avec Retyc » in Explorer (HKCU); a "dev" build never touches it
   drive: auto          # or a letter, "R:"
 ```
 

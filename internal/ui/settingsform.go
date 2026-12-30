@@ -89,6 +89,7 @@ func FormValues(c settings.Config) map[string]string {
 
 	return map[string]string{
 		"desktop.autostart":        b(c.Desktop.Autostart),
+		"desktop.explorer_menu":    b(c.Desktop.ExplorerMenu),
 		"desktop.drive":            drive,
 		"mount.read_only":          b(c.Mount.ReadOnly),
 		"api.concurrency.list":     i(c.API.Concurrency.List),
@@ -157,6 +158,7 @@ func ParseForm(base settings.Config, values map[string]string) (settings.Config,
 	c := base
 	p := &formParser{values: values, errs: map[string]string{}}
 	p.boolean("desktop.autostart", &c.Desktop.Autostart)
+	p.boolean("desktop.explorer_menu", &c.Desktop.ExplorerMenu)
 	if _, ok := values["desktop.drive"]; ok {
 		c.Desktop.Drive = p.text("desktop.drive")
 	}
@@ -198,6 +200,8 @@ type Change struct {
 	Remount bool
 	// Autostart: the launch at session start changed.
 	Autostart bool
+	// ExplorerMenu: the item of the menu of Explorer is added or removed.
+	ExplorerMenu bool
 }
 
 // Changes compares the settings in force with the ones saved.
@@ -214,6 +218,8 @@ func Changes(old, c settings.Config) Change {
 		Relogin:   o.API.BaseURL != n.API.BaseURL,
 		Remount:   !reflect.DeepEqual(mountOf(o), mountOf(n)),
 		Autostart: o.Desktop.Autostart != n.Desktop.Autostart,
+
+		ExplorerMenu: o.Desktop.ExplorerMenu != n.Desktop.ExplorerMenu,
 	}
 }
 

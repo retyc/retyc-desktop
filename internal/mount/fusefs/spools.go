@@ -306,6 +306,25 @@ func (f *FS) spoolsUnderLocked(drID, sub string) []*openSpool {
 func (f *FS) Seal() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	busy := f.busyLocked()
+	if busy == 0 {
+		f.closing = true
+	}
+
+	return busy
+}
+
+// Busy returns how many files are open for writing, as Seal counts them, and
+// changes nothing.
+func (f *FS) Busy() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.busyLocked()
+}
+
+// busyLocked counts the files open for writing. The caller holds f.mu.
+func (f *FS) busyLocked() int {
 	busy := make(map[*openSpool]bool)
 	for _, sp := range f.spools {
 		if !sp.local {
@@ -316,9 +335,6 @@ func (f *FS) Seal() int {
 		if h.sp != nil && !h.sp.local {
 			busy[h.sp] = true
 		}
-	}
-	if len(busy) == 0 {
-		f.closing = true
 	}
 
 	return len(busy)

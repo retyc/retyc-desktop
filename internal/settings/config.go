@@ -122,6 +122,8 @@ type Mount struct {
 type Desktop struct {
 	// Autostart launches the agent when the user logs in.
 	Autostart bool `yaml:"autostart"`
+	// ExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer.
+	ExplorerMenu bool `yaml:"explorer_menu"`
 	// Drive is "auto" (the first free letter from R:, the one used last
 	// time when free) or a letter, "R:".
 	Drive string `yaml:"drive"`
@@ -152,7 +154,7 @@ func Defaults() Config {
 			DrainTimeout: Duration(5 * time.Minute),
 			LocalFiles:   DefaultLocalFiles(),
 		},
-		Desktop: Desktop{Autostart: true, Drive: DriveAuto},
+		Desktop: Desktop{Autostart: true, ExplorerMenu: true, Drive: DriveAuto},
 	}
 }
 

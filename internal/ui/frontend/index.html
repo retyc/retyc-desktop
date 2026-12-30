@@ -40,6 +40,71 @@
     <p id="hint" class="hint" hidden></p>
   </main>
 
+  <main id="transfer" class="card settings transfer" hidden>
+    <div class="status" aria-hidden="true">
+      <div class="spinner" id="t-spinner" hidden></div>
+      <div class="badge success" id="t-badge" hidden></div>
+    </div>
+    <h1 id="t-heading"></h1>
+    <p id="t-text" class="message" hidden></p>
+
+    <form id="t-form" autocomplete="off" novalidate hidden>
+      <div class="t-files-box">
+        <ul id="t-items" class="t-items"></ul>
+        <p id="t-summary" class="t-summary" hidden></p>
+        <p id="t-drop" class="t-drop"></p>
+        <div class="row-buttons">
+          <button type="button" id="t-files"></button>
+          <button type="button" id="t-folders"></button>
+        </div>
+      </div>
+      <div id="t-skipped" class="notice warning" hidden></div>
+      <div class="field">
+        <label class="field-label" for="t-recipients" id="t-recipients-label"></label>
+        <input id="t-recipients" type="text" spellcheck="false">
+        <p class="field-hint" id="t-recipients-hint"></p>
+        <p class="field-error" id="t-recipients-error" role="alert" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="t-title" id="t-title-label"></label>
+        <input id="t-title" type="text">
+        <p class="field-error" id="t-title-error" role="alert" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="t-message" id="t-message-label"></label>
+        <textarea id="t-message" rows="3"></textarea>
+      </div>
+      <div class="field">
+        <label class="field-label" for="t-expiration" id="t-expiration-label"></label>
+        <select id="t-expiration"></select>
+        <p class="field-error" id="t-expiration-error" role="alert" hidden></p>
+      </div>
+      <p id="t-error" class="notice error" role="alert" hidden></p>
+      <button type="submit" hidden></button>
+    </form>
+
+    <div id="t-sending" hidden>
+      <progress id="t-bar" max="100" value="0"></progress>
+      <p id="t-progress" class="message"></p>
+    </div>
+
+    <div id="t-sent" hidden>
+      <div id="t-link-block" class="field">
+        <span class="field-label" id="t-link-label"></span>
+        <p id="t-link" class="t-secret"></p>
+      </div>
+      <div id="t-passphrase-block" class="field">
+        <span class="field-label" id="t-passphrase-label"></span>
+        <p id="t-passphrase" class="t-secret"></p>
+      </div>
+      <p id="t-advice" class="notice warning" hidden></p>
+    </div>
+
+    <p id="t-waiting" class="notice" hidden></p>
+    <div id="t-buttons" class="buttons t-buttons"></div>
+    <p id="t-hint" class="hint" hidden></p>
+  </main>
+
   <main id="settings" class="card settings" hidden>
     <h1 id="settings-title"></h1>
     <form id="settings-form" autocomplete="off" novalidate></form>

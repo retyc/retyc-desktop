@@ -1,18 +1,21 @@
 // Package ui is the interface of the agent: an icon in the notification area
 // with its menu, and one small window for the login, the passphrase, the
-// problems and, once the drive is mounted, the status of the agent. It
+// problems, the status of the agent and the transfers (package transfer). It
 // follows the agent (package agent) and calls it; it holds no state of its
 // own but the confirmation of a logout.
 //
-// This file, the view model, is the same on every platform and holds every
-// text of the interface (French only for now; spec § 5 wants French or
-// English after the language of the system). The glue with Wails is
-// Windows only (app_windows.go).
+// This file and transferview.go, the view model, are the same on every
+// platform and hold every text of the interface (French only for now; spec § 5
+// wants French or English after the language of the system). The glue with
+// Wails is Windows only (app_windows.go).
 package ui
 
 import (
+	"strings"
+
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 // Overlay is a screen of the window that is not a state of the agent: the
@@ -52,6 +55,8 @@ const (
 // there is one.
 func ActionMenuID(id string) (string, bool) {
 	switch id {
+	case ActTransfer:
+		return MenuIDTransfer, true
 	case ActSettings:
 		return MenuIDSettings, true
 	case ActLogout:
@@ -75,7 +80,7 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message", "status", "settings".
+	// "message", "status", "settings", "transfer".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
 	Tone    string `json:"tone"`
@@ -94,6 +99,8 @@ type View struct {
 	Buttons []Button `json:"buttons"`
 	// Hint is a small line at the bottom.
 	Hint string `json:"hint,omitempty"`
+	// Transfer is set on the transfer screen.
+	Transfer *TransferView `json:"transfer,omitempty"`
 	// Seq orders the views sent to the page: the answer to its first
 	// request may arrive after an event carrying a newer view.
 	Seq uint64 `json:"seq"`
@@ -301,7 +308,8 @@ func describeReady(st agent.Status) View {
 		Screen: "status", Tone: "success", Title: txtReady,
 		Message: "Vous êtes connecté à Retyc sur ce poste.",
 		Buttons: []Button{
-			{ActOpenRetyc, MenuOpenRetyc, true},
+			{ActTransfer, MenuNewTransfer, true},
+			{ActOpenRetyc, MenuOpenRetyc, false},
 			{ActSettings, MenuSettings, false},
 			{ActLogout, txtLogout, false},
 			{ActQuit, MenuQuit, false},
@@ -667,6 +675,11 @@ func settingsFields(defaultSpool string) []FieldSpec {
 	return []FieldSpec{
 		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: "Lancer au démarriage de Windows"},
 		{
+			Key: "desktop.explorer_menu", Section: "general", Kind: KindBool,
+			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
+			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher plus d'options ».",
+		},
+		{
 			mountOnly: true,
 			Key:       "desktop.drive", Section: "general", Kind: KindDrive, Label: "Lettre du lecteur",
 			Hint: "En automatique, Retyc reprend la lettre utilisée la dernière fois quand elle est libre.",
@@ -801,12 +814,13 @@ const (
 )
 
 // ConfirmReloginText asks to confirm a change of API, which logs out.
-func ConfirmReloginText(st agent.Status) string {
+func ConfirmReloginText(st agent.Status, tr transfer.Snapshot) string {
+	text := strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmRelogin)
 	if st.NoMount {
-		return txtConfirmReloginNoMount
+		text = strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmReloginNoMount)
 	}
 
-	return txtConfirmRelogin
+	return text
 }
 
 // describeSettingsOverlay returns the screens of the settings and of the
@@ -913,13 +927,14 @@ const (
 	MenuIDQuit      = "quit"
 )
 
-// MenuEntries returns the menu of the icon for st.
-func MenuEntries(st agent.Status) []MenuEntry {
+// MenuEntries returns the menu of the icon for st and the transfer.
+func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 	show := ShowLabel(st)
 
 	return []MenuEntry{
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
+		{ID: MenuIDTransfer, Label: TransferLabel(tr), Enabled: true},
 		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != "", Hidden: st.NoMount},
 		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},

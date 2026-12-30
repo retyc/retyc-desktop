@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -129,6 +130,7 @@ type fakeSession struct {
 	checkErr    error
 	unmountFail error // a failure that is not ErrBusy
 	localFiles  int
+	busy        int
 	ended       bool // the mount ended on its own
 	unlocked    bool
 	mounted     bool
@@ -220,6 +222,13 @@ func (s *fakeSession) LocalFiles() int {
 	return s.localFiles
 }
 
+func (s *fakeSession) Busy() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.busy
+}
+
 func (s *fakeSession) Mounted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -276,6 +285,7 @@ func newAgentWith(t *testing.T, b *fakeBackend, opts Options) (*Agent, *strings.
 	var log strings.Builder
 	a := New(b, Options{
 		NoMount:       opts.NoMount,
+		OnSessionEnd:  opts.OnSessionEnd,
 		CheckInterval: 20 * time.Millisecond,
 		RetryInterval: 10 * time.Millisecond,
 		WatchInterval: 2 * time.Millisecond,
@@ -957,5 +967,85 @@ func TestSpoolProblem(t *testing.T) {
 	a.Start()
 	if st := a.Status(); !is(Error, ProblemSpool)(st) {
 		t.Fatalf("status = %+v", st)
+	}
+}
+
+// TestSessionFollowsTheLogin: Session is there from the login to the logout,
+// for what needs no unlocked key.
+func TestSessionFollowsTheLogin(t *testing.T) {
+	s := &fakeSession{}
+	a, _ := newAgent(t, &fakeBackend{session: s})
+	if a.Session() != nil {
+		t.Fatal("a session before the start")
+	}
+	a.Start()
+	if a.Session() != Session(s) {
+		t.Fatalf("Session() = %v once logged in", a.Session())
+	}
+	if err := a.Logout(false); err != nil {
+		t.Fatal(err)
+	}
+	if a.Session() != nil {
+		t.Fatal("a session after the logout")
+	}
+}
+
+// TestSessionEndIsTold: whoever ends it, the user or the server.
+func TestSessionEndIsTold(t *testing.T) {
+	for name, end := range map[string]func(*Agent, *fakeSession){
+		"logout": func(a *Agent, _ *fakeSession) { _ = a.Logout(false) },
+		"revoked": func(a *Agent, s *fakeSession) {
+			s.mu.Lock()
+			s.checkErr = ErrSessionEnded
+			s.mu.Unlock()
+			a.CheckSoon()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ended atomic.Int32
+			s := &fakeSession{}
+			a, _ := newAgentWith(t, &fakeBackend{session: s}, Options{
+				NoMount: true, OnSessionEnd: func() { ended.Add(1) },
+			})
+			a.Start()
+			if ended.Load() != 0 {
+				t.Fatal("told at the start")
+			}
+			end(a, s)
+			for deadline := time.Now().Add(5 * time.Second); ended.Load() == 0 && time.Now().Before(deadline); {
+				time.Sleep(time.Millisecond)
+			}
+			if n := ended.Load(); n != 1 || a.Session() != nil {
+				t.Fatalf("told %d times", n)
+			}
+		})
+	}
+}
+
+// TestCheckUnmountChangesNothing: it says what would refuse a logout, and the
+// drive stays.
+func TestCheckUnmountChangesNothing(t *testing.T) {
+	s := &fakeSession{}
+	a, _ := newAgent(t, &fakeBackend{session: s})
+	if err := a.CheckUnmount(false); err != nil {
+		t.Fatalf("without a session: %v", err)
+	}
+	a.Start()
+	for _, tt := range []struct {
+		local, busy int
+		force       bool
+		want        error
+	}{
+		{}, {busy: 1, want: ErrBusy}, {local: 1, busy: 1, want: ErrLocalFiles}, {local: 1, busy: 1, force: true},
+	} {
+		s.mu.Lock()
+		s.localFiles, s.busy = tt.local, tt.busy
+		s.mu.Unlock()
+		if err := a.CheckUnmount(tt.force); !errors.Is(err, tt.want) {
+			t.Errorf("%+v: %v", tt, err)
+		}
+	}
+	if st := a.Status(); st.State != Mounted || st.Drive == "" || len(s.unmounts) != 0 {
+		t.Fatalf("status = %+v, unmounts %v", st, s.unmounts)
 	}
 }

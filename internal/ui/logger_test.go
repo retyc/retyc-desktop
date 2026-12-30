@@ -25,6 +25,12 @@ func TestWailsLoggerDropsCalls(t *testing.T) {
 	if strings.Contains(b.String(), "s3cret") {
 		t.Fatalf("the log carries a call argument: %s", b.String())
 	}
+	for key := range redactedKeys {
+		l.Error("failed", key, "s3cret-plan.docx")
+	}
+	if strings.Contains(b.String(), "s3cret") {
+		t.Fatalf("the log carries a value of the page: %s", b.String())
+	}
 	l.Warn("tray icon failed")
 	if !strings.Contains(b.String(), "tray icon failed") {
 		t.Fatalf("warnings are lost: %q", b.String())

@@ -67,7 +67,7 @@ func TestFormWithoutMount(t *testing.T) {
 			}
 		}
 	}
-	want := "desktop.autostart,api.concurrency.upload,api.concurrency.download," +
+	want := "desktop.autostart,desktop.explorer_menu,api.concurrency.upload,api.concurrency.download," +
 		"api.retry.max_wait,api.retry.max_attempts,api.base_url"
 	if got := strings.Join(keys, ","); got != want {
 		t.Errorf("fields = %s\nwant %s", got, want)
@@ -143,7 +143,7 @@ func TestChanges(t *testing.T) {
 	c := old
 	c.Mount.DrainTimeout = 0
 	c.API.Concurrency.Download = 8
-	if ch := Changes(old, c); ch.Remount || ch.Relogin || ch.Autostart {
+	if ch := Changes(old, c); ch.Remount || ch.Relogin || ch.Autostart || ch.ExplorerMenu {
 		t.Fatalf("live settings ask for a remount: %+v", ch)
 	}
 	c.Mount.LocalFiles = []string{"*.tmp"}
@@ -153,7 +153,8 @@ func TestChanges(t *testing.T) {
 	c = old
 	c.API.BaseURL = "https://api.example.test"
 	c.Desktop.Autostart = false
-	if ch := Changes(old, c); !ch.Relogin || !ch.Autostart || ch.Remount {
+	c.Desktop.ExplorerMenu = false
+	if ch := Changes(old, c); !ch.Relogin || !ch.Autostart || !ch.ExplorerMenu || ch.Remount {
 		t.Fatalf("Changes = %+v", ch)
 	}
 }
