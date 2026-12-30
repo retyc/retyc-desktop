@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -42,6 +43,8 @@ type Gate struct {
 	message []uint16
 	mutex   windows.Handle
 	owned   bool
+
+	mu      sync.Mutex // protects closing
 	closing windows.Handle
 }
 
@@ -161,6 +164,8 @@ func (g *Gate) Deliver() bool {
 // SetClosing tells the other launches whether the agent is quitting: they then
 // wait for its end, and take over.
 func (g *Gate) SetClosing(closing bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	switch {
 	case closing && g.closing == 0:
 		g.closing, _ = windows.CreateEvent(nil, 1, 0, g.name("closing"))

@@ -23,7 +23,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		os.Exit(1)
 	}
-	fmt.Println(agent.Claim() && agent.Claim())
+	first := agent.Claim()
+	fmt.Println(agent.Claim() && first) // claiming twice is harmless
 	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 		agent.SetClosing(in.Text() == "closing")
 		fmt.Println("done")
@@ -38,7 +39,7 @@ func TestGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := exec.Command(os.Args[0]) //nolint:gosec // G204: this test binary
+	agent := exec.CommandContext(t.Context(), os.Args[0]) //nolint:gosec // G204: this test binary
 	agent.Env = append(os.Environ(), agentEnv+"="+id)
 	in, err := agent.StdinPipe()
 	if err != nil {

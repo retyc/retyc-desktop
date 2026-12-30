@@ -3,6 +3,7 @@
 import { Call, Events } from "/wails/runtime.js";
 import { createSettings } from "./settings.js";
 import { createTransfer } from "./transfer.js";
+import { createSent } from "./sent.js";
 
 const bridge = "github.com/retyc/retyc-desktop/internal/ui.Bridge";
 const call = (method, ...args) => Call.ByName(`${bridge}.${method}`, ...args);
@@ -14,6 +15,8 @@ const passphrase = $("passphrase");
 const settings = createSettings(call);
 const transferCard = $("transfer");
 const transfer = createTransfer(call);
+const sentCard = $("sent");
+const sent = createSent(call);
 let current = null;
 
 function render(view) {
@@ -29,8 +32,11 @@ function render(view) {
   const inSettings = view.screen === "settings";
   const inTransfer = view.screen === "transfer";
   settingsCard.hidden = !inSettings;
+  const inSent = view.screen === "sent";
   transferCard.hidden = !inTransfer;
-  document.body.classList.toggle("scroll", inSettings || inTransfer);
+  sentCard.hidden = !inSent;
+  if (!inSent) sent.forget();
+  document.body.classList.toggle("scroll", inSettings || inTransfer || inSent);
   if (inSettings) {
     card.hidden = true;
     transfer.forget();
@@ -45,6 +51,12 @@ function render(view) {
     return;
   }
   transfer.forget();
+  if (inSent) {
+    card.hidden = true;
+    sent.render(view);
+    renderButtons($("s-buttons"), view.buttons);
+    return;
+  }
 
   card.dataset.screen = view.screen;
   card.hidden = false;
@@ -148,7 +160,9 @@ for (const ev of ["mouseup", "mouseleave"]) {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const asked = current && current.sent && current.sent.rows.find((r) => r.question);
   if (current && current.screen === "settings") call("CloseSettings");
+  else if (asked) call("SentAction", "sent-disable-cancel", asked.id);
   else call("Action", "close");
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());

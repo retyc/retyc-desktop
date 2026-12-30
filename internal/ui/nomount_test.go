@@ -20,7 +20,7 @@ func TestReadyScreen(t *testing.T) {
 	}
 	if v.Screen != "status" || v.Tone != "success" || v.Title != "Prêt" ||
 		v.Account != "Connecté en tant que alice@example.test" || !v.Buttons[0].Primary ||
-		strings.Join(ids, ",") != "transfer,open-retyc,settings,logout,quit" {
+		strings.Join(ids, ",") != "transfer,sent,open-retyc,settings,logout,quit" {
 		t.Fatalf("view = %+v", v)
 	}
 	if got := Tooltip(ready); got != "Retyc — Prêt" {

@@ -50,6 +50,11 @@ const (
 	// ProblemTooSlow: the server gave up a transfer not complete after 4
 	// hours.
 	ProblemTooSlow Problem = "too-slow"
+	// ProblemGone: the server has no longer the transfer (list only).
+	ProblemGone Problem = "gone"
+	// ProblemNotActive: the transfer changed on the server since it was listed
+	// (list only).
+	ProblemNotActive Problem = "not-active"
 	// ProblemFile: a file cannot be read any more (Failure.Name).
 	ProblemFile Problem = "file"
 	// ProblemFileChanged: a file changed while it was sent (Failure.Name).

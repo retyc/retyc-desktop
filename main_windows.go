@@ -146,11 +146,17 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Drives:          settings.NewDrives(paths.State()),
 	})
 	session.ApplyLive(cfg)
-	var transfers *transfer.Manager
+	var (
+		transfers *transfer.Manager
+		sent      *transfer.SentList
+	)
 	ag := agent.New(backend, agent.Options{
 		NoMount: !mountDrive, Logf: logger.Printf,
 		// Only once the agent started, in ui.Run.
-		OnSessionEnd: func() { transfers.Forget() },
+		OnSessionEnd: func() {
+			transfers.Forget()
+			sent.Forget()
+		},
 	})
 	backend.SetOnSuspect(ag.CheckSoon)
 	backend.SetOnAccount(ag.SetAccount)
@@ -163,15 +169,13 @@ func runAgent(l launch, gate *handover.Gate) int {
 	applyExplorerMenu := func(enabled bool) error { return setExplorerMenu(enabled, logger) }
 	_ = applyExplorerMenu(cfg.Desktop.ExplorerMenu)
 
-	transfers = transfer.New(transfer.Options{
-		Session: func() transfer.Session {
-			s, _ := ag.Session().(transfer.Session)
+	current := func() transfer.Session {
+		s, _ := ag.Session().(transfer.Session)
 
-			return s
-		},
-		Logf:      logger.Printf,
-		OnSuspect: ag.CheckSoon,
-	})
+		return s
+	}
+	transfers = transfer.New(transfer.Options{Session: current, Logf: logger.Printf, OnSuspect: ag.CheckSoon})
+	sent = transfer.NewSentList(transfer.SentOptions{Session: current, Logf: logger.Printf, OnSuspect: ag.CheckSoon})
 
 	err = ui.Run(ui.Config{
 		Agent:       ag,
@@ -179,6 +183,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Send:        l.send,
 		SendPaths:   l.paths,
 		Transfers:   transfers,
+		Sent:        sent,
 		Quitting:    gate.SetClosing,
 		// The spool files a crash left hold decrypted content: once this
 		// is the only agent of the session, nothing of it is mounted, they

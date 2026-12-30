@@ -523,3 +523,44 @@ body.scroll {
 }
 
 .t-buttons { margin-top: 14px; }
+
+/* The sent transfers. */
+
+.s-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.s-item {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.s-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.s-head .t-name { font-weight: 600; }
+
+.s-status {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 8px;
+  padding: 2px 8px;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.s-status.success { color: var(--success); background: var(--success-soft); }
+.s-status.warning { color: var(--warning); background: var(--warning-soft); }
+.s-status.error { color: var(--error); background: var(--error-soft); }
+
+.s-dates { color: var(--muted); font-size: 12px; margin: 2px 0 0; }
+.s-item .row-buttons { margin-top: 8px; }
+.s-item > .row-buttons button { padding: 4px 10px; font-size: 13px; }
+.s-result { font-size: 12px; margin: 6px 0 0; color: var(--success); }
+.s-result.error { color: var(--error); }

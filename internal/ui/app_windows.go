@@ -88,6 +88,8 @@ type Config struct {
 	BeforeStart func()
 	// Transfers holds the transfer being prepared or sent.
 	Transfers *transfer.Manager
+	// Sent is the list of the transfers sent.
+	Sent *transfer.SentList
 	// Send is a launch that sends the files and folders SendPaths, which may
 	// be empty.
 	Send      bool
@@ -154,6 +156,11 @@ type App struct {
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
 	quitting atomic.Bool
+	// stopping is set while quitAgent waits for the agent, which may refuse.
+	stopping atomic.Bool
+	// forced is whether the user already accepted to lose the files open for
+	// writing, when a send that is slow to stop asks something more.
+	forced atomic.Bool
 	// webReady is set once the WebView2 of the window exists: Focus
 	// dereferences it, and the window may be shown before (at startup).
 	webReady atomic.Bool
@@ -167,7 +174,7 @@ func sizeOf(screen string) windowSize {
 	switch screen {
 	case "settings":
 		return windowSize{settingsWidth, settingsHeight}
-	case "transfer":
+	case "transfer", "sent":
 		return windowSize{transferWidth, transferHeight}
 	}
 
@@ -257,6 +264,7 @@ func Run(cfg Config) error {
 	a.buildTray()
 	cfg.Agent.Subscribe(a.onStatus)
 	cfg.Transfers.Listen(a.onTransfer)
+	cfg.Sent.Listen(a.onSent)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		if cfg.Send {
 			a.send(cfg.SendPaths)
@@ -339,6 +347,9 @@ func (a *App) menuAction(id string) {
 	switch id {
 	case MenuIDTransfer:
 		a.openTransfer()
+	case MenuIDSent:
+		a.loadScreen(SentOverlay)
+		a.setOverlay(SentOverlay)
 	case MenuIDOpenDrive:
 		a.openDrive()
 	case MenuIDOpenRetyc:
@@ -396,10 +407,14 @@ func (a *App) onTransfer(e transfer.Event) {
 	a.mu.Lock()
 	a.overlay = SettleOverlay(a.overlay, tr)
 	onScreen := a.shown && a.overlay == TransferOverlay
+	listed := a.shown && a.overlay == SentOverlay
 	if e == transfer.Succeeded {
 		a.copied = NothingCopied
 	}
 	a.mu.Unlock()
+	if (e == transfer.Succeeded || e == transfer.Failed) && listed {
+		a.cfg.Sent.Reload()
+	}
 	if notice := TransferNotice(e, onScreen); notice != "" {
 		go a.notifier.notify(notice)
 	}
@@ -407,6 +422,51 @@ func (a *App) onTransfer(e transfer.Event) {
 		application.InvokeAsync(a.refresh)
 	} else if onScreen {
 		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	}
+}
+
+// loadScreen reads what the screen o needs from the server, once logged in.
+func (a *App) loadScreen(o Overlay) {
+	switch o {
+	case TransferOverlay:
+		a.cfg.Transfers.LoadLimits()
+	case SentOverlay:
+		a.cfg.Sent.Open()
+	}
+}
+
+// onSent follows the list of the sent transfers. It must return quickly.
+func (a *App) onSent() {
+	a.mu.Lock()
+	onScreen := a.shown && a.overlay == SentOverlay
+	a.mu.Unlock()
+	if onScreen && !a.quitting.Load() {
+		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	}
+}
+
+// sentAction runs an action of the list on the transfer id.
+func (a *App) sentAction(action, id string) {
+	l := a.cfg.Sent
+	switch action {
+	case ActSentCopy:
+		l.GiveLink(id, func(link string) bool {
+			if !a.app.Clipboard.SetText(link) {
+				a.cfg.Logf("ui: the clipboard is unavailable")
+
+				return false
+			}
+
+			return true
+		})
+	case ActSentDisable:
+		l.AskDisable(id)
+	case ActSentConfirm:
+		l.Disable(id)
+	case ActSentKeep:
+		l.CancelDisable()
+	case ActSentEnable:
+		l.Enable(id)
 	}
 }
 
@@ -454,7 +514,7 @@ func (a *App) onStatus(st agent.Status) {
 	a.last = st
 	started, shown := a.started, a.shown
 	if st.State == agent.Disconnected && st.Activity == agent.Idle &&
-		a.overlay != SettingsOverlay && a.overlay != TransferOverlay {
+		a.overlay != SettingsOverlay && a.overlay != TransferOverlay && a.overlay != SentOverlay {
 		a.overlay = NoOverlay
 	}
 	r := ReactTo(before, st, WindowState{Started: started, Shown: shown})
@@ -464,10 +524,10 @@ func (a *App) onStatus(st agent.Status) {
 		a.overlay = TransferOverlay
 		r = Reaction{Show: true}
 	}
-	loadLimits := a.overlay == TransferOverlay && !ShowsTransfer(before) && ShowsTransfer(st)
+	overlay := a.overlay
 	a.mu.Unlock()
-	if loadLimits {
-		a.cfg.Transfers.LoadLimits()
+	if !ShowsTransfer(before) && ShowsTransfer(st) {
+		a.loadScreen(overlay)
 	}
 
 	show, notice := r.Show, r.Notice
@@ -487,7 +547,12 @@ func (a *App) view() View {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
-	v := DescribeWindow(a.last, a.overlay, a.cfg.Transfers.Snapshot(), a.copied)
+	var v View
+	if a.overlay == SentOverlay {
+		v = DescribeSent(a.last, a.cfg.Sent.Snapshot(), time.Now())
+	} else {
+		v = DescribeWindow(a.last, a.overlay, a.cfg.Transfers.Snapshot(), a.copied)
+	}
 	v.Seq = a.viewSeq
 
 	return v
@@ -620,6 +685,7 @@ func (a *App) logout(force bool) {
 		case transfer.AlreadySent:
 			return
 		case transfer.StillStopping:
+			a.forced.Store(force)
 			a.setOverlay(LogoutUncleaned)
 
 			return
@@ -701,6 +767,7 @@ func (a *App) quitConfirmed(force bool) {
 		case transfer.AlreadySent:
 			return
 		case transfer.StillStopping:
+			a.forced.Store(force)
 			a.setOverlay(QuitUncleaned)
 
 			return
@@ -727,6 +794,10 @@ func (a *App) quitRefused(err error) bool {
 
 // quitAgent is quit once no transfer is to be waited for.
 func (a *App) quitAgent(force bool) {
+	if !a.stopping.CompareAndSwap(false, true) {
+		return // a second « Quitter »: the first one is on its way
+	}
+	defer a.stopping.Store(false)
 	if force {
 		// Sending the files may take a while: show it.
 		a.setOverlay(NoOverlay)
@@ -834,6 +905,10 @@ func (a *App) transferAction(id string) bool {
 		}
 	case ActTransferCancel:
 		tr.Cancel()
+	case ActSentRetry:
+		a.cfg.Sent.Retry()
+	case ActSentMore:
+		a.cfg.Sent.ReadMore()
 	case ActCopyLink:
 		if r := tr.Snapshot().Result; r != nil {
 			a.copyText(r.Link, LinkCopied)
@@ -860,7 +935,7 @@ func (a *App) leaveAction(id string) bool {
 		case sent:
 			a.setOverlay(ConfirmQuitTransfer)
 		case id == ActQuitUncleaned:
-			a.quitAgent(false)
+			a.quitAgent(a.forced.Load())
 		default:
 			a.quitConfirmed(false)
 		}
@@ -870,7 +945,7 @@ func (a *App) leaveAction(id string) bool {
 		if sent {
 			a.setOverlay(TransferOverlay)
 		} else {
-			a.logoutAgent(false)
+			a.logoutAgent(a.forced.Load())
 		}
 	default:
 		return false
@@ -904,11 +979,15 @@ func (a *App) overlayAction(id string) {
 // shutdown runs when the application quits: the drive is unmounted, if the
 // exit did not do it already.
 func (a *App) shutdown() {
-	a.quitting.Store(true)
+	asked := a.quitting.Swap(true)
 	a.cfg.Quitting(true)
 	ctx, cancel := context.WithTimeout(context.Background(), quitTimeout)
 	defer cancel()
-	a.stopSending()
+	if !asked {
+		// Not through quitAgent, which comes after the send stopped or after
+		// the user chose not to wait for it.
+		a.stopSending()
+	}
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at exit did not complete")
 	}

@@ -57,6 +57,8 @@ func ActionMenuID(id string) (string, bool) {
 	switch id {
 	case ActTransfer:
 		return MenuIDTransfer, true
+	case ActSent:
+		return MenuIDSent, true
 	case ActSettings:
 		return MenuIDSettings, true
 	case ActLogout:
@@ -80,7 +82,7 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message", "status", "settings", "transfer".
+	// "message", "status", "settings", "transfer", "sent".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
 	Tone    string `json:"tone"`
@@ -101,6 +103,8 @@ type View struct {
 	Hint string `json:"hint,omitempty"`
 	// Transfer is set on the transfer screen.
 	Transfer *TransferView `json:"transfer,omitempty"`
+	// Sent is set on the screen of the sent transfers.
+	Sent *SentView `json:"sent,omitempty"`
 	// Seq orders the views sent to the page: the answer to its first
 	// request may arrive after an event carrying a newer view.
 	Seq uint64 `json:"seq"`
@@ -309,6 +313,7 @@ func describeReady(st agent.Status) View {
 		Message: "Vous êtes connecté à Retyc sur ce poste.",
 		Buttons: []Button{
 			{ActTransfer, MenuNewTransfer, true},
+			{ActSent, MenuSent, false},
 			{ActOpenRetyc, MenuOpenRetyc, false},
 			{ActSettings, MenuSettings, false},
 			{ActLogout, txtLogout, false},
@@ -935,6 +940,7 @@ func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
 		{ID: MenuIDTransfer, Label: TransferLabel(tr), Enabled: true},
+		{ID: MenuIDSent, Label: MenuSent, Enabled: true},
 		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != "", Hidden: st.NoMount},
 		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},

@@ -76,6 +76,9 @@ func (b *Bridge) SendTransfer(form transfer.Form) { b.a.cfg.Transfers.Send(form)
 // RemoveTransferItem takes an item out of the transfer.
 func (b *Bridge) RemoveTransferItem(id int) { b.a.cfg.Transfers.Remove(id) }
 
+// SentAction runs an action (the ActSent… IDs) on a transfer of the list.
+func (b *Bridge) SentAction(action, id string) { b.a.sentAction(action, id) }
+
 // PickFiles asks for files to add to the transfer.
 func (b *Bridge) PickFiles() {
 	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle).
