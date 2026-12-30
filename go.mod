@@ -37,3 +37,7 @@ require (
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/image v0.45.0 // indirect
 )
+
+replace github.com/retyc/retyc-cli => /home/triplestack/dev/RETYC/retyc_cli
+
+replace github.com/retyc/retyc-cli/core => /home/triplestack/dev/RETYC/retyc_cli/core
