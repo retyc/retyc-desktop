@@ -25,8 +25,12 @@ make lint
 make icons                 # regenerate the icons from .media/ (ImageMagick)
 ```
 
-The Windows agent builds without cgo (Wails v3). It needs WinFsp installed on
-the machine to mount the drive, and the WebView2 runtime (part of Windows 11).
+The Windows agent builds without cgo (Wails v3). It needs the WebView2 runtime
+(part of Windows 11).
+
+The drive is off by default. Set the environment variable
+`RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
+then needs WinFsp installed on the machine.
 
 ## Files of the agent (Windows)
 

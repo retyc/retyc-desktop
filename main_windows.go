@@ -67,6 +67,9 @@ func run(hidden bool) int {
 	}
 	store := settings.NewStore(paths.Config(), cfg)
 
+	mountDrive := settings.MountEnabled(logger.Printf)
+	logger.Printf("drive mount enabled: %t", mountDrive)
+
 	// The diagnostic output of the core names files: it is dropped, never
 	// copied to the log (spec § 8.3).
 	diag.SetOutput(io.Discard)
@@ -93,7 +96,7 @@ func run(hidden bool) int {
 		Drives:          settings.NewDrives(paths.State()),
 	})
 	session.ApplyLive(cfg)
-	ag := agent.New(backend, agent.Options{Logf: logger.Printf})
+	ag := agent.New(backend, agent.Options{NoMount: !mountDrive, Logf: logger.Printf})
 	backend.SetOnSuspect(ag.CheckSoon)
 	backend.SetOnAccount(ag.SetAccount)
 

@@ -34,6 +34,8 @@ type FieldSpec struct {
 	Placeholder string `json:"placeholder,omitempty"`
 	Min         int    `json:"min,omitempty"`
 	Max         int    `json:"max,omitempty"`
+	// mountOnly: the setting only concerns the drive (WithoutMount).
+	mountOnly bool
 }
 
 // SectionSpec is a group of fields.
@@ -224,4 +226,33 @@ func NewSettingsForm(c settings.Config, defaultSpool string) SettingsForm {
 		Defaults: FormValues(settings.Defaults()),
 		Labels:   settingsLabels(),
 	}
+}
+
+// WithoutMount returns the form without what only concerns the drive: the
+// fields, their values, and the sections left empty. ParseForm keeps the
+// settings the form leaves out.
+func (f SettingsForm) WithoutMount() SettingsForm {
+	fields := make([]FieldSpec, 0, len(f.Fields))
+	values, defaults := map[string]string{}, map[string]string{}
+	used := map[string]bool{}
+	for _, field := range f.Fields {
+		if field.mountOnly {
+			continue
+		}
+		if field.Key == "api.base_url" {
+			field.Hint = hintAPINoMount
+		}
+		fields = append(fields, field)
+		values[field.Key], defaults[field.Key] = f.Values[field.Key], f.Defaults[field.Key]
+		used[field.Section] = true
+	}
+	sections := make([]SectionSpec, 0, len(f.Sections))
+	for _, section := range f.Sections {
+		if used[section.ID] {
+			sections = append(sections, section)
+		}
+	}
+	f.Sections, f.Fields, f.Values, f.Defaults = sections, fields, values, defaults
+
+	return f
 }

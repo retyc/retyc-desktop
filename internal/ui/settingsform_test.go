@@ -43,6 +43,58 @@ func TestFormFieldsCoverTheValues(t *testing.T) {
 	}
 }
 
+func TestFormWithoutMount(t *testing.T) {
+	c := settings.Defaults()
+	c.Desktop.Drive = "S:"
+	c.Mount.ReadOnly = true
+	c.Mount.SpoolDir = `D:\Retyc\envois`
+	c.Mount.LocalFiles = []string{"*.tmp"}
+	c.Mount.DrainTimeout = settings.Duration(time.Minute)
+	c.Cache.TTL = settings.Duration(5 * time.Minute)
+	c.API.UnsafeWrite = true
+	c.API.Concurrency.List = 7
+	form := NewSettingsForm(c, `C:\spool`).WithoutMount()
+
+	keys := []string{}
+	for _, f := range form.Fields {
+		keys = append(keys, f.Key)
+		if _, ok := form.Values[f.Key]; !ok {
+			t.Errorf("field %s has no value", f.Key)
+		}
+		for _, text := range []string{f.Label, f.Hint} {
+			if low := strings.ToLower(text); strings.Contains(low, "lecteur") || strings.Contains(low, "passphrase") {
+				t.Errorf("field %s: %q", f.Key, text)
+			}
+		}
+	}
+	want := "desktop.autostart,api.concurrency.upload,api.concurrency.download," +
+		"api.retry.max_wait,api.retry.max_attempts,api.base_url"
+	if got := strings.Join(keys, ","); got != want {
+		t.Errorf("fields = %s\nwant %s", got, want)
+	}
+	if len(form.Values) != len(keys) || len(form.Defaults) != len(keys) {
+		t.Errorf("values = %v, defaults = %v", form.Values, form.Defaults)
+	}
+	sections := []string{}
+	for _, s := range form.Sections {
+		sections = append(sections, s.ID)
+	}
+	if got := strings.Join(sections, ","); got != "general,network,advanced" {
+		t.Errorf("sections = %s", got)
+	}
+
+	// A save, even of the default values, keeps the settings left out.
+	for name, values := range map[string]map[string]string{"values": form.Values, "defaults": form.Defaults} {
+		values["api.concurrency.upload"] = "9"
+		got, errs := ParseForm(c, values)
+		expected := c
+		expected.API.Concurrency.Upload = 9
+		if len(errs) != 0 || !reflect.DeepEqual(got, expected) {
+			t.Errorf("save of the %s = %+v, %v\nwant %+v", name, got, errs, expected)
+		}
+	}
+}
+
 func TestParseFormErrors(t *testing.T) {
 	values := FormValues(settings.Defaults())
 	values["api.concurrency.list"] = "64"

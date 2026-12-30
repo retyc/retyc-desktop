@@ -47,6 +47,12 @@ type Session interface {
 	// ErrWrongPassphrase, ErrNoActiveKey, ErrSessionEnded, ErrForbidden,
 	// ErrOffline, ErrVault.
 	Unlock(ctx context.Context, passphrase []byte) error
+	// Prepare readies the session for a use without the drive, which needs
+	// no unlocked key: it checks that the account has an active key, and
+	// remembers which one the vault holds the identity of, if any, for
+	// CheckKey. An identity of another key is wiped; none is not an error.
+	// ErrNoActiveKey, ErrSessionEnded, ErrForbidden, ErrOffline, ErrVault.
+	Prepare(ctx context.Context) error
 	// Mount mounts the drive of the unlocked key and returns its mount
 	// point. ErrDriverMissing.
 	Mount(ctx context.Context) (string, error)
@@ -76,12 +82,15 @@ type Session interface {
 // the interface shows. Optional: a Session without it shows none.
 type AccountSession interface {
 	// Account returns the e-mail of the account, "" when unknown. It does
-	// not block (known once Unlock succeeded).
+	// not block (known some time after Unlock or Prepare succeeded).
 	Account() string
 }
 
 // Options tunes an Agent. Zero values take the defaults.
 type Options struct {
+	// NoMount runs the agent without the drive: once logged in it is Ready,
+	// never Locked nor Mounted, and the passphrase is not asked.
+	NoMount bool
 	// CheckInterval is the period of the key check of spec § 8.3; 5
 	// minutes by default.
 	CheckInterval time.Duration
@@ -170,7 +179,7 @@ func New(b Backend, opts Options) *Agent {
 	return &Agent{
 		backend: b, opts: opts, ctx: ctx, cancel: cancel,
 		wake:   make(chan struct{}, 1),
-		status: Status{State: Disconnected, Activity: Starting},
+		status: Status{State: Disconnected, Activity: Starting, NoMount: opts.NoMount},
 	}
 }
 
@@ -250,8 +259,8 @@ func (a *Agent) activity(act Activity) {
 
 // Start reads the stored session and, when it is there, unlocks the key
 // from the vault and mounts, without asking anything. It returns once the
-// agent has settled (Mounted, Locked, Disconnected, Offline or Error) and
-// starts the periodic work.
+// agent has settled (Mounted, or Ready without the drive, Locked,
+// Disconnected, Offline or Error) and starts the periodic work.
 func (a *Agent) Start() {
 	a.wg.Add(1)
 	go a.loop()
@@ -279,7 +288,7 @@ func (a *Agent) Retry() {
 	case a.session == nil:
 		a.resume()
 	case a.Status().Drive == "":
-		_ = a.unlockAndMount(nil)
+		a.settle()
 	default:
 		a.checkKey()
 	}
@@ -301,10 +310,11 @@ func (a *Agent) WebApp(ctx context.Context) string {
 }
 
 // SetAccount shows the e-mail of the account once it is known, when the
-// drive is already mounted (the session fetches it in the background).
+// agent is already Mounted or Ready (the session fetches it in the
+// background).
 func (a *Agent) SetAccount(email string) {
 	a.update(func(s *Status) {
-		if s.State == Mounted && s.Account == "" {
+		if s.State.settled() && s.Account == "" {
 			s.Account = email
 		}
 	})
@@ -403,7 +413,7 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 		return
 	}
 	a.session = s
-	_ = a.unlockAndMount(nil)
+	a.settle()
 }
 
 // dropLogin drops the session of a login that was cancelled (CancelLogin,
@@ -624,7 +634,7 @@ func (a *Agent) resume() {
 	switch {
 	case err == nil:
 		a.session = s
-		_ = a.unlockAndMount(nil)
+		a.settle()
 	case errors.Is(err, ErrNotLoggedIn):
 		// Not "logged out by the vault failing": that is ErrVault.
 		if ferr := a.backend.ForgetAll(); ferr != nil {
@@ -636,6 +646,50 @@ func (a *Agent) resume() {
 	default:
 		a.fail(err, ProblemInternal)
 	}
+}
+
+// settle brings a logged-in session to its resting state: Mounted from the
+// identity of the vault, or Ready without the drive. ops is held.
+func (a *Agent) settle() {
+	if a.opts.NoMount {
+		a.prepare()
+
+		return
+	}
+	_ = a.unlockAndMount(nil)
+}
+
+// prepare brings the session to Ready (Options.NoMount). The attempts while
+// Offline show nothing until they succeed. ops is held.
+func (a *Agent) prepare() {
+	a.lastTry = time.Now()
+	if a.Status().State != Offline {
+		a.activity(Starting)
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
+	err := a.session.Prepare(ctx)
+	cancel()
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrSessionEnded), errors.Is(err, ErrNotLoggedIn):
+		a.endSession()
+
+		return
+	default:
+		a.fail(err, ProblemInternal)
+
+		return
+	}
+	a.lastCheck = time.Now()
+	as, _ := a.session.(AccountSession)
+	a.update(func(s *Status) {
+		s.State, s.Activity, s.Problem = Ready, Idle, NoProblem
+		if as != nil {
+			// Read here, not before: an e-mail that becomes known
+			// meanwhile is either read now or given to SetAccount after.
+			s.Account = as.Account()
+		}
+	})
 }
 
 // unlockAndMount unlocks the key, from the vault when passphrase is nil, and
@@ -700,6 +754,11 @@ func (a *Agent) checkKey() {
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
 	err := a.session.CheckKey(ctx)
 	cancel()
+	if a.opts.NoMount {
+		a.checkedReady(err)
+
+		return
+	}
 	switch {
 	case err == nil:
 		if st := a.Status(); st.State == Offline {
@@ -722,6 +781,43 @@ func (a *Agent) checkKey() {
 		a.evict(eviction{target: Error, problem: ProblemForbidden})
 	default:
 		a.opts.Logf("agent: key check: %s", errClass(err))
+	}
+}
+
+// checkedReady follows the outcome err of a key check while Ready: there is
+// no drive to unmount, and a changed key only wipes the identity. ops is
+// held.
+func (a *Agent) checkedReady(err error) {
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrKeyChanged):
+		a.dropIdentity()
+	case errors.Is(err, ErrNoActiveKey):
+		a.dropIdentity()
+		a.fail(err, ProblemInternal)
+	case errors.Is(err, ErrSessionEnded), errors.Is(err, ErrNotLoggedIn):
+		a.endSession()
+	case errors.Is(err, ErrOffline), errors.Is(err, ErrForbidden):
+		a.lastTry = time.Now()
+		a.fail(err, ProblemInternal)
+	default:
+		a.opts.Logf("agent: key check: %s", errClass(err))
+	}
+}
+
+// dropIdentity wipes the identity of a key that is no longer the active one.
+// When the vault refuses, the session keeps knowing it: the next check finds
+// the change again and tries again. ops is held; there is no drive.
+func (a *Agent) dropIdentity() {
+	if err := a.backend.ForgetIdentity(); err != nil {
+		a.opts.Logf("agent: wiping the identity: %s", errClass(err))
+
+		return
+	}
+	a.opts.Logf("agent: the key is not the active one any more, no identity of it is kept")
+	// Without a drive, Unmount only forgets the key.
+	if err := a.session.Unmount(a.ctx, false); err != nil && !errors.Is(err, mount.ErrNotMounted) {
+		a.opts.Logf("agent: forgetting the key: %s", errClass(err))
 	}
 }
 
@@ -868,7 +964,7 @@ func (a *Agent) poke() {
 }
 
 // tick does what is due: the watch of the mount, an unmount waiting, the
-// key check while Mounted (periodic, or asked by CheckSoon), the attempts
+// key check while Mounted or Ready (periodic, or asked by CheckSoon), the attempts
 // while Offline. An operation in progress makes it wait for the next tick.
 func (a *Agent) tick() {
 	if !a.ops.TryLock() {
@@ -894,7 +990,7 @@ func (a *Agent) tick() {
 		}
 	case a.session != nil && st.Drive != "" && !a.session.Mounted():
 		a.mountEnded()
-	case st.State == Mounted && checkDue:
+	case st.State.settled() && checkDue:
 		a.checkKey()
 	case st.State == Offline && retryDue:
 		a.retryOffline(st)
@@ -907,7 +1003,7 @@ func (a *Agent) retryOffline(st Status) {
 	case a.session == nil:
 		a.resume()
 	case st.Drive == "":
-		_ = a.unlockAndMount(nil)
+		a.settle()
 	default:
 		a.checkKey()
 	}

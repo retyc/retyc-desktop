@@ -35,7 +35,12 @@ func (b *Bridge) Unlock(passphrase string) {
 
 // Settings returns the settings screen, with the settings in force.
 func (b *Bridge) Settings() SettingsForm {
-	return NewSettingsForm(b.a.cfg.Settings.Get(), b.a.cfg.DefaultSpoolDir)
+	form := NewSettingsForm(b.a.cfg.Settings.Get(), b.a.cfg.DefaultSpoolDir)
+	if b.a.cfg.Agent.Status().NoMount {
+		return form.WithoutMount()
+	}
+
+	return form
 }
 
 // SaveSettings checks and saves the settings of the form. A change of API
@@ -101,11 +106,12 @@ func (a *App) saveSettings(values map[string]string, confirm bool) SaveResult {
 // against the old service once the new one is set. ok is false when the
 // save must stop there with res; out reports a logout made.
 func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
-	if st := a.cfg.Agent.Status(); st.State == agent.Disconnected && st.Activity == agent.Idle {
+	st := a.cfg.Agent.Status()
+	if st.State == agent.Disconnected && st.Activity == agent.Idle {
 		return SaveResult{}, false, true
 	}
 	if !confirm {
-		return SaveResult{Confirm: txtConfirmRelogin}, false, false
+		return SaveResult{Confirm: ConfirmReloginText(st)}, false, false
 	}
 	switch err := a.cfg.Agent.Logout(false); {
 	case errors.Is(err, agent.ErrLocalFiles):
@@ -147,9 +153,13 @@ func (a *App) applySaved(ch Change, c settings.Config) SaveResult {
 
 // checkMachine checks what the form cannot: that the spool folder can be
 // created and written, and that a fixed drive letter is free (or is the
-// drive's own).
+// drive's own). Without the drive there is nothing to check: these settings
+// are neither shown nor used.
 func (a *App) checkMachine(old, c settings.Config) map[string]string {
 	errs := map[string]string{}
+	if a.cfg.Agent.Status().NoMount {
+		return errs
+	}
 	spool := c.Mount.SpoolDir
 	if spool == "" {
 		spool = a.cfg.DefaultSpoolDir

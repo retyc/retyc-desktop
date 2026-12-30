@@ -135,7 +135,11 @@ type App struct {
 // in the session, Wails asks it to show its window (unless this launch is
 // the one at session start) and exits the process.
 func Run(cfg Config) error {
-	a := &App{cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf}}
+	a := &App{
+		cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf},
+		// The window may be drawn before the agent's first status.
+		last: agent.Status{NoMount: cfg.Agent.Status().NoMount},
+	}
 	a.app = application.New(application.Options{
 		Name:        "Retyc",
 		Description: "Retyc Desktop",
@@ -243,14 +247,14 @@ func (a *App) start() {
 func (a *App) buildTray() {
 	a.menu = a.app.NewMenu()
 	a.items = map[string]*application.MenuItem{}
-	for _, e := range MenuEntries(agent.Status{State: agent.Disconnected}) {
+	for _, e := range MenuEntries(a.last) {
 		if e.Separator {
 			a.menu.AddSeparator()
 
 			continue
 		}
 		id := e.ID
-		item := a.menu.Add(e.Label)
+		item := a.menu.Add(e.Label).SetHidden(e.Hidden)
 		if id != MenuIDStatus {
 			item.OnClick(func(*application.Context) { a.menuAction(id) })
 		}

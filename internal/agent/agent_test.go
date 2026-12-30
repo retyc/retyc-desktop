@@ -136,6 +136,8 @@ type fakeSession struct {
 	revoked     int
 	closed      int
 	checks      int
+	prepares    int
+	prepareErr  error
 	seenPassLen int
 	account     string
 }
@@ -170,6 +172,14 @@ func (s *fakeSession) Unlock(_ context.Context, passphrase []byte) error {
 	s.unlockErr = nil
 
 	return nil
+}
+
+func (s *fakeSession) Prepare(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prepares++
+
+	return s.prepareErr
 }
 
 func (s *fakeSession) Mount(context.Context) (string, error) {
@@ -255,9 +265,17 @@ func (s *fakeSession) get(fn func(s *fakeSession)) {
 // of the test, and a log of its messages.
 func newAgent(t *testing.T, b *fakeBackend) (*Agent, *strings.Builder) {
 	t.Helper()
+
+	return newAgentWith(t, b, Options{})
+}
+
+// newAgentWith is newAgent with opts, whose periods and log are replaced.
+func newAgentWith(t *testing.T, b *fakeBackend, opts Options) (*Agent, *strings.Builder) {
+	t.Helper()
 	var mu sync.Mutex
 	var log strings.Builder
 	a := New(b, Options{
+		NoMount:       opts.NoMount,
 		CheckInterval: 20 * time.Millisecond,
 		RetryInterval: 10 * time.Millisecond,
 		WatchInterval: 2 * time.Millisecond,

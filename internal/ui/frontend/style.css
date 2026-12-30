@@ -250,8 +250,9 @@ input.invalid { border-color: var(--error); }
   outline-offset: 2px;
 }
 
-/* Status screen: the drive mounted. The primary action takes the whole
-   width; the four others go two by two. */
+/* Status screen: the drive mounted, or ready without it. The primary action
+   takes the whole width; the others go two by two, one left over at the end
+   taking the whole width too. */
 [data-screen="status"] .logo { margin-bottom: 16px; }
 
 [data-screen="status"] .buttons {
@@ -259,7 +260,8 @@ input.invalid { border-color: var(--error); }
   grid-template-columns: 1fr 1fr;
 }
 
-[data-screen="status"] .buttons button.primary {
+[data-screen="status"] .buttons button.primary,
+[data-screen="status"] .buttons button:last-child:nth-child(even) {
   grid-column: 1 / -1;
 }
 

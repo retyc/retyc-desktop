@@ -175,7 +175,8 @@ func (b *Backend) SetOnSuspect(fn func()) {
 }
 
 // SetOnAccount sets the function called when the e-mail of the account
-// becomes known after the drive may already be mounted (agent.SetAccount).
+// becomes known after the agent may already be Mounted or Ready
+// (agent.SetAccount).
 func (b *Backend) SetOnAccount(fn func(email string)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -750,15 +751,66 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 	s.mu.Lock()
 	s.identity = identity
 	s.key = &vault.Identity{KeyID: key.ID, PublicKey: key.PublicKey, PrivateKeyEncSHA256: Fingerprint(key)}
+	s.mu.Unlock()
+	s.startFetchAccount(ctx)
+
+	return nil
+}
+
+// Prepare implements agent.Session. The identity of the vault is compared
+// with the active key, never kept in memory: nothing uses it without the
+// drive. One that cannot be read is left where it is, and does not stop the
+// session.
+func (s *Session) Prepare(ctx context.Context) error {
+	key, err := s.activeKey(ctx)
+	if err != nil {
+		return err
+	}
+	if key == nil {
+		// An identity still stored is one of a key that is gone.
+		if err := s.b.ForgetIdentity(); err != nil {
+			s.b.logf("session: the identity of a former key could not be wiped")
+		}
+
+		return agent.ErrNoActiveKey
+	}
+	id, err := s.b.cfg.Vault.LoadIdentity()
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		id = nil
+	case err != nil:
+		s.b.logf("session: the stored identity could not be read")
+		id = nil
+	default:
+		id.Secret = ""
+		if !sameKey(id, key) {
+			if err := s.b.ForgetIdentity(); err != nil {
+				// Still known below: CheckKey reports the change, and the
+				// agent tries to wipe it again.
+				s.b.logf("session: the identity of a former key could not be wiped")
+			} else {
+				id = nil
+			}
+		}
+	}
+	s.mu.Lock()
+	s.key = id
+	s.mu.Unlock()
+	s.startFetchAccount(ctx)
+
+	return nil
+}
+
+// startFetchAccount fetches the e-mail of the account unless it is known or
+// being fetched. In the background: nothing waits for a display detail.
+func (s *Session) startFetchAccount(ctx context.Context) {
+	s.mu.Lock()
 	fetch := s.account == "" && !s.fetching
 	s.fetching = s.fetching || fetch
 	s.mu.Unlock()
 	if fetch {
-		// In the background: the mount does not wait for a display detail.
 		go s.fetchAccount(context.WithoutCancel(ctx))
 	}
-
-	return nil
 }
 
 // fetchAccount gets the e-mail of the account (GET /user/me), with a few
