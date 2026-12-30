@@ -165,7 +165,7 @@ lots 0 et 1, détaillés ici.
 | 0 | Prérequis dans `retyc-cli` : cœur importable |
 | 1 | Socle sous Windows : agent, connexion, coffre, lecteur via WinFsp (cgofuse), installeur par machine signé embarquant WinFsp **[décidé, 2026-11-20]** |
 | 2 | *Fusionné dans le lot 1* (ancien « adaptateur WinFsp ») ; numéro conservé pour ne pas décaler les références des lots suivants |
-| 3 | Menu contextuel et transferts |
+| 3 | Menu contextuel et transferts (§ 14) ; prioritaire sur le lecteur **[décidé, 2026-12-30]** |
 | 4 | macOS (FUSE-T, trousseau, notarisation) |
 | 5 | Linux desktop (FUSE existant, Secret Service, intégration au bureau) |
 
@@ -396,11 +396,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   (`cgofuse` au-dessus de `vfs`, § 5) est livré dans le lot 1 ; le pilote `retycfs`
   (go-fuse, Linux) sert de référence de comportement, pas de code à porter tel quel.
   Plus de choix automatique WinFsp / WebDAV : WinFsp est le seul montage Windows.
-- **Lot 3 — menu contextuel et transferts** : commencer simple (verbe de registre par
-  utilisateur sous Windows, qui apparaît dans « Afficher plus d'options » sous
-  Windows 11) ; l'extension shell empaquetée et signée vient ensuite. Le parcours
-  après le clic (destinataires, passphrase de transfert, expiration, ou dépôt dans
-  une dataroom) **reste à définir avec le porteur du projet**.
+- **Lot 3 — menu contextuel et transferts** : parcours défini le 2026-12-30, voir § 14.
 - **Lot 4 — macOS** : FUSE-T, trousseau, notarisation, action rapide du Finder.
   Adaptateur à choisir entre un pilote dédié et `cgofuse` (déjà utilisé pour
   WinFsp) **[à vérifier]** ; repli WebDAV à requalifier (§ 5).
@@ -489,3 +485,59 @@ Question restante :
   minimum de version propre (réponse 426 en dessous). Tant que ce n'est pas fait, le
   comportement de l'API face à un `User-Agent` inconnu est **[à vérifier]** avant le
   premier test de bout en bout.
+
+## 14. Lot 3 — transferts depuis le gestionnaire de fichiers (2026-12-30)
+
+Intention **[décidé]** : envoyer un transfert depuis le poste, sans passer par
+l'application web. Cette section prévaut sur les précédentes en cas de contradiction.
+
+### 14.1 Lecteur derrière un flag **[décidé]**
+
+- Le montage (§ 8.4) est désactivé par défaut. `RETYC_DESKTOP_MOUNT=1` l'active, sous
+  Windows uniquement. Son code reste tel quel : une vraie synchronisation (approche B)
+  le remplacera à terme.
+- Sans le flag, l'agent connecté est « Prêt » au lieu de « Monté », et l'interface
+  masque ce qui ne concerne que le lecteur.
+- La passphrase de la clé n'est pas demandée pour envoyer : `service.SendTransfer`
+  n'utilise que la clé publique. Il faut une connexion et une clé active.
+- L'installation par défaut se fait sans droits admin, WinFsp n'étant plus requis (ceci
+  revient sur les décisions du 2026-11-20, § 1, § 8.5 et § 12).
+
+### 14.2 Parcours d'envoi **[décidé]**
+
+1. Clic droit sur des fichiers ou des dossiers, « Envoyer avec Retyc » ; ou « Nouveau
+   transfert… » dans le menu de l'icône.
+2. Fenêtre : fichiers et taille totale (ajout par glisser-déposer), destinataires
+   (facultatif, 5 au plus), titre, message, expiration (1 jour par défaut).
+3. Progression, annulation ; la fenêtre peut être fermée, une notification prévient à
+   la fin.
+4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une.
+
+- Passphrase du transfert, comme dans l'application web : générée s'il n'y a pas de
+  destinataire, ou si l'API répond `PASSPHRASE_REQUIRED` (un destinataire sans clé).
+- Taille et expiration maximales : `GET /user/capabilities/upload`.
+- La v1 comprend la liste des transferts envoyés (copier le lien, désactiver). La
+  réception vient ensuite : elle demande la passphrase de la clé.
+- Les noms de fichiers, titres et adresses ne vont jamais dans les journaux (§ 8.3), y
+  compris ceux que reçoit la seconde instance dans ses arguments.
+
+### 14.3 Par OS **[décidé]**
+
+| OS | Point d'entrée | Statut |
+|---|---|---|
+| Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher plus d'options » sous Windows 11 | Premier |
+| Linux | Nautilus, Dolphin, Caja ; « Ouvrir avec » ailleurs | Ensuite |
+| macOS | Action rapide du Finder | Placeholder qui compile, non publié |
+
+- Le code commun (envoi, états, page de la fenêtre) ne dépend d'aucun OS.
+- Windows lance un processus par élément sélectionné : l'agent les regroupe dans une
+  seule fenêtre.
+- Premier niveau du menu de Windows 11 : extension signée, après le certificat (§ 12).
+- Linux : Wails y demande cgo, GTK 4 et WebKitGTK 6 ; coffre Secret Service à écrire.
+- macOS : pas de Mac disponible à ce jour ; la diffusion demandera un compte Apple Developer.
+
+### 14.4 Dossiers **[décidé]**
+
+L'arborescence est conservée comme dans l'application web : le chemin relatif est
+chiffré dans `name_enc`. `SendTransfer` ne le permet pas dans la v1.7.3 du cœur : ajout
+demandé à `retyc-cli` le 2026-12-30. D'ici là, seuls les fichiers simples sont envoyés.
