@@ -151,7 +151,7 @@ func (s *Session) Unmount(ctx context.Context, force bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.mounter == nil {
-		s.identity, s.key = nil, nil
+		s.forgetKey()
 
 		return mount.ErrNotMounted
 	}
@@ -176,7 +176,8 @@ func (s *Session) Unmount(ctx context.Context, force bool) error {
 		return fmt.Errorf("%w: %w", agent.ErrUnmountFailed, err)
 	}
 	_ = s.tree.Close()
-	s.tree, s.mounter, s.identity, s.key = nil, nil, nil, nil
+	s.tree, s.mounter = nil, nil
+	s.forgetKey()
 	if errors.Is(err, mount.ErrNotMounted) {
 		return err
 	}

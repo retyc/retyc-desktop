@@ -55,6 +55,19 @@ const (
 	// ProblemNotActive: the transfer changed on the server since it was listed
 	// (list only).
 	ProblemNotActive Problem = "not-active"
+	// ProblemPassphrase: the passphrase does not unlock the key (reception only,
+	// as the next ones).
+	ProblemPassphrase Problem = "wrong-passphrase"
+	// ProblemKeyChanged: the key was locked again since the transfer was opened.
+	ProblemKeyChanged Problem = "key-changed"
+	// ProblemKeyMismatch: the transfer was not encrypted for the key of the user.
+	ProblemKeyMismatch Problem = "key-mismatch"
+	// ProblemDiskFull: the files do not fit on the disk.
+	ProblemDiskFull Problem = "disk-full"
+	// ProblemWrite: the folder cannot be created or written.
+	ProblemWrite Problem = "write"
+	// ProblemName: a file cannot be written because of its name.
+	ProblemName Problem = "name"
 	// ProblemFile: a file cannot be read any more (Failure.Name).
 	ProblemFile Problem = "file"
 	// ProblemFileChanged: a file changed while it was sent (Failure.Name).

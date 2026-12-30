@@ -9,9 +9,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -65,6 +69,10 @@ const quitTimeout = 10 * time.Minute
 // sent (10 seconds at most in the core).
 const sendStopTimeout = 12 * time.Second
 
+// downloadStopTimeout bounds the wait for a cancelled download, which removes
+// the file in progress.
+const downloadStopTimeout = 5 * time.Second
+
 // raiseGap is the least time between two raises of the window for paths to
 // send: Windows starts one process per item selected.
 const raiseGap = 2 * time.Second
@@ -90,6 +98,8 @@ type Config struct {
 	Transfers *transfer.Manager
 	// Sent is the list of the transfers sent.
 	Sent *transfer.SentList
+	// Received holds the transfers received and their download.
+	Received *transfer.Receiver
 	// Send is a launch that sends the files and folders SendPaths, which may
 	// be empty.
 	Send      bool
@@ -153,6 +163,8 @@ type App struct {
 	copied Copied
 	// pickFolder is where the last files to send were picked.
 	pickFolder string
+	// downloadFolder is where the last transfer was downloaded, when chosen.
+	downloadFolder string
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
 	quitting atomic.Bool
@@ -174,7 +186,7 @@ func sizeOf(screen string) windowSize {
 	switch screen {
 	case "settings":
 		return windowSize{settingsWidth, settingsHeight}
-	case "transfer", "sent":
+	case "transfer", "sent", "received":
 		return windowSize{transferWidth, transferHeight}
 	}
 
@@ -265,6 +277,7 @@ func Run(cfg Config) error {
 	cfg.Agent.Subscribe(a.onStatus)
 	cfg.Transfers.Listen(a.onTransfer)
 	cfg.Sent.Listen(a.onSent)
+	cfg.Received.Listen(a.onReceived)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		if cfg.Send {
 			a.send(cfg.SendPaths)
@@ -350,6 +363,9 @@ func (a *App) menuAction(id string) {
 	case MenuIDSent:
 		a.loadScreen(SentOverlay)
 		a.setOverlay(SentOverlay)
+	case MenuIDReceived:
+		a.loadScreen(ReceivedOverlay)
+		a.setOverlay(ReceivedOverlay)
 	case MenuIDOpenDrive:
 		a.openDrive()
 	case MenuIDOpenRetyc:
@@ -369,9 +385,15 @@ func (a *App) menuAction(id string) {
 // its passphrase; the status screen once the drive is mounted): a click of the
 // icon, Enter on it, a second launch.
 func (a *App) onTrayClick() {
+	tr, download := a.cfg.Transfers.Snapshot(), a.cfg.Received.Snapshot().Download
 	a.mu.Lock()
-	if a.overlay == NoOverlay && a.last.State != agent.Locked && a.cfg.Transfers.Snapshot().Active() {
-		a.overlay = TransferOverlay
+	if a.overlay == NoOverlay && a.last.State != agent.Locked {
+		switch {
+		case tr.Active() && (tr.Phase != transfer.Editing || download == nil):
+			a.overlay = TransferOverlay
+		case download != nil:
+			a.overlay = ReceivedOverlay
+		}
 	}
 	a.mu.Unlock()
 	application.InvokeAsync(a.showWindow)
@@ -432,6 +454,8 @@ func (a *App) loadScreen(o Overlay) {
 		a.cfg.Transfers.LoadLimits()
 	case SentOverlay:
 		a.cfg.Sent.Open()
+	case ReceivedOverlay:
+		a.cfg.Received.OpenList()
 	}
 }
 
@@ -443,6 +467,82 @@ func (a *App) onSent() {
 	if onScreen && !a.quitting.Load() {
 		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
 	}
+}
+
+// onReceived follows the received transfers. It must return quickly.
+func (a *App) onReceived(e transfer.Event) {
+	if a.quitting.Load() {
+		return
+	}
+	downloading := a.cfg.Received.Snapshot().Downloading()
+	a.mu.Lock()
+	a.overlay = SettleDownload(a.overlay, downloading)
+	shown := a.shown
+	onScreen := shown && a.overlay == ReceivedOverlay
+	a.mu.Unlock()
+	if notice := DownloadNotice(e, onScreen); notice != "" {
+		go a.notifier.notify(notice)
+	}
+	switch {
+	case !shown, e == transfer.Progressed && !onScreen:
+	case e == transfer.Progressed:
+		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	default:
+		application.InvokeAsync(a.refresh) // the unlock screen has another size
+	}
+}
+
+// unlocksReceived reports whether the passphrase on screen is asked for a
+// received transfer, rather than by the agent.
+func (a *App) unlocksReceived() bool {
+	a.mu.Lock()
+	onScreen := a.overlay == ReceivedOverlay
+	st := a.last
+	a.mu.Unlock()
+	o := a.cfg.Received.Snapshot().Opened
+
+	return onScreen && ShowsTransfer(st) && o != nil && o.NeedKey
+}
+
+// receivedAction runs an action of the screen of the received transfers, and
+// reports whether id is one.
+func (a *App) receivedAction(id string) bool {
+	r := a.cfg.Received
+	switch id {
+	case ActReceivedRetry:
+		r.Retry()
+	case ActReceivedMore:
+		r.ReadMore()
+	case ActReceivedReopen:
+		r.RetryOpen()
+	case ActReceivedBack:
+		r.Back()
+	case ActDownload:
+		if o := r.Snapshot().Opened; o != nil {
+			r.StartDownload(o.ID, knownFolder(windows.FOLDERID_Downloads))
+		}
+	case ActDownloadTo:
+		a.downloadTo()
+	case ActDownloadCancel:
+		r.Cancel()
+	case ActDownloadDismiss:
+		r.Dismiss()
+	case ActDownloadFolder:
+		if d := r.Snapshot().Download; d != nil && d.Folder != "" {
+			a.openFolder(d.Folder)
+		}
+	default:
+		return false
+	}
+
+	return true
+}
+
+// stopDownload cancels the download, if any, and waits for its end.
+func (a *App) stopDownload() {
+	ctx, cancel := context.WithTimeout(context.Background(), downloadStopTimeout)
+	defer cancel()
+	a.cfg.Received.Stop(ctx)
 }
 
 // sentAction runs an action of the list on the transfer id.
@@ -513,8 +613,7 @@ func (a *App) onStatus(st agent.Status) {
 	before := a.last
 	a.last = st
 	started, shown := a.started, a.shown
-	if st.State == agent.Disconnected && st.Activity == agent.Idle &&
-		a.overlay != SettingsOverlay && a.overlay != TransferOverlay && a.overlay != SentOverlay {
+	if st.State == agent.Disconnected && st.Activity == agent.Idle && !staysLoggedOut(a.overlay) {
 		a.overlay = NoOverlay
 	}
 	r := ReactTo(before, st, WindowState{Started: started, Shown: shown})
@@ -542,16 +641,34 @@ func (a *App) onStatus(st agent.Status) {
 	}
 }
 
+// staysLoggedOut reports whether the overlay o stays once logged out: the
+// settings, and the screens that ask to log in themselves.
+func staysLoggedOut(o Overlay) bool {
+	switch o {
+	case SettingsOverlay, TransferOverlay, SentOverlay, ReceivedOverlay:
+		return true
+	}
+
+	return false
+}
+
 // view returns what the window shows now.
 func (a *App) view() View {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
+	received := a.cfg.Received.Snapshot()
 	var v View
-	if a.overlay == SentOverlay {
+	switch overlay := SettleDownload(a.overlay, received.Downloading()); overlay {
+	case SentOverlay:
 		v = DescribeSent(a.last, a.cfg.Sent.Snapshot(), time.Now())
-	} else {
-		v = DescribeWindow(a.last, a.overlay, a.cfg.Transfers.Snapshot(), a.copied)
+	case ReceivedOverlay:
+		v = DescribeReceived(a.last, received, time.Now())
+	case ConfirmQuitDownload:
+		v = DescribeQuitDownload()
+	default:
+		v = DescribeWindow(a.last, overlay, a.cfg.Transfers.Snapshot(), a.copied)
+		v = WithDownload(v, overlay, received.Downloading())
 	}
 	v.Seq = a.viewSeq
 
@@ -668,6 +785,8 @@ func (a *App) closeOverlay() {
 	switch a.overlay {
 	case ConfirmQuitTransfer, QuitUncleaned, LogoutUncleaned:
 		next = TransferOverlay
+	case ConfirmQuitDownload:
+		next = ReceivedOverlay
 	}
 	a.mu.Unlock()
 	a.setOverlay(next)
@@ -713,6 +832,7 @@ func (a *App) logoutRefused(err error) bool {
 // logoutAgent is logout once no transfer is to be waited for.
 func (a *App) logoutAgent(force bool) {
 	a.setOverlay(NoOverlay)
+	a.stopDownload()
 	err := a.cfg.Agent.Logout(force)
 	if a.logoutRefused(err) {
 		return
@@ -749,6 +869,11 @@ func (a *App) remount(force bool) {
 func (a *App) quit() {
 	if AsksToQuit(a.cfg.Transfers.Snapshot()) {
 		a.setOverlay(ConfirmQuitTransfer)
+
+		return
+	}
+	if a.cfg.Received.Snapshot().Downloading() {
+		a.setOverlay(ConfirmQuitDownload)
 
 		return
 	}
@@ -803,6 +928,7 @@ func (a *App) quitAgent(force bool) {
 		a.setOverlay(NoOverlay)
 	}
 	a.cfg.Quitting(true)
+	a.stopDownload()
 	if a.quitRefused(a.cfg.Agent.Stop(force)) {
 		a.cfg.Quitting(false)
 
@@ -827,6 +953,38 @@ func (a *App) explore(dir string) {
 	if err := exec.CommandContext(context.Background(), "explorer.exe", dir).Start(); err != nil {
 		a.cfg.Logf("ui: opening Explorer failed")
 	}
+}
+
+// withCOM runs fn on a thread where COM is initialized, as ShellExecute wants:
+// it may hand its work to an extension of the shell. The thread is given back
+// as it was, for Go uses it again.
+func withCOM(fn func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
+	// S_FALSE: it was already, and is counted all the same. Any other error (a
+	// thread of another kind) leaves COM usable, and nothing to undo.
+	if err == nil || errors.Is(err, windows.Errno(windows.S_FALSE)) {
+		defer windows.CoUninitialize()
+	}
+	fn()
+}
+
+// openFolder opens Explorer on dir, whose name comes from a sender: not through
+// the command line of explorer.exe, which splits it at commas, nor with a verb
+// that could run something. Its parent opens when it is gone.
+func (a *App) openFolder(dir string) {
+	dir = transfer.FirstFolder(dir, filepath.Dir(dir))
+	verb, err1 := windows.UTF16PtrFromString("explore")
+	path, err2 := windows.UTF16PtrFromString(dir)
+	if dir == "" || err1 != nil || err2 != nil {
+		return
+	}
+	withCOM(func() {
+		if err := windows.ShellExecute(0, verb, path, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+			a.cfg.Logf("ui: opening the downloaded folder failed")
+		}
+	})
 }
 
 // openURL opens a web page in the default browser.
@@ -918,7 +1076,7 @@ func (a *App) transferAction(id string) bool {
 			a.copyText(r.Passphrase, PassphraseCopied)
 		}
 	default:
-		return a.leaveAction(id)
+		return a.receivedAction(id) || a.leaveAction(id)
 	}
 
 	return true
@@ -941,6 +1099,12 @@ func (a *App) leaveAction(id string) bool {
 		}
 	case ActQuitSent:
 		a.quitConfirmed(false)
+	case ActQuitDownloading:
+		if AsksToQuit(a.cfg.Transfers.Snapshot()) {
+			a.setOverlay(ConfirmQuitTransfer) // files came to be sent meanwhile
+		} else {
+			a.quitConfirmed(false)
+		}
 	case ActLogoutUncleaned:
 		if sent {
 			a.setOverlay(TransferOverlay)
@@ -986,7 +1150,9 @@ func (a *App) shutdown() {
 	if !asked {
 		// Not through quitAgent, which comes after the send stopped or after
 		// the user chose not to wait for it.
+		a.cfg.Received.Cancel() // both end meanwhile
 		a.stopSending()
+		a.stopDownload()
 	}
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at exit did not complete")

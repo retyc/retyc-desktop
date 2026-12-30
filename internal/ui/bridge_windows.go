@@ -30,6 +30,11 @@ func (b *Bridge) Action(id string) { b.a.action(id) }
 // Unlock unlocks the key with passphrase. The outcome comes as a new View.
 func (b *Bridge) Unlock(passphrase string) {
 	p := []byte(passphrase)
+	if b.a.unlocksReceived() {
+		b.a.cfg.Received.Unlock(p)
+
+		return
+	}
 	if err := b.a.cfg.Agent.Unlock(p); err != nil && !errors.Is(err, agent.ErrWrongPassphrase) {
 		b.a.cfg.Logf("ui: unlock did not complete")
 	}
@@ -79,6 +84,9 @@ func (b *Bridge) RemoveTransferItem(id int) { b.a.cfg.Transfers.Remove(id) }
 // SentAction runs an action (the ActSent… IDs) on a transfer of the list.
 func (b *Bridge) SentAction(action, id string) { b.a.sentAction(action, id) }
 
+// OpenReceived opens a transfer of the list of the received ones.
+func (b *Bridge) OpenReceived(id string) { b.a.cfg.Received.Open(id) }
+
 // PickFiles asks for files to add to the transfer.
 func (b *Bridge) PickFiles() {
 	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle).
@@ -109,6 +117,29 @@ func (a *App) pick(d *application.OpenFileDialogStruct) {
 	a.pickFolder = filepath.Dir(paths[0])
 	a.mu.Unlock()
 	a.cfg.Transfers.Add(paths)
+}
+
+// downloadTo asks where to create the folder of the opened transfer, then
+// downloads it there.
+func (a *App) downloadTo() {
+	o := a.cfg.Received.Snapshot().Opened
+	if o == nil {
+		return
+	}
+	a.mu.Lock()
+	last := a.downloadFolder
+	a.mu.Unlock()
+	d := a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(DownloadToTitle)
+	d.SetDirectory(transfer.FirstFolder(
+		last, knownFolder(windows.FOLDERID_Downloads), knownFolder(windows.FOLDERID_Profile)))
+	dir, err := d.AttachToWindow(a.win).PromptForSingleSelection()
+	if err != nil || dir == "" {
+		return // cancelled
+	}
+	a.mu.Lock()
+	a.downloadFolder = dir
+	a.mu.Unlock()
+	a.cfg.Received.StartDownload(o.ID, dir)
 }
 
 // knownFolder returns a folder of the user, wherever it was moved (OneDrive),
@@ -166,7 +197,7 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 		return SaveResult{}, false, true
 	}
 	if !confirm {
-		return SaveResult{Confirm: ConfirmReloginText(st, a.cfg.Transfers.Snapshot())}, false, false
+		return SaveResult{Confirm: a.confirmRelogin(st)}, false, false
 	}
 	err := a.cfg.Agent.CheckUnmount(false)
 	if err == nil {
@@ -177,6 +208,7 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 			return SaveResult{Error: TransferStillStopping}, false, false
 		case transfer.Stopped:
 		}
+		a.stopDownload()
 		err = a.cfg.Agent.Logout(false)
 	}
 	switch {
@@ -189,6 +221,16 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 	}
 
 	return SaveResult{}, true, true
+}
+
+// confirmRelogin asks to confirm a change of API, with what it interrupts.
+func (a *App) confirmRelogin(st agent.Status) string {
+	text := ConfirmReloginText(st, a.cfg.Transfers.Snapshot())
+	if a.cfg.Received.Snapshot().Downloading() {
+		text = txtDownloadLost + " " + text
+	}
+
+	return text
 }
 
 // applySaved puts in force what the saved settings change at once, and

@@ -59,6 +59,8 @@ func ActionMenuID(id string) (string, bool) {
 		return MenuIDTransfer, true
 	case ActSent:
 		return MenuIDSent, true
+	case ActReceived:
+		return MenuIDReceived, true
 	case ActSettings:
 		return MenuIDSettings, true
 	case ActLogout:
@@ -82,7 +84,8 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message", "status", "settings", "transfer", "sent".
+	// "message", "status", "settings", "transfer", "sent",
+	// "received".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
 	Tone    string `json:"tone"`
@@ -105,6 +108,8 @@ type View struct {
 	Transfer *TransferView `json:"transfer,omitempty"`
 	// Sent is set on the screen of the sent transfers.
 	Sent *SentView `json:"sent,omitempty"`
+	// Received is set on the screen of the received transfers.
+	Received *ReceivedView `json:"received,omitempty"`
 	// Seq orders the views sent to the page: the answer to its first
 	// request may arrive after an event carrying a newer view.
 	Seq uint64 `json:"seq"`
@@ -313,6 +318,7 @@ func describeReady(st agent.Status) View {
 		Message: "Vous êtes connecté à Retyc sur ce poste.",
 		Buttons: []Button{
 			{ActTransfer, MenuNewTransfer, true},
+			{ActReceived, MenuReceived, false},
 			{ActSent, MenuSent, false},
 			{ActOpenRetyc, MenuOpenRetyc, false},
 			{ActSettings, MenuSettings, false},
@@ -548,7 +554,7 @@ func StatusLine(st agent.Status) string {
 	case agent.WaitingLogin:
 		return "Connexion en cours"
 	case agent.Starting:
-		return "Démarriage"
+		return "Démarrage"
 	case agent.Unlocking:
 		return "Déverrouillage"
 	case agent.Mounting:
@@ -755,7 +761,7 @@ func settingsFields(defaultSpool string) []FieldSpec {
 		{
 			mountOnly: true,
 			Key:       "mount.local_files", Section: "files", Kind: KindList, Label: "Fichiers gardés sur ce poste",
-			Hint: "Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par example *.swp. " +
+			Hint: "Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par exemple *.swp. " +
 				"Ils sont perdus au démontage. « none » seul : aucun motif.",
 		},
 		{
@@ -776,7 +782,7 @@ func fieldErrorText(e settings.FieldError) string {
 	case settings.ErrNotNumber:
 		return "Un nombre entier."
 	case settings.ErrDurationMin:
-		return "Une durée d'au moins " + e.Min + " (par example 30s, 5m)."
+		return "Une durée d'au moins " + e.Min + " (par exemple 30s, 5m)."
 	case settings.ErrDurationZero:
 		return "0 pour désactiver, ou une durée d'au moins " + e.Min + "."
 	case settings.ErrDurationSpan:
@@ -792,7 +798,7 @@ func fieldErrorText(e settings.FieldError) string {
 	case settings.ErrDrive:
 		return "Automatique, ou une lettre de D: à Z:."
 	case settings.ErrPath:
-		return "Un chemin complet, par example D:\\Retyc\\envois."
+		return "Un chemin complet, par exemple D:\\Retyc\\envois."
 	}
 
 	return "Valeur invalide."
@@ -940,6 +946,7 @@ func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
 		{ID: MenuIDTransfer, Label: TransferLabel(tr), Enabled: true},
+		{ID: MenuIDReceived, Label: MenuReceived, Enabled: true},
 		{ID: MenuIDSent, Label: MenuSent, Enabled: true},
 		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != "", Hidden: st.NoMount},
 		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},

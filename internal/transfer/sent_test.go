@@ -127,7 +127,7 @@ func newSentEnv(t *testing.T, statuses ...string) *sentEnv {
 	h := httptest.NewServer(srv)
 	t.Cleanup(h.Close)
 	e := &sentEnv{t: t, srv: srv}
-	e.SentList = NewSentList(SentOptions{
+	e.SentList = NewSentList(ListOptions{
 		Session: func() Session { return account{url: h.URL} },
 		Logf: func(format string, args ...any) {
 			e.mu.Lock()
@@ -431,7 +431,7 @@ func TestSentStatusFollowsTheClock(t *testing.T) {
 		{StatusDisabled, &past, StatusDisabled, false},
 		{StatusDeleted, &next, StatusDeleted, false},
 	} {
-		it := SentTransfer{Status: tt.status, Expires: tt.expires}
+		it := Listed{Status: tt.status, Expires: tt.expires}
 		if it.StatusAt(now) != tt.want || it.CanEnable(now) != tt.enable {
 			t.Errorf("%+v: %s, can enable %t", tt, it.StatusAt(now), it.CanEnable(now))
 		}

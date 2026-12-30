@@ -10,7 +10,7 @@ import (
 )
 
 func TestSentScreenStates(t *testing.T) {
-	item := []transfer.SentTransfer{{ID: "1", Status: transfer.StatusActive}}
+	item := []transfer.Listed{{ID: "1", Status: transfer.StatusActive}}
 	for _, tt := range []struct {
 		name    string
 		list    transfer.SentSnapshot
@@ -67,8 +67,8 @@ func TestSentRows(t *testing.T) {
 		{transfer.StatusDeleted, &past, "Supprimé", ", expiré le ", ""},
 		{"other", nil, "État inconnu", "", ""},
 	} {
-		it := transfer.SentTransfer{ID: "1", Created: created, Expires: tt.expires, Status: tt.status}
-		list := transfer.SentSnapshot{Loaded: true, Items: []transfer.SentTransfer{it}}
+		it := transfer.Listed{ID: "1", Created: created, Expires: tt.expires, Status: tt.status}
+		list := transfer.SentSnapshot{Loaded: true, Items: []transfer.Listed{it}}
 		row := DescribeSent(readyStatus, list, now).Sent.Rows[0]
 		if row.Status != tt.label || row.Title != "Sans titre" || ids(View{Buttons: row.Actions}) != tt.actions ||
 			!strings.Contains(row.Dates, tt.dates) {
@@ -79,7 +79,7 @@ func TestSentRows(t *testing.T) {
 
 func TestSentQuestionAndResults(t *testing.T) {
 	next := time.Now().Add(time.Hour)
-	list := transfer.SentSnapshot{Loaded: true, Asking: "1", Items: []transfer.SentTransfer{
+	list := transfer.SentSnapshot{Loaded: true, Asking: "1", Items: []transfer.Listed{
 		{ID: "1", Title: "<b>A</b>", Status: transfer.StatusActive, Expires: &next}, {ID: "2", Status: transfer.StatusActive},
 	}}
 	rows := DescribeSent(readyStatus, list, time.Now()).Sent.Rows

@@ -488,6 +488,41 @@ func (a *Agent) Unlock(passphrase []byte) error {
 	return a.unlockAndMount(passphrase)
 }
 
+// UnlockKey unlocks the key for a use other than the drive, without changing
+// the state: from the vault when passphrase is nil (ErrNeedPassphrase when it
+// has to be asked), with passphrase otherwise, which it wipes. The errors are
+// those of Session.Unlock, and ErrNotNow.
+//
+// With the drive, the key is the one of the drive: once mounted it is only
+// checked (ErrKeyChanged), and while Locked a passphrase unlocks and mounts, as
+// Unlock does.
+func (a *Agent) UnlockKey(passphrase []byte) error {
+	defer clear(passphrase)
+	a.ops.Lock()
+	defer a.ops.Unlock()
+	if a.closed || a.session == nil {
+		return ErrNotNow
+	}
+	if passphrase != nil && len(passphrase) == 0 {
+		return ErrWrongPassphrase
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
+	defer cancel()
+	st := a.Status()
+	switch {
+	case a.opts.NoMount:
+		return a.session.Unlock(ctx, passphrase)
+	case st.Drive != "":
+		return a.session.CheckKey(ctx)
+	case st.State == Locked && passphrase == nil:
+		return ErrNeedPassphrase
+	case st.State == Locked:
+		return a.unlockAndMount(passphrase)
+	}
+
+	return ErrNotNow
+}
+
 // unmountNow unmounts for a user's request (logout, quit, remount): ErrBusy
 // changes nothing; ErrUnmountFailed puts the agent in Error with the drive
 // kept. ops is held.

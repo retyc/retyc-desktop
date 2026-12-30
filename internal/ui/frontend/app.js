@@ -4,6 +4,7 @@ import { Call, Events } from "/wails/runtime.js";
 import { createSettings } from "./settings.js";
 import { createTransfer } from "./transfer.js";
 import { createSent } from "./sent.js";
+import { createReceived } from "./received.js";
 
 const bridge = "github.com/retyc/retyc-desktop/internal/ui.Bridge";
 const call = (method, ...args) => Call.ByName(`${bridge}.${method}`, ...args);
@@ -17,6 +18,8 @@ const transferCard = $("transfer");
 const transfer = createTransfer(call);
 const sentCard = $("sent");
 const sent = createSent(call);
+const receivedCard = $("received");
+const received = createReceived(call, renderButtons);
 let current = null;
 
 function render(view) {
@@ -35,8 +38,11 @@ function render(view) {
   const inSent = view.screen === "sent";
   transferCard.hidden = !inTransfer;
   sentCard.hidden = !inSent;
+  const inReceived = view.screen === "received";
+  receivedCard.hidden = !inReceived;
   if (!inSent) sent.forget();
-  document.body.classList.toggle("scroll", inSettings || inTransfer || inSent);
+  if (!inReceived) received.forget();
+  document.body.classList.toggle("scroll", inSettings || inTransfer || inSent || inReceived);
   if (inSettings) {
     card.hidden = true;
     transfer.forget();
@@ -55,6 +61,12 @@ function render(view) {
     card.hidden = true;
     sent.render(view);
     renderButtons($("s-buttons"), view.buttons);
+    return;
+  }
+  if (inReceived) {
+    card.hidden = true;
+    received.render(view);
+    renderButtons($("r-buttons"), view.buttons);
     return;
   }
 

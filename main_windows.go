@@ -149,6 +149,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 	var (
 		transfers *transfer.Manager
 		sent      *transfer.SentList
+		received  *transfer.Receiver
 	)
 	ag := agent.New(backend, agent.Options{
 		NoMount: !mountDrive, Logf: logger.Printf,
@@ -156,6 +157,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		OnSessionEnd: func() {
 			transfers.Forget()
 			sent.Forget()
+			received.Forget()
 		},
 	})
 	backend.SetOnSuspect(ag.CheckSoon)
@@ -175,7 +177,9 @@ func runAgent(l launch, gate *handover.Gate) int {
 		return s
 	}
 	transfers = transfer.New(transfer.Options{Session: current, Logf: logger.Printf, OnSuspect: ag.CheckSoon})
-	sent = transfer.NewSentList(transfer.SentOptions{Session: current, Logf: logger.Printf, OnSuspect: ag.CheckSoon})
+	lists := transfer.ListOptions{Session: current, Logf: logger.Printf, OnSuspect: ag.CheckSoon}
+	sent = transfer.NewSentList(lists)
+	received = transfer.NewReceiver(transfer.ReceiverOptions{ListOptions: lists, Unlock: ag.UnlockKey})
 
 	err = ui.Run(ui.Config{
 		Agent:       ag,
@@ -184,6 +188,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		SendPaths:   l.paths,
 		Transfers:   transfers,
 		Sent:        sent,
+		Received:    received,
 		Quitting:    gate.SetClosing,
 		// The spool files a crash left hold decrypted content: once this
 		// is the only agent of the session, nothing of it is mounted, they

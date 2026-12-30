@@ -564,3 +564,26 @@ body.scroll {
 .s-item > .row-buttons button { padding: 4px 10px; font-size: 13px; }
 .s-result { font-size: 12px; margin: 6px 0 0; color: var(--success); }
 .s-result.error { color: var(--error); }
+
+/* The received transfers. */
+
+.r-meta { color: var(--muted); font-size: 12px; margin: 2px 0 0; overflow-wrap: anywhere; }
+#r-dates { margin-bottom: 12px; }
+#r-download { margin: 10px 0; overflow-wrap: anywhere; }
+#r-download-buttons:empty { display: none; }
+
+.r-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.r-file { border-top: 1px solid var(--line); padding: 6px 0; }
+.r-file .r-meta { margin: 0; }
+.r-name { display: flex; flex: 1; min-width: 0; font-weight: 600; white-space: pre; }
+.r-name-start { overflow: hidden; text-overflow: ellipsis; }

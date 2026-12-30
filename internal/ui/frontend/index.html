@@ -114,6 +114,31 @@
     <div id="s-buttons" class="buttons t-buttons"></div>
   </main>
 
+  <main id="received" class="card settings transfer" hidden>
+    <h1 id="r-heading"></h1>
+    <p id="r-sender" class="r-meta" hidden></p>
+    <p id="r-sender-name" class="r-meta" hidden></p>
+    <p id="r-dates" class="r-meta" hidden></p>
+    <div id="r-download" class="notice" role="status" hidden>
+      <p id="r-download-text"></p>
+      <progress id="r-bar" max="100" value="0"></progress>
+      <p id="r-progress"></p>
+      <div id="r-download-buttons" class="row-buttons"></div>
+    </div>
+    <div class="status" aria-hidden="true"><div class="spinner" id="r-spinner" hidden></div></div>
+    <p id="r-text" class="message" role="status" hidden></p>
+    <div id="r-message-block" class="field" hidden>
+      <span class="field-label" id="r-message-label"></span>
+      <p id="r-message" class="r-message"></p>
+    </div>
+    <p id="r-summary" class="t-summary" hidden></p>
+    <ul id="r-items" class="s-items"></ul>
+    <p id="r-more" class="r-meta" hidden></p>
+    <p id="r-error" class="notice error" role="alert" hidden></p>
+    <div id="r-buttons" class="buttons t-buttons"></div>
+    <p id="r-hint" class="hint" hidden></p>
+  </main>
+
   <main id="settings" class="card settings" hidden>
     <h1 id="settings-title"></h1>
     <form id="settings-form" autocomplete="off" novalidate></form>

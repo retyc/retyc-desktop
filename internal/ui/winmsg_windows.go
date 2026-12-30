@@ -241,7 +241,9 @@ func (a *App) endSession(ending bool) {
 	a.cfg.Logf("ui: session ending, unmounting")
 	ctx, cancel := context.WithTimeout(context.Background(), endSessionTimeout)
 	defer cancel()
+	a.cfg.Received.Cancel() // both end meanwhile
 	a.stopSending()
+	a.stopDownload()
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at the end of the session did not complete")
 	}

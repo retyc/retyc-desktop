@@ -245,7 +245,7 @@ func TestMenuEntries(t *testing.T) {
 func TestActionMenuID(t *testing.T) {
 	for act, want := range map[string]string{
 		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit, ActOpenRetyc: MenuIDOpenRetyc,
-		ActTransfer: MenuIDTransfer, ActSent: MenuIDSent,
+		ActTransfer: MenuIDTransfer, ActSent: MenuIDSent, ActReceived: MenuIDReceived,
 	} {
 		if got, ok := ActionMenuID(act); !ok || got != want {
 			t.Errorf("ActionMenuID(%q) = %q, %t; want %q", act, got, ok, want)

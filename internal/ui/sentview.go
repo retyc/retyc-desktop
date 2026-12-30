@@ -86,7 +86,7 @@ func DescribeSent(st agent.Status, l transfer.SentSnapshot, now time.Time) View 
 	return v
 }
 
-func describeSentRow(it transfer.SentTransfer, l transfer.SentSnapshot, now time.Time) SentRow {
+func describeSentRow(it transfer.Listed, l transfer.SentSnapshot, now time.Time) SentRow {
 	r := SentRow{ID: it.ID, Title: it.Title, Busy: it.Busy, Dates: sentDates(it, now), Actions: []Button{}}
 	if r.Title == "" {
 		r.Title = "Sans titre"
@@ -112,7 +112,7 @@ func describeSentRow(it transfer.SentTransfer, l transfer.SentSnapshot, now time
 // disableQuestion says what the recipients lose. The server keeps the files
 // until the expiration, sends no e-mail, and lets the owner enable the transfer
 // again until then.
-func disableQuestion(it transfer.SentTransfer) string {
+func disableQuestion(it transfer.Listed) string {
 	again := "à tout moment."
 	if it.Expires != nil {
 		again = "jusqu'à son expiration."
@@ -143,7 +143,7 @@ func sentStatus(s transfer.Status) (label, tone string) {
 }
 
 // sentDates says when the transfer was created, and when it expires or did.
-func sentDates(it transfer.SentTransfer, now time.Time) string {
+func sentDates(it transfer.Listed, now time.Time) string {
 	text := "Créé le " + frenchDate(it.Created)
 	switch it.Status {
 	case transfer.StatusPending, transfer.StatusError:

@@ -53,6 +53,9 @@ const (
 	// Succeeded and Failed: the send ended. A cancelled send is Changed.
 	Succeeded
 	Failed
+	// Interrupted: the session ended by itself during a download. Nothing of it
+	// is left to show.
+	Interrupted
 )
 
 // Options configures a Manager.
