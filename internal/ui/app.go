@@ -838,7 +838,7 @@ func (a *App) openURL(url string) {
 	if url == "" {
 		return
 	}
-	if err := a.app.Browser.OpenURL(url); err != nil {
+	if err := a.browse(url); err != nil {
 		a.cfg.Logf("ui: opening the browser failed")
 	}
 }

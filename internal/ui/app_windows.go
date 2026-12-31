@@ -132,11 +132,35 @@ func (a *App) explore(dir string) {
 	if dir == `\` || dir == "" {
 		return
 	}
-	// explorer.exe exits with 1 even when it opened the folder.
-	//nolint:gosec // G204: the drive letter the mount chose, or the agent's own folder
-	if err := exec.CommandContext(context.Background(), "explorer.exe", dir).Start(); err != nil {
+	// By its path: a name is looked for in PATH, which others may change.
+	windir, err := windows.GetSystemWindowsDirectory()
+	if err == nil {
+		// explorer.exe exits with 1 even when it opened the folder.
+		//nolint:gosec // G204: the drive letter the mount chose, or the agent's own folder
+		err = exec.CommandContext(context.Background(), filepath.Join(windir, "explorer.exe"), dir).Start()
+	}
+	if err != nil {
 		a.cfg.Logf("ui: opening Explorer failed")
 	}
+}
+
+// browse opens url in the default browser as Wails does, but with the path of
+// rundll32.exe, which Wails looks for in PATH.
+func (a *App) browse(url string) error {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+
+	//nolint:gosec // G204: a page of the service, given as data
+	cmd := exec.CommandContext(context.Background(), filepath.Join(system, "rundll32.exe"),
+		"url.dll,FileProtocolHandler", url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+
+	return nil
 }
 
 // withCOM runs fn on a thread where COM is initialized, as ShellExecute wants:

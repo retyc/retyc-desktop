@@ -131,6 +131,9 @@ func (a *App) explore(dir string) {
 	}
 }
 
+// browse opens url in the default browser.
+func (a *App) browse(url string) error { return a.app.Browser.OpenURL(url) }
+
 // openFolder shows dir, whose name comes from a sender, in the Finder: -R
 // selects it in its parent, where opening it would launch a folder named as an
 // application (x.app). An absolute path cannot be read as an option. When it is
