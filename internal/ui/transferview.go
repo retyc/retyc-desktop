@@ -163,6 +163,7 @@ type TransferLabels struct {
 	Recipients     string `json:"recipients"`
 	RecipientsHint string `json:"recipientsHint"`
 	Title          string `json:"title"`
+	TitleHint      string `json:"titleHint"`
 	Message        string `json:"message"`
 	Expiration     string `json:"expiration"`
 	Link           string `json:"link"`
@@ -177,7 +178,8 @@ func transferLabels() TransferLabels {
 		Recipients: "Destinataires (facultatif)",
 		RecipientsHint: "Jusqu'à " + strconv.Itoa(transfer.MaxRecipients) + " adresses e-mail, séparées par des virgules. " +
 			"Sans destinataire, vous partagez vous-même le lien.",
-		Title: "Titre (facultatif)", Message: "Message (facultatif)", Expiration: "Expiration",
+		TitleHint: "Le titre n'est pas chiffré, contrairement au message et aux fichiers.",
+		Title:     "Titre (facultatif)", Message: "Message (facultatif)", Expiration: "Expiration",
 		Link: "Lien", Passphrase: "Passphrase du transfert",
 	}
 }
