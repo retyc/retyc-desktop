@@ -59,7 +59,13 @@ type openSpool struct {
 	local bool
 	// missing is what writes that failed did not store (see noteWrite), and
 	// writeErr the error of the last of them.
-	missing  []span
+	missing []span
+	// whole: what the spool holds is all here. Until a write succeeds, a spool
+	// opened on a version may still have to download it, and its size alone
+	// tells nothing. Meanwhile stored is what a write from the start, meant to
+	// replace the version, could store of itself (see keep).
+	whole    bool
+	stored   int64
 	writeErr error
 	// closing: the last reference is gone and the spool is being sent and
 	// closed (or Shutdown took it). done is closed once that is over.
@@ -168,6 +174,7 @@ func (f *FS) joinSpool(ctx context.Context, t target, truncate, create, excl boo
 		return nil, err
 	}
 	sp := newOpenSpool(t.drID, t.sub, spool)
+	sp.whole = create || truncate
 	f.spools[key] = sp
 	f.mu.Unlock()
 

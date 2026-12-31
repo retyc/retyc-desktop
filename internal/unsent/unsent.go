@@ -31,6 +31,8 @@ type File struct {
 	Name    string
 	ModTime time.Time
 	Size    int64
+	// Content is nil when nothing of the user's is here: only the size of the
+	// file changed, and the version it applies to was never downloaded.
 	Content io.ReaderAt
 	// Incomplete: a write of the file failed, so part of it is missing. Its
 	// name says so.
@@ -50,6 +52,9 @@ const (
 	// Exposed: the copy failed, and so did the record that protects the spool:
 	// the next start will purge it.
 	Exposed
+	// Unchanged: there was nothing to keep, and the version on the server is
+	// intact.
+	Unchanged
 )
 
 // String says the outcome in the words of a log line.
@@ -59,6 +64,8 @@ func (o Outcome) String() string {
 		return "a copy is kept on this machine"
 	case Held:
 		return "it could not be copied and stays in the spool directory"
+	case Unchanged:
+		return "nothing of it was here to keep, the stored version is intact"
 	case Exposed:
 		return "it could be neither copied nor protected from the next purge"
 	}
@@ -67,7 +74,7 @@ func (o Outcome) String() string {
 }
 
 // Batch counts the files a notice is about.
-type Batch struct{ Saved, Held, Exposed int }
+type Batch struct{ Saved, Held, Exposed, Unchanged int }
 
 // State is what the interface shows.
 type State struct {
@@ -171,6 +178,9 @@ func (s *Store) Keeper(spoolDir string) func(File) Outcome {
 }
 
 func (s *Store) keep(spoolDir string, f File) Outcome {
+	if f.Content == nil {
+		return Unchanged
+	}
 	name := localName(f.Name, f.Incomplete)
 	// The record comes first: a process killed during a long copy (the end of
 	// the Windows session) leaves a spool the next start recovers.
@@ -198,7 +208,8 @@ func (s *Store) keep(spoolDir string, f File) Outcome {
 }
 
 // Recover moves to the folder the spools a former run held in spoolDirs. Call
-// it before the purge of the spools and before any mount.
+// it before the purge of the spools and before any mount, on directories of the
+// user only (settings.Paths.SpoolDirs): what is found there becomes theirs.
 func (s *Store) Recover(spoolDirs ...string) {
 	removeParts(s.dir)
 	for _, dir := range spoolDirs {
@@ -229,6 +240,8 @@ func (s *Store) note(out Outcome) {
 		s.held++
 	case Exposed:
 		s.batch.Exposed++
+	case Unchanged:
+		s.batch.Unchanged++
 	}
 	if s.timer == nil {
 		wait := gatherTime

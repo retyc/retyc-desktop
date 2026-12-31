@@ -1,7 +1,10 @@
 package unsent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -13,7 +16,7 @@ import (
 const (
 	recordPrefix = "retyc-keep-"
 	spoolPrefix  = "retyc-spool-"
-	// recoveredName is the name of a spool no record matches for sure.
+	// recoveredName is the name of a spool that two records may be about.
 	recoveredName = "Fichier récupéré"
 )
 
@@ -23,11 +26,38 @@ type record struct {
 	Size       int64     `json:"size"`
 	ModTime    time.Time `json:"mod_time"`
 	Incomplete bool      `json:"incomplete,omitempty"`
+	// Sum is the digest of the content; empty when it could not be read.
+	Sum string `json:"sum,omitempty"`
+}
+
+// sampleSize is how much of each end of a file its digest covers: all of it up
+// to twice that.
+const sampleSize = 1 << 20
+
+// digest tells a file from another of its size, without reading it all.
+func digest(r io.ReaderAt, size int64) (string, error) {
+	h := sha256.New()
+	head := min(size, sampleSize)
+	tail := max(head, size-sampleSize)
+	for _, part := range []*io.SectionReader{
+		io.NewSectionReader(r, 0, head), io.NewSectionReader(r, tail, size-tail),
+	} {
+		if n, err := io.Copy(h, part); err != nil {
+			return "", err
+		} else if n != part.Size() {
+			return "", io.ErrUnexpectedEOF
+		}
+	}
+
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // hold writes a record of f in spoolDir and returns its path.
 func hold(spoolDir string, f File) (string, error) {
-	b, err := json.Marshal(record{Name: f.Name, Size: f.Size, ModTime: f.ModTime, Incomplete: f.Incomplete})
+	sum, _ := digest(f.Content, f.Size)
+	b, err := json.Marshal(record{
+		Name: f.Name, Size: f.Size, ModTime: f.ModTime, Incomplete: f.Incomplete, Sum: sum,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -55,7 +85,7 @@ func hold(spoolDir string, f File) (string, error) {
 func HoldsSpools(spoolDir string) bool {
 	entries, _ := os.ReadDir(spoolDir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), recordPrefix) {
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), recordPrefix) {
 			return true
 		}
 	}
@@ -73,30 +103,32 @@ type spoolLeft struct {
 // moved and how many could not be. The records go once nothing is left, for
 // the purge to work again.
 //
-// The spools of a crash are moved too: the records do not tell which spool is
-// theirs. A spool takes the name of the only record of its size.
+// Only a spool that has the content of a record is moved. The others are those
+// of a crash: what they hold may be nothing but zeros, the place of a version
+// never downloaded, and they are left to the purge.
 func Recover(dir, spoolDir string) (moved, left int) {
-	records, paths, spools := scan(spoolDir)
-	if len(paths) == 0 {
-		return 0, 0
-	}
-	named, sizes := map[int64][]record{}, map[int64]int{}
-	for _, r := range records {
-		named[r.Size] = append(named[r.Size], r)
-	}
+	all, paths, spools := scan(spoolDir)
+	records := all
 	for _, s := range spools {
-		sizes[s.info.Size()]++
-	}
-	for _, s := range spools {
-		size := s.info.Size()
-		r := record{Name: recoveredName, ModTime: s.info.ModTime()}
-		if m := named[size]; len(m) == 1 && sizes[size] == 1 {
-			r = m[0]
-		} else if size == 0 {
-			continue // left to the purge
+		i, err := match(records, s)
+		if err != nil {
+			left++
+
+			continue
+		}
+		if i < 0 {
+			continue
+		}
+		r := records[i]
+		// Nothing but its size tells that this is the file.
+		r.Incomplete = r.Incomplete || r.Sum == ""
+		if twins(all, r) > 1 && (r.Sum == "" || r.Size > 2*sampleSize) {
+			// Which is which is not known for sure.
+			r.Name, r.ModTime = recoveredName, s.info.ModTime()
 		}
 		if move(dir, s, r) == nil {
 			moved++
+			records = append(records[:i:i], records[i+1:]...)
 		} else {
 			left++
 		}
@@ -108,6 +140,45 @@ func Recover(dir, spoolDir string) (moved, left int) {
 	}
 
 	return moved, left
+}
+
+// match returns the index of a record of the content of s, -1 when there is
+// none. The error is the one of reading s, which a record may be about.
+func match(records []record, s spoolLeft) (int, error) {
+	size, sum := s.info.Size(), ""
+	for i, r := range records {
+		if r.Size != size {
+			continue
+		}
+		if r.Sum != "" && sum == "" {
+			f, err := os.Open(s.path)
+			if err != nil {
+				return -1, err
+			}
+			sum, err = digest(f, size)
+			_ = f.Close()
+			if err != nil {
+				return -1, err
+			}
+		}
+		if r.Sum == "" || r.Sum == sum {
+			return i, nil
+		}
+	}
+
+	return -1, nil
+}
+
+// twins returns how many records nothing tells from r.
+func twins(records []record, r record) int {
+	n := 0
+	for _, o := range records {
+		if o.Size == r.Size && (o.Sum == r.Sum || o.Sum == "" || r.Sum == "") {
+			n++
+		}
+	}
+
+	return n
 }
 
 // scan reads the records of spoolDir, with their paths, and its spools.

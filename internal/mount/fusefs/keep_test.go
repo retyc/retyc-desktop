@@ -1,7 +1,9 @@
 package fusefs
 
 import (
+	"bytes"
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -272,6 +274,139 @@ func TestWriteThatStoredNothing(t *testing.T) {
 	w.fs.Release("/Projects/Readme.md", fh)
 	if got := kept(); len(got) != 0 {
 		t.Fatalf("kept = %v", got)
+	}
+}
+
+// The API is unreachable from here on.
+func (h *harness) offline() {
+	h.api.mu.Lock()
+	defer h.api.mu.Unlock()
+	h.api.unauthorized = true
+}
+
+// A spool holds zeros in place of a version it did not download: they must
+// never pass for the user's file, at the close or at the next start.
+func TestVersionNotDownloadedIsNotKept(t *testing.T) {
+	p := "/Projects/big.bin"
+	open := func(t *testing.T, w *world) uint64 {
+		t.Helper()
+		t.Helper()
+		e, fh := w.fs.Open(p, FlagWrite)
+		if e != OK {
+			t.Fatalf("Open = %v", e)
+		}
+
+		return fh
+	}
+	size := func(n int) func(*testing.T, *world) uint64 {
+		return func(t *testing.T, w *world) uint64 {
+			t.Helper()
+			fh := open(t, w)
+			if e := w.fs.Truncate(p, int64(n), fh); e != OK {
+				t.Fatalf("Truncate = %v", e)
+			}
+			w.offline()
+
+			return fh
+		}
+	}
+	// A write meant to replace the whole version, cut after 1000 bytes.
+	cut := func(t *testing.T, w *world) uint64 {
+		t.Helper()
+		fh := open(t, w)
+		w.fs.mu.Lock()
+		sp := w.fs.handles[fh].sp
+		w.fs.mu.Unlock()
+		if e := w.fs.Truncate(p, 5000, fh); e != OK {
+			t.Fatalf("Truncate = %v", e)
+		}
+		w.offline()
+		// The core stores the start of a covering write; the harness has no
+		// full disk below it, so a covering write of the first bytes stands
+		// for it.
+		if e := w.fs.Truncate(p, 1000, fh); e != OK {
+			t.Fatalf("Truncate = %v", e)
+		}
+		if _, err := sp.spool.WriteAt([]byte(strings.Repeat("n", 1000)), 0); err != nil {
+			t.Fatal(err)
+		}
+		w.fs.noteWrite(sp, 0, 1000, 5000, vfs.ErrSpoolFull)
+		w.fs.Truncate(p, 5000, fh) // the program sets the size it believes in
+
+		return fh
+	}
+	for name, tc := range map[string]struct {
+		change func(*testing.T, *world) uint64
+		out    unsent.Outcome
+		want   func(w *world) map[string]string
+	}{
+		"truncated": {size(5000), unsent.Unchanged, nil},
+		"extended":  {size(1 << 20), unsent.Unchanged, nil},
+		"truncated, empty write": {func(t *testing.T, w *world) uint64 {
+			t.Helper()
+			fh := size(5000)(t, w)
+			w.fs.Write(p, nil, 0, fh)
+
+			return fh
+		}, unsent.Unchanged, nil},
+		"extended after a write": {func(t *testing.T, w *world) uint64 {
+			t.Helper()
+			fh := open(t, w)
+			w.fs.Write(p, []byte("new"), 10, fh)
+			w.offline()
+			w.fs.Truncate(p, int64(len(w.big))+100, fh)
+
+			return fh
+		}, unsent.Saved, func(w *world) map[string]string {
+			return map[string]string{"big.bin": string(w.big[:10]) + "new" + string(w.big[13:]) + strings.Repeat("\x00", 100)}
+		}},
+		"truncated after a read": {func(t *testing.T, w *world) uint64 {
+			t.Helper()
+			fh := open(t, w)
+			w.fs.mu.Lock()
+			sp := w.fs.handles[fh].sp
+			w.fs.mu.Unlock()
+			if _, err := sp.spool.ReadAt(make([]byte, 1), 0); err != nil {
+				t.Fatal(err)
+			}
+			w.offline()
+			w.fs.Truncate(p, 5000, fh)
+
+			return fh
+		}, unsent.Saved, func(w *world) map[string]string {
+			return map[string]string{"big.bin": string(w.big[:5000])}
+		}},
+		"replaced, cut short": {cut, unsent.Saved, func(*world) map[string]string {
+			return map[string]string{"big (incomplet).bin": strings.Repeat("n", 1000)}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			kept := w.keepIn(t)
+			var outs []unsent.Outcome
+			keep := w.fs.opts.Keep
+			w.fs.opts.Keep = func(f unsent.File) unsent.Outcome {
+				outs = append(outs, keep(f))
+
+				return outs[len(outs)-1]
+			}
+			fh := tc.change(t, w)
+			w.fs.Flush(p, fh)
+			w.fs.Release(p, fh)
+			if !slices.Equal(outs, []unsent.Outcome{tc.out}) {
+				t.Fatalf("outcomes = %v, want %v", outs, tc.out)
+			}
+			want := map[string]string{}
+			if tc.want != nil {
+				want = tc.want(w)
+			}
+			if got := kept(); !maps.Equal(got, want) {
+				t.Fatalf("kept %d files, not the ones expected", len(got))
+			}
+			if data, _ := w.api.content(w.projects, "", "big.bin"); !bytes.Equal(data, w.big) {
+				t.Fatal("the version of the server changed")
+			}
+		})
 	}
 }
 
