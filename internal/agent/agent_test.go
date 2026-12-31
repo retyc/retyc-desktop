@@ -27,6 +27,11 @@ type fakeBackend struct {
 	webURL      string
 	resumeCalls int
 	revokedRaw  int
+	askedAgain  int
+	// asking, when set, is closed by AbandonVault: Resume waits for it, as for
+	// a user who does not answer.
+	asking chan struct{}
+	asked  chan struct{} // closed once Resume waits
 }
 
 func (b *fakeBackend) RevokeStored(context.Context) error {
@@ -38,6 +43,12 @@ func (b *fakeBackend) RevokeStored(context.Context) error {
 }
 
 func (b *fakeBackend) Resume(context.Context) (Session, error) {
+	if b.asking != nil {
+		close(b.asked)
+		<-b.asking
+
+		return nil, errors.New("abandoned")
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.resumeCalls++
@@ -72,6 +83,25 @@ func (b *fakeBackend) ForgetAll() error {
 	b.forgotAll++
 
 	return b.forgetErr
+}
+
+func (b *fakeBackend) AskVaultAgain() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.askedAgain++
+}
+
+func (b *fakeBackend) AbandonVault() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.asking == nil {
+		return
+	}
+	select {
+	case <-b.asking:
+	default:
+		close(b.asking)
+	}
 }
 
 func (b *fakeBackend) WebURL(context.Context) string { return b.webURL }
@@ -403,11 +433,21 @@ func TestStartVaultFailureKeepsSecrets(t *testing.T) {
 		t.Fatalf("a vault failure wiped the vault (%d, %d)", all, id)
 	}
 	// Retry once the vault answers.
-	b.set(func(b *fakeBackend) { b.resumeErr, b.session = nil, &fakeSession{} })
+	b.set(func(b *fakeBackend) {
+		if b.askedAgain != 0 {
+			t.Error("the agent asks the user again by itself")
+		}
+		b.resumeErr, b.session = nil, &fakeSession{}
+	})
 	a.Retry()
 	if st := a.Status(); !is(Mounted, NoProblem)(st) {
 		t.Fatalf("after Retry: %+v", st)
 	}
+	b.set(func(b *fakeBackend) {
+		if b.askedAgain != 1 {
+			t.Errorf("Retry lets the vault ask %d times, want 1", b.askedAgain)
+		}
+	})
 }
 
 func TestStartSessionEnded(t *testing.T) {
@@ -1047,5 +1087,34 @@ func TestCheckUnmountChangesNothing(t *testing.T) {
 	}
 	if st := a.Status(); st.State != Mounted || st.Drive == "" || len(s.unmounts) != 0 {
 		t.Fatalf("status = %+v, unmounts %v", st, s.unmounts)
+	}
+}
+
+// TestStopWhileTheVaultAsks: the key of the vault may wait for the user, who
+// quits instead of answering.
+func TestStopWhileTheVaultAsks(t *testing.T) {
+	b := &fakeBackend{asking: make(chan struct{}), asked: make(chan struct{})}
+	a, _ := newAgentWith(t, b, Options{NoMount: true})
+	go a.Start()
+	<-b.asked
+	stopped := make(chan error, 1)
+	go func() { // as « Quitter » does
+		if err := a.CheckUnmount(false); err != nil {
+			stopped <- err
+
+			return
+		}
+		stopped <- a.Stop(false)
+	}()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop waits for the user")
+	}
+	if all, id := b.counts(); all != 0 || id != 0 {
+		t.Error("the stored login was erased")
 	}
 }

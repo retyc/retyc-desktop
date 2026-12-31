@@ -2,7 +2,7 @@
 // (spec § 8.5), which the « Réglages » screen edits.
 //
 // Everything lives in one directory per user, %LOCALAPPDATA%\Retyc on
-// Windows:
+// Windows, ~/Library/Application Support/Retyc on macOS:
 //
 //	config.yaml  the settings (optional; see Config)
 //	state.json   what the agent remembers by itself (the drive letter)
@@ -10,6 +10,7 @@
 //	logs\        the agent's log (no secret, no file or dataroom name)
 //	spool\       the files being written, by default
 //	webview\     the data of the WebView2 of the agent's window
+//	agent.lock   held by the running agent (macOS; package handover)
 //
 // The settings use the key names of retyc-cli (its doc/configuration.md),
 // for the keys that make sense for the desktop, plus a desktop section.
@@ -54,6 +55,9 @@ func (p Paths) LegacyConfig() string { return filepath.Join(p.Root, "config") }
 
 // State is the file of what the agent remembers by itself.
 func (p Paths) State() string { return filepath.Join(p.Root, "state.json") }
+
+// Lock is the file the running agent holds on macOS.
+func (p Paths) Lock() string { return filepath.Join(p.Root, "agent.lock") }
 
 // Vault is the directory of the sealed secrets.
 func (p Paths) Vault() string { return filepath.Join(p.Root, "vault") }

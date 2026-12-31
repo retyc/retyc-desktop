@@ -43,3 +43,6 @@ func freeSpace(dir string) (free uint64, ok bool) {
 func markDownloaded(path string) error {
 	return os.WriteFile(path+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\n"), 0o600)
 }
+
+// markFolder does nothing: a folder is never a program on Windows.
+func markFolder(string) error { return nil }

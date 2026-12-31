@@ -378,6 +378,12 @@ body.scroll {
   accent-color: var(--brand);
 }
 
+/* The web view of macOS only: the colour chosen in the System Settings. It may
+   also draw nothing for a control on that has another one. */
+@supports (font: -apple-system-body) {
+  .check input, progress { accent-color: auto !important; }
+}
+
 .settings input[type="text"], .settings input[type="number"], .settings select, .settings textarea {
   font: inherit;
   color: var(--text);

@@ -1,13 +1,14 @@
-// Package ui is the interface of the agent: an icon in the notification area
-// with its menu, and one small window for the login, the passphrase, the
-// problems, the status of the agent and the transfers (package transfer). It
-// follows the agent (package agent) and calls it; it holds no state of its
-// own but the confirmation of a logout.
+// Package ui is the interface of the agent: an icon in the notification area,
+// or in the menu bar of macOS, with its menu, and one small window for the
+// login, the passphrase, the problems, the status of the agent and the
+// transfers (package transfer). It follows the agent (package agent) and calls
+// it; it holds no state of its own but the confirmation of a logout.
 //
 // This file and transferview.go, the view model, are the same on every
-// platform and hold every text of the interface (French only for now; spec § 5
-// wants French or English after the language of the system). The glue with
-// Wails (app.go) is built on Windows and macOS only: Linux comes with lot 5.
+// platform and hold the texts of the interface, but the ones that name the
+// system (texts_*.go). They are in French only for now; spec § 5 wants French
+// or English after the language of the system. The glue with Wails (app.go) is
+// built on Windows and macOS only: Linux comes with lot 5.
 package ui
 
 import (
@@ -140,9 +141,6 @@ const (
 	txtClose         = "Fermer"
 	txtLogout        = "Se déconnecter"
 	txtLogoutForce   = "Forcer la déconnexion"
-	// txtStaysInTray is the note of the status screen: closing the window
-	// does not stop the agent.
-	txtStaysInTray = "Retyc reste actif dans la zone de notification : fermer cette fenêtre ne l'arrête pas."
 )
 
 // The items of the menu of the notification area icon.
@@ -694,9 +692,10 @@ func settingsFields(defaultSpool string) []FieldSpec {
 	conc := "Requêtes simultanées, de 1 à 32."
 
 	return []FieldSpec{
-		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: "Lancer au démarrage de Windows"},
+		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: txtAutostart},
 		{
-			Key: "desktop.explorer_menu", Section: "general", Kind: KindBool,
+			windowsOnly: true,
+			Key:         "desktop.explorer_menu", Section: "general", Kind: KindBool,
 			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
 			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher d'autres options ».",
 		},

@@ -358,6 +358,12 @@ func (b *Backend) RevokeStored(ctx context.Context) error {
 	return nil
 }
 
+// AskVaultAgain implements agent.Backend.
+func (b *Backend) AskVaultAgain() { b.cfg.Vault.AskAgain() }
+
+// AbandonVault implements agent.Backend.
+func (b *Backend) AbandonVault() { b.cfg.Vault.Abandon() }
+
 // ForgetIdentity implements agent.Backend.
 func (b *Backend) ForgetIdentity() error {
 	if err := b.cfg.Vault.DeleteIdentity(); err != nil {

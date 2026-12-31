@@ -36,6 +36,8 @@ type FieldSpec struct {
 	Max         int    `json:"max,omitempty"`
 	// mountOnly: the setting only concerns the drive (WithoutMount).
 	mountOnly bool
+	// windowsOnly: the setting only exists on Windows (ForOS).
+	windowsOnly bool
 }
 
 // SectionSpec is a group of fields.
@@ -238,15 +240,29 @@ func NewSettingsForm(c settings.Config, defaultSpool string) SettingsForm {
 // fields, their values, and the sections left empty. ParseForm keeps the
 // settings the form leaves out.
 func (f SettingsForm) WithoutMount() SettingsForm {
+	return f.keep(func(field *FieldSpec) bool {
+		if field.Key == "api.base_url" {
+			field.Hint = hintAPINoMount
+		}
+
+		return !field.mountOnly
+	})
+}
+
+// ForOS returns the form without what the system goos does not have.
+func (f SettingsForm) ForOS(goos string) SettingsForm {
+	return f.keep(func(field *FieldSpec) bool { return goos == "windows" || !field.windowsOnly })
+}
+
+// keep returns the form with the fields that wanted accepts, which may change
+// them, their values, and the sections that still have one.
+func (f SettingsForm) keep(wanted func(*FieldSpec) bool) SettingsForm {
 	fields := make([]FieldSpec, 0, len(f.Fields))
 	values, defaults := map[string]string{}, map[string]string{}
 	used := map[string]bool{}
 	for _, field := range f.Fields {
-		if field.mountOnly {
+		if !wanted(&field) {
 			continue
-		}
-		if field.Key == "api.base_url" {
-			field.Hint = hintAPINoMount
 		}
 		fields = append(fields, field)
 		values[field.Key], defaults[field.Key] = f.Values[field.Key], f.Defaults[field.Key]

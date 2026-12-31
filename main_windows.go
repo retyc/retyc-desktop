@@ -3,9 +3,15 @@
 package main
 
 import (
+	"log"
 	"os"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/retyc/retyc-desktop/internal/buildinfo"
+	"github.com/retyc/retyc-desktop/internal/explorer"
+	"github.com/retyc/retyc-desktop/internal/handover"
+	"github.com/retyc/retyc-desktop/internal/ui"
 )
 
 // fatalBox shows an error the agent cannot start with: a release build has
@@ -40,3 +46,28 @@ func printVersion(version string) {
 	defer func() { _ = out.Close() }()
 	printTo(out, version)
 }
+
+// newGate returns the gate of the launch l.
+func newGate(l launch) (*handover.Gate, error) { return handover.NewGate(ui.UniqueID, os.Args, l.dir) }
+
+// setExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer, or
+// removes it, under the rule of setAutostart for a development build.
+func setExplorerMenu(enabled bool, logger *log.Logger) error {
+	if buildinfo.Version == "dev" {
+		return nil
+	}
+	var err error
+	if enabled {
+		err = explorer.Enable()
+	} else {
+		err = explorer.Disable()
+	}
+	if err != nil {
+		logger.Printf("%v", err)
+	}
+
+	return err
+}
+
+// removeExplorerMenu removes it at the uninstallation.
+func removeExplorerMenu() error { return explorer.Disable() }

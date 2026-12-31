@@ -344,8 +344,9 @@ func describeDownload(d transfer.Download) *DownloadView {
 	}
 	if d.Unmarked > 0 {
 		v.Tone = pick(v.Tone == "success", "warning", v.Tone)
-		v.Progress = "Ce disque ne permet pas à Windows de signaler que " + pick(d.Unmarked == d.OnDisk, "ces fichiers",
-			"certains de ces fichiers") + " viennent d'Internet : vérifiez-les avant de les ouvrir."
+		v.Progress = "Ce disque ne permet pas à " + osName + " de signaler que " +
+			pick(d.Unmarked == d.OnDisk, "ces fichiers", "certains de ces fichiers") +
+			" viennent d'Internet : vérifiez-les avant de les ouvrir."
 	}
 	if d.Folder != "" {
 		v.Buttons = append(v.Buttons, Button{ActDownloadFolder, "Ouvrir le dossier", d.Phase == transfer.Downloaded})
@@ -400,10 +401,10 @@ func downloadProblemText(p transfer.Problem) string {
 	case transfer.ProblemDiskFull:
 		return "Il n'y a pas assez de place sur le disque."
 	case transfer.ProblemWrite:
-		return "Windows refuse l'écriture dans ce dossier : choisissez-en un autre avec « Télécharger dans… »."
+		return osName + " refuse l'écriture dans ce dossier : choisissez-en un autre avec « Télécharger dans… »."
 	case transfer.ProblemName:
-		return "Windows n'accepte pas le nom d'un des fichiers : il est trop long, ou déjà pris. Téléchargez ce transfert " +
-			"dans l'application web, ou demandez à l'expéditeur de renommer le fichier."
+		return osName + " n'accepte pas le nom d'un des fichiers : il est trop long, ou déjà pris. " +
+			"Téléchargez ce transfert dans l'application web, ou demandez à l'expéditeur de renommer le fichier."
 	default:
 	}
 	if text := commonProblemText(p); text != "" {

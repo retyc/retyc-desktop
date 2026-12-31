@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template of scripts/make-macos-app.sh, which fills the version in. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>fr</string>
+	</array>
+	<key>CFBundleExecutable</key>
+	<string>retyc-desktop</string>
+	<key>CFBundleIconFile</key>
+	<string>Retyc</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.retyc.desktop</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Retyc</string>
+	<key>CFBundleDisplayName</key>
+	<string>Retyc</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<!-- Go 1.27 needs macOS 13. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<!-- In the menu bar only: no icon in the Dock. -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- In the menu of the files of the Finder: internal/ui/finder_darwin.go. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Envoyer avec Retyc</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>sendFiles</string>
+			<key>NSPortName</key>
+			<string>Retyc</string>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+			<key>NSRequiredContext</key>
+			<dict/>
+		</dict>
+	</array>
+	<key>NSHumanReadableCopyright</key>
+	<string>© Retyc / TripleStack SAS, MIT License</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+</dict>
+</plist>

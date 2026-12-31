@@ -1,5 +1,3 @@
-//go:build darwin
-
 package ui
 
 import (
@@ -9,38 +7,106 @@ import (
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
-
-// trayIcons are the tray icons by status dot. Provisional: the dots only exist
-// as .ico so far, every status shows the icon of the application until
-// scripts/make-icons.sh makes them as PNG too.
-var trayIcons = map[TrayBadge][]byte{
-	BadgeOK:      appIcon,
-	BadgeWarn:    appIcon,
-	BadgeOff:     appIcon,
-	BadgeOffline: appIcon,
-	BadgeError:   appIcon,
-}
 
 // platformState is what the platform remembers: nothing on macOS.
 type platformState struct{}
 
 // platformOptions sets the options of Wails that are for macOS: an agent
 // without a Dock icon, which outlives its window.
+//
+// There is no ShouldQuit: Wails also asks it at the end of the session, which
+// must not wait for a question. « Quitter » and ⌘Q ask theirs before (a.quit).
 func (a *App) platformOptions(o *application.Options) {
 	o.Mac = application.MacOptions{
 		ActivationPolicy: application.ActivationPolicyAccessory,
 		ApplicationShouldTerminateAfterLastWindowClosed: false,
 	}
+	// The process ends right after, in AppKit: Run never returns.
+	o.PostShutdown = a.cfg.Stopped
 }
 
-// platformStarted has nothing to do on macOS.
-func (a *App) platformStarted() {}
+// AllowForeground has nothing to allow on macOS.
+func AllowForeground() {}
 
-// setupTray has nothing to add to buildTray: Wails opens the menu itself on a
-// right-click.
+// titleBarHeight is the height of the title bar of a window, which its size
+// leaves out.
+const titleBarHeight = 28
+
+// bounded returns size within what the menu bar and the Dock leave of the
+// screen: the page scrolls, and its buttons stay visible.
+func (a *App) bounded(size windowSize) windowSize {
+	if s := a.app.Screen.GetPrimary(); s != nil && s.WorkArea.Height > titleBarHeight {
+		size.height = min(size.height, s.WorkArea.Height-titleBarHeight)
+	}
+
+	return size
+}
+
+// listenPlatform takes what the other launches give, through LaunchServices:
+// the application opened again, or with files, one event for each. It comes
+// before Run: files that start the agent come before it has started.
+func (a *App) listenPlatform() {
+	on := a.app.Event
+	on.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
+		e.Cancel() // Wails would show the window by itself
+		a.onTrayClick()
+	})
+	on.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(e *application.ApplicationEvent) {
+		if path := e.Context().Filename(); filepath.IsAbs(path) {
+			a.send([]string{filepath.Clean(path)})
+		}
+	})
+	a.app.Menu.Set(a.shortcuts())
+}
+
+// shortcuts returns the menu of the application. An agent without a Dock icon
+// does not show it, but its keyboard shortcuts only work with it: the ones of
+// the text go to the page.
+func (a *App) shortcuts() *application.Menu {
+	menu := a.app.NewMenu()
+	own := menu.AddSubmenu("Retyc")
+	own.Add(MenuSettings).SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) {
+		a.menuAction(MenuIDSettings)
+	})
+	own.Add("Masquer Retyc").SetAccelerator("CmdOrCtrl+h").SetRole(application.Hide)
+	own.AddSeparator()
+	own.Add("Quitter Retyc").SetAccelerator("CmdOrCtrl+q").OnClick(func(*application.Context) {
+		a.menuAction(MenuIDQuit)
+	})
+	menu.AddSubmenu("Fichier").Add("Fermer la fenêtre").SetAccelerator("CmdOrCtrl+w").
+		OnClick(func(*application.Context) { application.InvokeAsync(a.hideWindow) })
+	edit := menu.AddSubmenu("Édition")
+	for _, item := range []struct {
+		label, keys string
+		role        application.Role
+	}{
+		{"Annuler", "CmdOrCtrl+z", application.Undo},
+		{"Rétablir", "CmdOrCtrl+Shift+z", application.Redo},
+		{"Couper", "CmdOrCtrl+x", application.Cut},
+		{"Copier", "CmdOrCtrl+c", application.Copy},
+		{"Coller", "CmdOrCtrl+v", application.Paste},
+		{"Tout sélectionner", "CmdOrCtrl+a", application.SelectAll},
+	} {
+		edit.Add(item.label).SetAccelerator(item.keys).SetRole(item.role)
+	}
+
+	return menu
+}
+
+// platformStarted runs once Wails has started. It does not block.
+func (a *App) platformStarted() {
+	go a.serveFinder()
+	go a.notifier.authorize()
+}
+
+// setupTray adds nothing to buildTray: without a click handler, a click opens
+// the menu, as the other icons of the menu bar do. The window is one of its
+// items. On macOS 14, a menu opened by a right-click leaves the agent unable to
+// take the keyboard, and the next click is lost: a left click has to open it.
 func (a *App) setupTray() {}
 
 // guardWebview has nothing to set: the failure it guards against on Windows is
@@ -81,6 +147,12 @@ func (a *App) openFolder(dir string) {
 	//nolint:gosec // G204: an absolute path, only shown
 	if err := exec.CommandContext(context.Background(), "/usr/bin/open", "-R", dir).Run(); err != nil {
 		a.cfg.Logf("ui: opening the downloaded folder failed")
+
+		return
+	}
+	// -R leaves the Finder behind the window of the agent.
+	if err := exec.CommandContext(context.Background(), "/usr/bin/open", "-b", "com.apple.finder").Run(); err != nil {
+		a.cfg.Logf("ui: showing the Finder failed")
 	}
 }
 
@@ -110,3 +182,14 @@ func inHome(name string) string {
 // driveInUse reports whether a volume uses the letter of a drive: macOS has
 // none.
 func driveInUse(string) bool { return false }
+
+// authorize asks the user for the notifications, once (macOS). It waits for the
+// answer.
+func (n *notifier) authorize() {
+	if !n.ok.Load() {
+		return
+	}
+	if allowed, err := n.ns.RequestNotificationAuthorization(); err != nil || !allowed {
+		n.logf("ui: notifications not allowed")
+	}
+}

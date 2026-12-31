@@ -161,6 +161,9 @@ func (g *Gate) Deliver() bool {
 	return r != 0
 }
 
+// SetListening has nothing to tell: the window of Wails does.
+func (g *Gate) SetListening() {}
+
 // SetClosing tells the other launches whether the agent is quitting: they then
 // wait for its end, and take over.
 func (g *Gate) SetClosing(closing bool) {

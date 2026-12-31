@@ -103,17 +103,32 @@ func newFolder(parent, title string) (string, error) {
 var partFile = regexp.MustCompile(`^\.retyc-[a-z]{12}\.part$`)
 
 // intake follows the files that a download writes in dir, a folder created for
-// it: each is marked as coming from someone else. Not for concurrent use.
+// it: each is marked as coming from someone else, and so are the folders, all
+// made by the download, where the system runs some. Not for concurrent use.
 type intake struct {
 	dir  string
 	mark func(path string) error
+	// markFolder is best effort: only the files are counted.
+	markFolder func(path string) error
+	// folders holds the paths of the folders marked.
+	folders map[string]bool
 	// complete holds the paths of the files known to be complete, true once
 	// marked.
 	complete map[string]bool
 }
 
 func newIntake(dir string, mark func(path string) error) *intake {
-	return &intake{dir: dir, mark: mark, complete: make(map[string]bool)}
+	return &intake{
+		dir: dir, mark: mark, markFolder: markFolder,
+		folders: make(map[string]bool), complete: make(map[string]bool),
+	}
+}
+
+// addFolder marks the folder path, once.
+func (in *intake) addFolder(path string) {
+	if !in.folders[path] {
+		in.folders[path] = in.markFolder(path) == nil
+	}
 }
 
 // add marks the file name, a path in the folder with "/" separators, which is
@@ -124,6 +139,10 @@ func (in *intake) add(name string) {
 		return
 	}
 	path := filepath.Join(in.dir, name)
+	for sub := filepath.Dir(filepath.Clean(name)); sub != "."; sub = filepath.Dir(sub) {
+		in.addFolder(filepath.Join(in.dir, sub))
+	}
+	in.addFolder(in.dir)
 	in.complete[path] = in.mark(path) == nil
 }
 
@@ -169,7 +188,9 @@ func (in *intake) settle() (files, unmarked int) {
 		return nil
 	})
 	for _, d := range slices.Backward(dirs) {
-		_ = os.Remove(d) // refused when it holds something
+		if os.Remove(d) != nil { // it holds something
+			in.addFolder(d)
+		}
 	}
 
 	return files, unmarked

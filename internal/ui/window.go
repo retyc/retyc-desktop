@@ -129,7 +129,7 @@ func (a *App) showWindow() {
 // before it returns, showWindow and hideWindow included. When the window cannot
 // be made the agent runs on, and the next showWindow tries again.
 func (a *App) createWindow() {
-	size := sizeOf(a.view().Screen)
+	size := a.bounded(sizeOf(a.view().Screen))
 	a.failed.Store(false)
 	a.making.Store(true)
 	w := a.newWindow(size)

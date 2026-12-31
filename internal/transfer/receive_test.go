@@ -622,3 +622,47 @@ func TestFolderName(t *testing.T) {
 		}
 	}
 }
+
+// The folders of the download are marked with their first file, and only them.
+func TestIntakeMarksTheFolders(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "in.app")
+	macOS := filepath.Join(dir, "x.app", "Contents")
+	other := filepath.Join(dir, "other")
+	for _, d := range []string{macOS, other, filepath.Join(dir, "empty")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(macOS, "a"), filepath.Join(macOS, "b"), filepath.Join(other, "c")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var marked []string
+	refuse := true
+	in := newIntake(dir, func(string) error { return nil })
+	in.markFolder = func(path string) error {
+		if refuse {
+			refuse = false
+
+			return fs.ErrPermission
+		}
+		marked = append(marked, path)
+
+		return nil
+	}
+	in.add("x.app/Contents/a") // its folder is refused, then tried again
+	in.add("x.app/Contents/b")
+	in.add("../in.app")
+	want := []string{filepath.Dir(macOS), dir, macOS}
+	if !slices.Equal(marked, want) {
+		t.Errorf("marked with the files: %v, want %v", marked, want)
+	}
+	if files, unmarked := in.settle(); files != 3 || unmarked != 0 {
+		t.Errorf("%d files, %d not marked", files, unmarked)
+	}
+	if want = append(want, other); !slices.Equal(marked, want) {
+		t.Errorf("marked %v, want %v", marked, want)
+	}
+}

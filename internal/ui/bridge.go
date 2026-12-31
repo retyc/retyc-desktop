@@ -5,6 +5,7 @@ package ui
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -40,7 +41,7 @@ func (b *Bridge) Unlock(passphrase string) {
 
 // Settings returns the settings screen, with the settings in force.
 func (b *Bridge) Settings() SettingsForm {
-	form := NewSettingsForm(b.a.cfg.Settings.Get(), b.a.cfg.DefaultSpoolDir)
+	form := NewSettingsForm(b.a.cfg.Settings.Get(), b.a.cfg.DefaultSpoolDir).ForOS(runtime.GOOS)
 	if b.a.cfg.Agent.Status().NoMount {
 		return form.WithoutMount()
 	}

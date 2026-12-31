@@ -4,8 +4,9 @@
 // PrivateKeyEnc). The key passphrase is never stored.
 //
 // Each secret is one file of the vault directory, sealed by a Sealer: DPAPI
-// (user scope) on Windows. The sealer that wrote a file is recorded in it, so
-// that another protection can be added without a format change:
+// (user scope) on Windows, a key of the login keychain on macOS. The sealer
+// that wrote a file is recorded in it, so that another protection can be added
+// without a format change:
 //
 //   - a non-exportable TPM key wrapping the identity, DPAPI being the
 //     fallback of a machine without TPM;
@@ -79,6 +80,24 @@ type Vault struct {
 // first write.
 func New(dir string, s Sealer) *Vault {
 	return &Vault{dir: dir, sealer: s}
+}
+
+// AskAgain lets the vault ask the user for its key again after a refusal, which
+// it otherwise remembers for a while. It is for an action of the user.
+func (v *Vault) AskAgain() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if s, ok := v.sealer.(interface{ AskAgain() }); ok {
+		s.AskAgain()
+	}
+}
+
+// Abandon ends the waits for an answer of the user, now and later: the agent is
+// stopping. It does not wait for the vault, which one of them may hold.
+func (v *Vault) Abandon() {
+	if s, ok := v.sealer.(interface{ Abandon() }); ok {
+		s.Abandon()
+	}
 }
 
 // envelope is the content of a sealed file.

@@ -74,7 +74,7 @@ func TestDescribeScreens(t *testing.T) {
 
 				return v.Title == "Lecteur monté sur R:" && v.Account == "Connecté en tant que alice@example.test" &&
 					strings.Join(ids, ",") == "open-drive,open-retyc,settings,logout,quit" &&
-					strings.Contains(v.Hint, "zone de notification")
+					v.Hint == txtStaysInTray
 			},
 		},
 		{

@@ -25,6 +25,12 @@ type Backend interface {
 	ForgetIdentity() error
 	// ForgetAll removes the stored identity and login token.
 	ForgetAll() error
+	// AskVaultAgain forgets that the user refused the key of the vault: they
+	// ask for something that needs it.
+	AskVaultAgain()
+	// AbandonVault ends the waits for the user to allow the key of the vault:
+	// the agent is stopping.
+	AbandonVault()
 	// WebURL returns the web application, "" when unknown.
 	WebURL(ctx context.Context) string
 }
@@ -309,6 +315,7 @@ func (a *Agent) Retry() {
 	a.mu.Lock()
 	pending := a.pending
 	a.mu.Unlock()
+	a.backend.AskVaultAgain()
 	switch {
 	case pending != nil:
 		a.evict(*pending)
@@ -360,6 +367,7 @@ func (a *Agent) Login() (LoginPrompt, error) {
 		return LoginPrompt{}, ErrNotNow
 	}
 	a.activity(Starting)
+	a.backend.AskVaultAgain()
 	ctx, stop := context.WithCancel(a.ctx)
 	sctx, cancel := context.WithTimeout(ctx, networkTimeout)
 	l, err := a.backend.StartLogin(sctx)
@@ -506,6 +514,9 @@ func (a *Agent) UnlockKey(passphrase []byte) error {
 	if passphrase != nil && len(passphrase) == 0 {
 		return ErrWrongPassphrase
 	}
+	if passphrase != nil {
+		a.backend.AskVaultAgain() // the vault is to keep the key
+	}
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
 	defer cancel()
 	st := a.Status()
@@ -561,9 +572,12 @@ type BusySession interface {
 // CheckUnmount returns what would refuse a Logout or a Stop now, ErrBusy or
 // ErrLocalFiles, and changes nothing: a caller asks before what it cannot undo.
 func (a *Agent) CheckUnmount(force bool) error {
+	if force || a.opts.NoMount {
+		return nil // without waiting for ops, which a question to the user may hold
+	}
 	a.ops.Lock()
 	defer a.ops.Unlock()
-	if force || a.session == nil || a.Status().Drive == "" {
+	if a.session == nil || a.Status().Drive == "" {
 		return nil
 	}
 	if a.session.LocalFiles() > 0 {
@@ -665,6 +679,9 @@ func (a *Agent) Remount(force bool) error {
 // unless force (ErrBusy, ErrLocalFiles: nothing changes, the agent runs on). Nothing is wiped: the next start resumes
 // the session.
 func (a *Agent) Stop(force bool) error {
+	if a.opts.NoMount { // nothing refuses the stop: the vault is of no use any more
+		a.backend.AbandonVault() // its question to the user may hold ops
+	}
 	a.ops.Lock()
 	if a.closed {
 		a.ops.Unlock()
@@ -687,6 +704,7 @@ func (a *Agent) Stop(force bool) error {
 // sent within the drain time of the session. Nothing is wiped. ctx bounds
 // the wait for the operation in progress to give way.
 func (a *Agent) Close(ctx context.Context) error {
+	a.backend.AbandonVault()
 	a.cancel()
 	a.ops.Lock()
 	var err error

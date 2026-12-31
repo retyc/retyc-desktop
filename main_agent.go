@@ -1,6 +1,4 @@
-// macOS joins once its vault, its gate and its autostart exist.
-
-//go:build windows
+//go:build windows || darwin
 
 package main
 
@@ -9,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"os"
 	"time"
 
 	"github.com/retyc/retyc-cli/core/api"
@@ -19,7 +16,6 @@ import (
 	"github.com/retyc/retyc-desktop/internal/applog"
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
-	"github.com/retyc/retyc-desktop/internal/explorer"
 	"github.com/retyc/retyc-desktop/internal/handover"
 	"github.com/retyc/retyc-desktop/internal/session"
 	"github.com/retyc/retyc-desktop/internal/settings"
@@ -39,7 +35,7 @@ func run(l launch) int {
 	if !l.hidden {
 		ui.AllowForeground()
 	}
-	gate, err := handover.NewGate(ui.UniqueID, os.Args, l.dir)
+	gate, err := newGate(l)
 	if err != nil {
 		fatalBox("Retyc n'a pas pu démarrer.")
 
@@ -191,6 +187,8 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Sent:        sent,
 		Received:    received,
 		Quitting:    gate.SetClosing,
+		Listening:   gate.SetListening,
+		Stopped:     func() { logger.Printf("retyc-desktop stopped") },
 		// The spool files a crash left hold decrypted content: once this
 		// is the only agent of the session, nothing of it is mounted, they
 		// go. A second launch never gets here.
@@ -244,31 +242,12 @@ func setAutostart(enabled bool, logger *log.Logger) error {
 	return err
 }
 
-// setExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer, or
-// removes it, under the rule of setAutostart for a development build.
-func setExplorerMenu(enabled bool, logger *log.Logger) error {
-	if buildinfo.Version == "dev" {
-		return nil
-	}
-	var err error
-	if enabled {
-		err = explorer.Enable()
-	} else {
-		err = explorer.Disable()
-	}
-	if err != nil {
-		logger.Printf("%v", err)
-	}
-
-	return err
-}
-
 // uninstall removes what the agent leaves for the user, for the uninstaller:
 // its start with the session, « Envoyer avec Retyc », its login, on the server
 // too, and its files but the settings.
 func uninstall() int {
-	err := errors.Join(autostart.Disable(), explorer.Disable())
 	paths, perr := settings.DefaultPaths()
+	err := errors.Join(autostart.Disable(), removeExplorerMenu())
 	if perr != nil {
 		return 1
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
@@ -47,7 +48,28 @@ func (a *App) platformOptions(o *application.Options) {
 		WebviewUserDataPath:           a.cfg.WebViewDir,
 		WndProcInterceptor:            a.intercept,
 	}
+	o.SingleInstance = &application.SingleInstanceOptions{
+		UniqueID: UniqueID,
+		OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+			// Wails holds its window messages back until this returns: it must
+			// not wait for the main thread.
+			options, paths, send := transfer.SplitArgs(d.Args, d.WorkingDir)
+			switch {
+			case send:
+				a.send(paths)
+			case !autostart.Requested(options):
+				a.onTrayClick()
+			}
+		},
+	}
 }
+
+// bounded returns size as it is: the taskbar leaves room for every screen.
+func (a *App) bounded(size windowSize) windowSize { return size }
+
+// listenPlatform has nothing to add: the other launches come through the single
+// instance of Wails.
+func (a *App) listenPlatform() {}
 
 // platformStarted runs once Wails has started. It does not block.
 func (a *App) platformStarted() {
@@ -55,10 +77,11 @@ func (a *App) platformStarted() {
 	go a.reapplyTrayIcon()
 }
 
-// setupTray completes buildTray. The menu is opened by trayMenu
+// setupTray completes buildTray. A click shows the window. The menu is opened by trayMenu
 // (winmsg_windows.go) on WM_CONTEXTMENU; the WM_RBUTTONUP the shell may also
 // send must not open the one of Wails as well.
 func (a *App) setupTray() {
+	a.tray.OnClick(a.onTrayClick)
 	a.tray.OnRightClick(func() {})
 }
 

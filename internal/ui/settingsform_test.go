@@ -158,3 +158,26 @@ func TestChanges(t *testing.T) {
 		t.Fatalf("Changes = %+v", ch)
 	}
 }
+
+// The menu of Explorer is a setting of Windows only; what the form leaves out
+// keeps its value.
+func TestFormForOS(t *testing.T) {
+	base := settings.Defaults()
+	base.Desktop.ExplorerMenu = true
+	form := NewSettingsForm(base, "")
+	if got := form.ForOS("windows"); !reflect.DeepEqual(got, form) {
+		t.Errorf("the form of Windows lost something: %+v", got)
+	}
+	mac := form.ForOS("darwin").WithoutMount()
+	if _, ok := mac.Values["desktop.explorer_menu"]; ok || mac.Fields[0].Key != "desktop.autostart" {
+		t.Errorf("fields of macOS: %+v", mac.Fields)
+	}
+	for _, f := range mac.Fields {
+		if f.Key == "desktop.explorer_menu" {
+			t.Error("the menu of Explorer is shown on macOS")
+		}
+	}
+	if c, errs := ParseForm(base, mac.Values); len(errs) != 0 || !c.Desktop.ExplorerMenu {
+		t.Errorf("saving the form of macOS: %+v, %v", c.Desktop, errs)
+	}
+}

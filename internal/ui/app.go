@@ -17,7 +17,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
-	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
@@ -28,8 +27,9 @@ var frontend embed.FS
 //go:embed icons/app.png
 var appIcon []byte
 
-// UniqueID identifies the agent for its single instance: one per user
-// session (on Windows, a named mutex in the session namespace).
+// UniqueID identifies the agent for its single instance, one per user session:
+// a named mutex in the session namespace on Windows, the bundle identifier on
+// macOS.
 const UniqueID = "com.retyc.desktop"
 
 // viewEvent carries the View to the page.
@@ -89,6 +89,10 @@ type Config struct {
 	// Quitting tells the launches to come whether the agent is quitting: they
 	// then wait for its end instead of giving it files that would be lost.
 	Quitting func(quitting bool)
+	// Listening tells the launches to come that the agent takes what they give.
+	Listening func()
+	// Stopped runs last, where Run ends the process itself (macOS).
+	Stopped func()
 	// ApplyExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer,
 	// or removes it.
 	ApplyExplorerMenu func(enabled bool) error
@@ -173,9 +177,8 @@ func sizeOf(screen string) windowSize {
 	return windowSize{winWidth, winHeight}
 }
 
-// Run runs the interface until the user quits. When another instance runs
-// in the session, Wails asks it to show its window (unless this launch is
-// the one at session start) and exits the process.
+// Run runs the interface until the user quits. On macOS it then ends the process
+// itself, and only returns an error.
 func Run(cfg Config) error {
 	a := &App{
 		cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf},
@@ -195,21 +198,7 @@ func Run(cfg Config) error {
 			application.NewService(&Bridge{a: a}),
 			application.NewService(a.notifier),
 		},
-		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(sub(frontend, "frontend"))},
-		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: UniqueID,
-			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
-				// On Windows, Wails holds its window messages back until this
-				// returns: it must not wait for the main thread.
-				options, paths, send := transfer.SplitArgs(d.Args, d.WorkingDir)
-				switch {
-				case send:
-					a.send(paths)
-				case !autostart.Requested(options):
-					a.onTrayClick()
-				}
-			},
-		},
+		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(sub(frontend, "frontend"))},
 		OnShutdown: a.shutdown,
 	}
 	a.platformOptions(&options)
@@ -217,11 +206,13 @@ func Run(cfg Config) error {
 	a.app = application.New(options)
 
 	a.buildTray()
+	a.listenPlatform()
 	cfg.Agent.Subscribe(a.onStatus)
 	cfg.Transfers.Listen(a.onTransfer)
 	cfg.Sent.Listen(a.onSent)
 	cfg.Received.Listen(a.onReceived)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		cfg.Listening()
 		if cfg.Send {
 			a.send(cfg.SendPaths)
 		}
@@ -290,7 +281,6 @@ func (a *App) buildTray() {
 	a.tray.SetIcon(trayIcons[a.badge])
 	a.tray.SetTooltip("Retyc")
 	a.tray.SetMenu(a.menu)
-	a.tray.OnClick(a.onTrayClick)
 	a.setupTray()
 }
 
@@ -648,7 +638,7 @@ func (a *App) refresh() {
 
 // fit gives the window, if any, the size of the screen of v. Main thread.
 func (a *App) fit(v View) {
-	size := sizeOf(v.Screen)
+	size := a.bounded(sizeOf(v.Screen))
 	a.mu.Lock()
 	w := a.win
 	resize := w != nil && size != a.size

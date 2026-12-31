@@ -13,6 +13,8 @@
 #       off        blue icon, red dot    (disconnected)
 #       offline    grey icon, orange dot (network unreachable)
 #       error      grey icon, red dot    (error)
+#   internal/ui/icons/tray-<badge>.png the same for the macOS menu bar, 88 px
+#   internal/ui/icons/app.icns         application icon of macOS, 32 to 1024 px
 #   internal/ui/frontend/logo.png      the logo shown in the window
 #
 # Sources: .media/Retyc_Icon_Blue.svg (brand-assets/Icon/SVG) and
@@ -69,4 +71,40 @@ for name in tray-ok tray-warn tray-off tray-offline tray-error; do
 	done
 	convert "$@" "$out/$name.ico"
 done
+
+# The menu bar of macOS: Wails stretches the image to the height of the bar, 22
+# to 24 points, so the margin that other icons have there is in the image. 88 px
+# is 4 or 2 (Retina) pixels for each one on screen.
+for name in tray-ok tray-warn tray-off tray-offline tray-error; do
+	convert "$tmp/$name.png" -filter Lanczos -resize 72x72 -background none -gravity center \
+		-extent 88x88 -strip "PNG32:$out/$name.png"
+done
+
+# byte4 <n>: n as four bytes, big-endian.
+byte4() {
+	printf "\\$(printf %03o $(($1 >> 24 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))"
+	printf "\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 & 255)))"
+}
+
+# An .icns is a header, then PNGs, each after its type and its length. The
+# application icons of macOS leave a margin of a tenth. The 16 and 32 px entries
+# for screens that are not Retina (icp4, icp5) are left out: macOS shows noise for
+# a PNG there, and reduces the next size without them.
+: >"$tmp/icns"
+for entry in ic11:32 ic12:64 ic07:128 ic13:256 ic08:256 ic14:512 ic09:512 ic10:1024; do
+	size=${entry#*:}
+	convert "$tmp/app.png" -filter Lanczos -resize "$((size * 824 / 1024))x$((size * 824 / 1024))" \
+		-background none -gravity center -extent "${size}x${size}" -strip "PNG32:$tmp/icon.png"
+	{
+		printf '%s' "${entry%:*}"
+		byte4 $(($(wc -c <"$tmp/icon.png") + 8))
+		cat "$tmp/icon.png"
+	} >>"$tmp/icns"
+done
+{
+	printf icns
+	byte4 $(($(wc -c <"$tmp/icns") + 8))
+	cat "$tmp/icns"
+} >"$out/app.icns"
+
 cp "$logo" "$root/internal/ui/frontend/logo.png"
