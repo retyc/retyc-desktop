@@ -1,9 +1,17 @@
 MODULE   := github.com/retyc/retyc-desktop
 BINARY   := retyc-desktop
-VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+# A tag name is input of anyone who can push one. VERSION is never expanded
+# again ($(value), :=), for "$(shell ...)" would run, and only the characters of
+# a version are accepted, for the recipes give it to the shell.
+ifeq ($(origin VERSION),undefined)
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+endif
 # Without the leading "v", as goreleaser's {{ .Version }}: v1.2.3 -> 1.2.3,
 # also when VERSION is given on the command line.
-override VERSION := $(patsubst v%,%,$(VERSION))
+override VERSION := $(patsubst v%,%,$(value VERSION))
+ifneq ($(shell case '$(subst ','\'',$(VERSION))' in (''|[!0-9A-Za-z]*|*[!0-9A-Za-z.+-]*) echo bad;; esac),)
+$(error VERSION must be letters, digits, ".", "+" and "-", starting with a letter or a digit)
+endif
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 # The Windows agent: no cgo, GUI subsystem (no console window), Wails in
 # production mode (no devtools, no debug log), stripped as the release.
@@ -26,20 +34,20 @@ build-windows:
 ## Build the Windows installer (x64), unsigned; needs wixl (apt install wixl)
 msi:
 	mkdir -p dist
-	go run ./scripts/winres -version $(VERSION)
+	go run ./scripts/winres -version "$(VERSION)"
 	$(WINDOWS_FLAGS) go build $(WINDOWS_BUILD) -o dist/$(BINARY).exe .
 	$(MAKE) winres
-	scripts/make-msi.sh $(VERSION) amd64 dist/$(BINARY).exe dist/$(BINARY)-windows-amd64.msi
+	scripts/make-msi.sh "$(VERSION)" amd64 dist/$(BINARY).exe dist/$(BINARY)-windows-amd64.msi
 
 ## Build the macOS application, dist/Retyc.app, for ARCH (amd64 or arm64);
 ## signed for this machine only on a Mac, unsigned elsewhere
 macos-app: ARCH ?= amd64
 macos-app:
-	scripts/make-macos-app.sh $(VERSION) $(ARCH) dist/Retyc.app
+	scripts/make-macos-app.sh "$(VERSION)" $(ARCH) dist/Retyc.app
 
 ## Build the macOS disk image, for Intel and Apple Silicon; on a Mac only
 macos-dmg:
-	scripts/make-macos-app.sh $(VERSION) universal dist/Retyc.app
+	scripts/make-macos-app.sh "$(VERSION)" universal dist/Retyc.app
 	scripts/make-macos-dmg.sh dist/Retyc.app dist/retyc-desktop-macos-universal.dmg
 
 ## Build the agent for Windows with a console and the Wails debug mode
@@ -106,7 +114,7 @@ ifeq ($(shell uname -s),Darwin)
 	$(MAKE) macos-dmg
 else
 	for arch in amd64 arm64; do \
-		scripts/make-macos-app.sh $(VERSION) $$arch dist/macos-$$arch/Retyc.app && \
+		scripts/make-macos-app.sh "$(VERSION)" $$arch dist/macos-$$arch/Retyc.app && \
 		tar -C dist/macos-$$arch -czf dist/retyc-desktop-macos-$$arch-unsigned.tar.gz Retyc.app || exit 1; \
 	done
 endif
