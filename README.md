@@ -9,7 +9,7 @@
 
 > Official desktop client for [Retyc](https://retyc.com): mount your Retyc datarooms as a drive.
 
-**Work in progress.** Windows and macOS (transfers only, no drive); Linux follows.
+**Work in progress.** Windows, macOS and Linux: transfers only, no drive.
 
 ## Build
 
@@ -17,7 +17,8 @@ The module depends on the core of [retyc-cli](https://github.com/retyc/retyc-cli
 (`github.com/retyc/retyc-cli/core`), at the tagged version pinned in `go.mod`.
 
 ```bash
-make build                 # host platform (the agent runs on Windows and macOS only for now)
+make build                 # host platform
+make packages-linux        # dist/retyc-desktop-linux-<amd64|arm64>.deb and .rpm (needs goreleaser)
 make build-windows         # retyc-desktop.exe (windows/amd64, no console, as released)
 make msi                   # dist/retyc-desktop-windows-amd64.msi, unsigned (needs wixl: apt install wixl)
 make macos-app             # dist/Retyc.app (amd64, or ARCH=arm64); from Linux too, to be signed on the Mac
@@ -42,6 +43,10 @@ sudo dnf install msitools  # Fedora
 `codesign --force --sign - Retyc.app`; run on a Mac, it makes the `.dmg`. The
 release only has the `.dmg`, which a macOS runner of the CI makes.
 
+On Linux every Go command takes the tag `purego` (the targets of the Makefile add it): without it,
+cgo asks for the headers of GTK. `make goreleaser` builds the Linux packages too, and
+`make packages-linux` builds them alone, without `wixl`.
+
 Without `wixl`, goreleaser stops with `wixl: not found`, on purpose: a release never
 goes out without its installer.
 
@@ -61,8 +66,8 @@ then needs WinFsp installed on the machine.
 
 ## Verify a download
 
-The Windows installer and executables are not signed, and the ad hoc signature of the macOS
-application names nobody. What vouches for a download is the checksum file of its release,
+The Windows installer and executables and the Linux packages are not signed, and the ad hoc
+signature of the macOS application names nobody. What vouches for a download is the checksum file of its release,
 `retyc-desktop_sha256_checksums.txt`, signed by the release workflow of this repository. Install
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3, then download from the
 same [release](https://github.com/retyc/retyc-desktop/releases) your file, the checksum file and
@@ -101,6 +106,21 @@ grep '  retyc-desktop-macos-universal.dmg$' retyc-desktop_sha256_checksums.txt |
 It must print `Verified OK`, then `retyc-desktop-macos-universal.dmg: OK`. Do not open a file that
 fails either check.
 
+Linux:
+
+```bash
+version=vX.Y.Z
+file=retyc-desktop-linux-amd64.deb   # or -arm64, or .rpm
+
+cosign verify-blob retyc-desktop_sha256_checksums.txt \
+  --bundle retyc-desktop_sha256_checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/retyc/retyc-desktop/.github/workflows/release.yml@refs/tags/$version" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" &&
+grep "  $file$" retyc-desktop_sha256_checksums.txt | sha256sum -c -
+```
+
+It must print `Verified OK`, then the name of the file followed by `OK`.
+
 ## Install on macOS
 
 macOS 13 or later, Intel or Apple Silicon. [Verify the download](#verify-a-download), then open
@@ -120,13 +140,52 @@ put it in the Trash. Its files are in `~/Library/Application Support/Retyc`.
 
 The interface is in French when the system is, in English otherwise; there is no setting for it.
 
-## Command line (Windows)
+## Install on Linux
 
-`retyc-desktop.exe --send <path>...` opens a transfer with these files and
+Tested on Ubuntu 24.04 (`.deb`) and Fedora 45 (`.rpm`), with GNOME. Other distributions with
+GTK 4.8 or later and WebKitGTK 6.0 (2.40 or later) may work but are not tested. amd64 and arm64;
+the arm64 packages have never been run.
+
+[Verify the download](#verify-a-download), then:
+
+```bash
+sudo apt install ./retyc-desktop-linux-amd64.deb   # Ubuntu
+sudo dnf install ./retyc-desktop-linux-amd64.rpm   # Fedora
+```
+
+The packages are not signed: `rpm -U` refuses them on Fedora 45, `dnf` installs a local file with
+a warning.
+
+- A Secret Service keeps the key that seals the login (GNOME Keyring, oo7 or KWallet). Desktops
+  have one; without it Retyc stores nothing.
+- "Send with Retyc" is in the menu of the files and folders of Files (Nautilus), Nemo, Caja and
+  Dolphin, and in "Open with" elsewhere, for common types of files. Nautilus and Caja need their
+  Python bindings, which the packages recommend (`python3-nautilus`, `python3-caja`,
+  `nautilus-python`). Quit the file manager (`nautilus -q`) or log in again to see the entry.
+- GNOME shows no tray icon on Debian and Fedora without the
+  [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
+  (Ubuntu has it). The window does everything without it: start Retyc again to reopen it.
+- On Ubuntu the package adds an AppArmor profile (`/etc/apparmor.d/retyc-desktop`), which
+  confines nothing: without it, the system refuses the sandbox of WebKitGTK.
+- "Open at login" writes `~/.config/autostart/com.retyc.desktop.desktop`.
+
+To remove Retyc: log out from its menu, quit, then `sudo apt remove retyc-desktop` or
+`sudo dnf remove retyc-desktop`. Removing the package never touches home directories;
+`retyc-desktop --uninstall`, run before by each user, ends the login and removes the files of the
+agent but `config.yaml`. An upgrade keeps everything; quit and start Retyc again to run the new
+version.
+
+The files of the agent are in `~/.local/share/retyc-desktop` (`$XDG_DATA_HOME` when set), with the
+same layout as on Windows below, without `webview\`; WebKitGTK keeps its own data in
+`~/.local/share/com.retyc.desktop` and `~/.cache/com.retyc.desktop`.
+
+## Command line (Windows and Linux)
+
+`retyc-desktop --send <path>...` (`retyc-desktop.exe` on Windows) opens a transfer with these files and
 folders, in the running agent when there is one: it is what "Send with
 Retyc" runs. `--uninstall` removes that menu item, the
 start with the session, the login and the files of the agent but `config.yaml`
-and `Unsent`, then exits: the uninstaller runs it.
+and `Unsent`, then exits: the Windows uninstaller runs it.
 
 ## Files of the agent (Windows)
 
@@ -194,14 +253,14 @@ release stamps its own version.
 | Workflow | When | What |
 |---|---|---|
 | `main.yml` | the code changes | vet, lint, tests (Linux, Windows and macOS), govulncheck, build |
-| `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows |
+| `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows, install, start and removal of the `.deb` on Ubuntu 24.04 and of the `.rpm` on Fedora 45 (arm64: content only) |
 | `release.yml` | a `v*` tag | both of the above, then goreleaser publishes the release |
 
 On a branch or a pull request, the macOS jobs only run when the change concerns macOS
 (`scripts/ci-needs-macos.sh`); on `master`, for a release or by hand, they always do.
 
 To release, create the release on GitHub with a new `vX.Y.Z` tag (`vX.Y.Z-rc1` for a
-pre-release): the workflow adds the archives, the installer and the checksum file, signed with
+pre-release): the workflow adds the archives, the installer, the Linux packages and the checksum file, signed with
 cosign. The Windows executables are not signed yet.
 
 The macOS disk image (`retyc-desktop-macos-universal.dmg`, Intel and Apple Silicon) is signed and
