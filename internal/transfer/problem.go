@@ -64,6 +64,8 @@ const (
 	ProblemKeyMismatch Problem = "key-mismatch"
 	// ProblemDiskFull: the files do not fit on the disk.
 	ProblemDiskFull Problem = "disk-full"
+	// ProblemContent: the files of a received transfer are not those listed.
+	ProblemContent Problem = "content"
 	// ProblemWrite: the folder cannot be created or written.
 	ProblemWrite Problem = "write"
 	// ProblemName: a file cannot be written because of its name.

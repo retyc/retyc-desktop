@@ -402,6 +402,9 @@ func downloadProblemText(p transfer.Problem) string {
 		return "Il n'y a pas assez de place sur le disque."
 	case transfer.ProblemWrite:
 		return osName + " refuse l'écriture dans ce dossier : choisissez-en un autre avec « Télécharger dans… »."
+	case transfer.ProblemContent:
+		return "Les fichiers reçus ne correspondent pas à la liste affichée : le téléchargement a été arrêté. " +
+			"Ouvrez de nouveau le transfert, ou contactez l'expéditeur."
 	case transfer.ProblemName:
 		return osName + " n'accepte pas le nom d'un des fichiers : il est trop long, ou déjà pris. " +
 			"Téléchargez ce transfert dans l'application web, ou demandez à l'expéditeur de renommer le fichier."
