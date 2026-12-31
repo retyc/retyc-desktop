@@ -123,8 +123,8 @@ put it in the Trash. Its files are in `~/Library/Application Support/Retyc`.
 `retyc-desktop.exe --send <path>...` opens a transfer with these files and
 folders, in the running agent when there is one: it is what « Envoyer avec
 Retyc » runs. `--uninstall` removes that menu item, the
-start with the session, the login and the files of the agent but `config.yaml`,
-then exits: the uninstaller runs it.
+start with the session, the login and the files of the agent but `config.yaml`
+and `Non envoyés`, then exits: the uninstaller runs it.
 
 ## Files of the agent (Windows)
 
@@ -134,9 +134,10 @@ Everything lives in `%LOCALAPPDATA%\Retyc`:
 |---|---|
 | `config.yaml` | the settings, edited by « Réglages… » in the menu of the icon |
 | `state.json` | what the agent remembers by itself (the last drive letter) |
-| `vault\` | the login token and the unlocked key identity, sealed with DPAPI (current user) |
+| `vault\` | the login token and the unlocked key identity, sealed with a key of the TPM and DPAPI (DPAPI alone without a TPM) |
 | `logs\agent.log` | the log (states and error classes; no secret, no file or dataroom name) |
 | `spool\` | files being written, decrypted while they are sent (default of `mount.spool_dir`) |
+| `Non envoyés\` | files of the drive that could not be sent, in clear; yours to move or delete, nothing removes them |
 | `webview\` | data of the WebView2 of the window |
 
 `config.yaml` uses the key names of retyc-cli (`doc/configuration.md` there),
@@ -174,7 +175,10 @@ open for writing, like a logout). The others apply at once.
 
 The spool directory is created when missing and checked writable at each
 mount and at each save of the settings; the `retyc-spool-*` files a crash left
-there (decrypted content) are removed when the agent starts. Local files
+there (decrypted content) are removed when the agent starts. A `mount.spool_dir`
+of your own is not written to directly: the agent creates
+`retyc-desktop-spool-<id>` in it, closed to the other accounts (a volume without
+access lists, FAT or exFAT, is refused), and removes files from there only. Local files
 (`mount.local_files`) are lost at the unmount: a logout, a remount or an exit
 asks first when some hold data; a pattern that matches ordinary documents
 (`*`, `*.docx`…) is refused.

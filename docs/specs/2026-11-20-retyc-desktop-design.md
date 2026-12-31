@@ -294,7 +294,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
   | OS | Coffre | Lot |
   |---|---|---|
-  | Windows | Clé non exportable liée au TPM qui enveloppe l'identité ; repli DPAPI (portée utilisateur) sans TPM | 1 |
+  | Windows | Clé RSA non exportable du TPM (Platform Crypto Provider) qui enveloppe une clé AES-256-GCM par secret, le tout scellé par DPAPI (portée utilisateur) ; DPAPI seul sans TPM utilisable, jamais pour un coffre déjà sous TPM | 1 |
   | macOS | Trousseau, accès réservé à l'application signée (§ 15.2) | 4 |
   | Linux | Secret Service (GNOME Keyring, KWallet) | 5 |
 
@@ -313,7 +313,18 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   Dans le premier cas l'ancienne identité fonctionnerait encore techniquement ; on la
   redemande quand même, parce que c'est ce qu'attend quelqu'un qui change sa passphrase.
 - « Se déconnecter » révoque le jeton côté serveur (`auth.Revoke`), efface identité et
-  jeton, démonte.
+  jeton, démonte. La clé du coffre (TPM, Trousseau) est supprimée aussi : une copie
+  antérieure des fichiers ne s'ouvre plus. Si la révocation échoue (hors ligne), la
+  déconnexion locale a tout de même lieu et l'utilisateur est averti que la connexion
+  peut rester valide côté serveur jusqu'à son expiration : l'application web ne permet
+  pas de la fermer **[décidé, 2026-12-31]**.
+- Le jeton est lié à l'origine de l'API et au fournisseur d'identité : si l'un des deux
+  change, il est effacé sans être envoyé et l'utilisateur se reconnecte. Un jeton d'une
+  version antérieure n'est accepté que pour l'API de production. Le fournisseur
+  d'identité n'est appelé qu'en https (http sur la machine locale seulement),
+  redirections comprises.
+- TPM effacé ou remplacé : les secrets sont perdus, l'utilisateur se reconnecte. TPM
+  momentanément en panne : rien n'est effacé.
 - Déverrouillage **[décidé]** : silencieux par défaut (le lecteur est là au démarrage) ;
   en option dans les réglages, déverrouillage par Windows Hello à chaque ouverture de
   session. Phasage **[proposé]** : le lot 1 livre le mode silencieux seulement ;
@@ -330,6 +341,19 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 - Limite assumée : aucun coffre ne protège d'un logiciel malveillant exécuté dans la
   session de l'utilisateur pendant que le lecteur est monté. Le modèle protège contre
   le vol du poste, la copie du disque, les sauvegardes et les autres comptes.
+- Limites assumées après l'audit du 2026-12-31 :
+  - **Serveur compromis, contenu.** Un transfert ou une dataroom n'est pas signé par son
+    auteur, et les morceaux d'un fichier ne sont pas liés entre eux : un serveur
+    compromis peut ajouter, tronquer ou réordonner du contenu, ou mentir sur
+    l'expéditeur. L'agent vérifie seulement que les fichiers téléchargés sont ceux de la
+    liste affichée (nom et taille). Un manifeste signé relève du cœur.
+  - **Serveur compromis, clés.** Les clés publiques des destinataires viennent du
+    serveur, sans vérification : un serveur compromis peut y ajouter la sienne et lire
+    le transfert. Relève du cœur (empreintes, transparence des clés).
+  - **Fenêtre.** Le moteur de Wails expose à la page plus que les fonctions de l'agent
+    (presse-papiers, ouverture d'URL, dialogues), et Wails v3.2.0 ne permet pas
+    d'annuler une navigation. La CSP stricte, sans script ni style extérieur, et
+    l'absence de lien dans la page en tiennent lieu : ne pas les assouplir.
 
 ### 8.4 Montage (lot 1 : WinFsp) **[décidé, 2026-11-20]**
 
@@ -349,6 +373,23 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 - Contraintes de l'adaptateur **[proposé]** : un dossier par dataroom ; pas de cache
   de données ; écritures par `vfs.Spool` ; table d'erreurs unique (règles de
   `retycfs`).
+- **Fichiers non envoyés [décidé, 2026-12-31]** : un fichier qui n'a pas pu être envoyé à
+  sa fermeture ou au démontage est gardé en clair, sous son nom, dans
+  `%LOCALAPPDATA%\Retyc\Non envoyés`. Une notification, sans nom de fichier, prévient
+  l'utilisateur ; la fenêtre propose d'ouvrir le dossier. Pas de nouvel essai
+  automatique. Ni la déconnexion ni la désinstallation n'effacent ce dossier. Si la copie
+  échoue, le fichier reste dans le dossier tampon, protégé de la purge ; le démarrage
+  suivant le déplace.
+- Un fichier dont une écriture a échoué n'est jamais envoyé comme nouvelle version ; il
+  est gardé avec la mention « (incomplet) ».
+- Les noms que Windows ne peut pas ouvrir (caractères de contrôle, `NUL`, `COM1`,
+  `aux.txt`…) ne sont pas présentés sur le lecteur.
+- Dans un dossier tampon choisi par l'utilisateur, l'agent n'écrit et ne purge que dans un
+  sous-dossier à lui, fermé aux autres comptes. Un volume sans droits d'accès (FAT, exFAT)
+  est refusé.
+- **Disque local, risque assumé [décidé, 2026-12-31]** : Windows voit le lecteur comme un
+  disque local. Les fichiers déposés par d'autres membres d'une dataroom n'ont pas de
+  marque de provenance, et les programmes s'y lancent sans avertissement.
 - Note historique (WebDAV abandonné sous Windows). Le montage par WebDAV local a été
   mesuré sur Windows 11 (`docs/measurements/2026-11-windows-webdav-results.md`) : lecture
   plafonnée à 50 000 000 d'octets sans modification admin du registre, Basic refusé
@@ -424,7 +465,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
 - Nom du dépôt et du binaire, structure des paquets du nouveau projet.
 - Bibliothèque d'interface (Wails ou autre), mécanisme d'IPC, format de l'installeur.
-- Mécanique exacte de l'enveloppe TPM / DPAPI et de Windows Hello.
+- Mécanique exacte de Windows Hello.
 - Forme précise des points d'injection du lot 0.
 - Stratégie de tests (au minimum : tests unitaires de la machine à états et du
   contrôle de clé ; test de bout en bout sur une machine Windows).
@@ -513,8 +554,8 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
   certificat manque.
 - Désinstallation **[décidé, 2026-12-31]** : elle révoque le jeton côté serveur (10 s au
   plus, sans bloquer hors ligne), puis efface le coffre, le spool, les données du
-  WebView2, les journaux et l'état. Seul `config.yaml` reste, sans secret. Une mise à
-  jour n'efface rien.
+  WebView2, les journaux et l'état. Seuls restent `config.yaml`, sans secret, et les
+  fichiers non envoyés (§ 8.4). Une mise à jour n'efface rien.
 
 ### 14.2 Parcours d'envoi **[décidé]**
 
@@ -533,6 +574,22 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
   réception vient ensuite : elle demande la passphrase de la clé.
 - Les noms de fichiers, titres et adresses ne vont jamais dans les journaux (§ 8.3), y
   compris ceux que reçoit la seconde instance dans ses arguments.
+- Sécurité de l'envoi et de la réception **[décidé, 2026-12-31]** :
+  - Seul le fichier ordinaire ajouté par l'utilisateur part. S'il a été remplacé depuis
+    (lien, autre fichier, réenregistrement), l'envoi est refusé et l'utilisateur doit
+    l'ajouter de nouveau. Sous Windows, les fichiers ne peuvent être ni renommés ni
+    supprimés pendant l'envoi.
+  - Les fichiers téléchargés doivent être ceux de la liste affichée (nom et taille) ;
+    toute différence arrête le téléchargement. Une liste de plus de 100 000 fichiers ou
+    aux tailles incohérentes est refusée. L'espace libre est vérifié avant d'écrire.
+  - La passphrase copiée par son bouton est exclue de l'historique du presse-papiers et
+    de sa synchronisation ; elle n'est pas effacée automatiquement.
+  - Le titre d'un transfert n'est pas chiffré, l'écran le dit.
+  - Sous Windows, un transfert reçu qui contient des fichiers que l'Explorateur
+    interprète à l'affichage du dossier (raccourcis, `desktop.ini`…) est signalé avant
+    son téléchargement, sans blocage.
+  - Les messages des autres lancements sont bornés et vérifiés avant lecture ; les
+    chemins réseau y sont acceptés, pour envoyer depuis un partage.
 
 ### 14.3 Par OS **[décidé]**
 
@@ -592,6 +649,8 @@ Réglages Système : le réglage équivalent de l'agent est masqué.
   l'application téléchargée jusqu'à « Ouvrir quand même », et le Trousseau redemande l'accès
   à chaque mise à jour (constatés). La CI signe et notarise dès que les secrets du README
   sont renseignés.
+- Limite de la signature ad hoc : rien ne distingue Retyc d'une autre application de même
+  identifiant, que LaunchServices pourrait choisir à sa place **[à vérifier]**.
 - Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
   les secrets.
 - La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.
