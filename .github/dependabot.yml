@@ -1,0 +1,29 @@
+# The actions are pinned to a commit: Dependabot moves the pin and the version
+# in its comment. Not the versions of goreleaser, golangci-lint and govulncheck,
+# which the workflows give to run: update those by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A compromised release is usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ":arrow_up:"
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ":arrow_up:"
+    # The core and the root module of retyc-cli stay at the same version.
+    groups:
+      retyc-cli:
+        patterns:
+          - github.com/retyc/retyc-cli
+          - github.com/retyc/retyc-cli/*
