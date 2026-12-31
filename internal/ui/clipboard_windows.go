@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/binary"
 	"runtime"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -40,8 +41,14 @@ var secretFormats = []string{
 	"ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard",
 }
 
+// clipItem is a format with its data, in memory of Windows.
+type clipItem struct{ format, handle uintptr }
+
 // setSecretText puts text in the clipboard with secretFormats, and reports
-// whether it did: all of it, or nothing.
+// whether it did. Everything is prepared before the clipboard is emptied, so
+// that a failure until then leaves what it holds. Once emptied, its former
+// content is lost even if Windows then refuses an item; the text, which comes
+// last, is never there without its marks.
 func setSecretText(text string) bool {
 	chars, err := windows.UTF16FromString(text)
 	if err != nil {
@@ -50,6 +57,27 @@ func setSecretText(text string) bool {
 	data := make([]byte, 0, len(chars)*2)
 	for _, c := range chars {
 		data = binary.LittleEndian.AppendUint16(data, c)
+	}
+	items := make([]clipItem, 0, len(secretFormats)+1)
+	defer func() {
+		for _, it := range items {
+			freeGlobal(it.handle)
+		}
+	}()
+	for _, name := range secretFormats {
+		format, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			return false
+		}
+		id, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(format))) //nolint:gosec // G103: Win32 call
+		if id == 0 {
+			return false
+		}
+		items = append(items, clipItem{id, newGlobal(make([]byte, 4))})
+	}
+	items = append(items, clipItem{cfUnicodeText, newGlobal(data)})
+	if slices.ContainsFunc(items, func(it clipItem) bool { return it.handle == 0 }) {
+		return false
 	}
 	// The clipboard belongs to the thread that opened it.
 	runtime.LockOSThread()
@@ -61,19 +89,14 @@ func setSecretText(text string) bool {
 	if r, _, _ := procEmptyClipboard.Call(); r == 0 {
 		return false
 	}
-	// The text comes last: without its marks, it is not copied.
-	for _, name := range secretFormats {
-		format, err := windows.UTF16PtrFromString(name)
-		if err != nil {
+	for i, it := range items {
+		if r, _, _ := procSetClipboardData.Call(it.format, it.handle); r == 0 {
 			return false
 		}
-		id, _, _ := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(format))) //nolint:gosec // G103: Win32 call
-		if id == 0 || !setClipboardData(id, make([]byte, 4)) {
-			return false
-		}
+		items[i].handle = 0 // the memory belongs to Windows now
 	}
 
-	return setClipboardData(cfUnicodeText, data)
+	return true
 }
 
 // openClipboard opens the clipboard, which another application may hold for a
@@ -89,24 +112,31 @@ func openClipboard() bool {
 	}
 }
 
-// setClipboardData puts data, not empty, in the open clipboard.
-func setClipboardData(format uintptr, data []byte) bool {
+// newGlobal copies data, not empty, into movable memory, as the clipboard takes
+// it; 0 when it could not.
+func newGlobal(data []byte) uintptr {
 	h, _, _ := procGlobalAlloc.Call(gmemMoveable, uintptr(len(data)))
 	if h == 0 {
-		return false
+		return 0
 	}
 	p, _, _ := procGlobalLock.Call(h)
-	if p != 0 {
-		// The address is one of Windows, not of Go: this is how vet lets it by.
-		copy(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), len(data)), data) //nolint:gosec // G103: Win32 memory
-		_, _, err := procGlobalUnlock.Call(h)
-		_ = err
-		if r, _, _ := procSetClipboardData.Call(format, h); r != 0 {
-			return true // the memory belongs to Windows now
-		}
+	if p == 0 {
+		freeGlobal(h)
+
+		return 0
 	}
-	_, _, err := procGlobalFree.Call(h)
+	// The address is one of Windows, not of Go: this is how vet lets it by.
+	copy(unsafe.Slice(*(**byte)(unsafe.Pointer(&p)), len(data)), data) //nolint:gosec // G103: Win32 memory
+	_, _, err := procGlobalUnlock.Call(h)
 	_ = err
 
-	return false
+	return h
+}
+
+// freeGlobal frees h, unless 0.
+func freeGlobal(h uintptr) {
+	if h != 0 {
+		_, _, err := procGlobalFree.Call(h)
+		_ = err
+	}
 }
