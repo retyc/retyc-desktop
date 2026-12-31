@@ -1,0 +1,2 @@
+# Same line ends everywhere: the tests compare files of the repository.
+* text=auto eol=lf

@@ -1,0 +1,85 @@
+name: _CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify dependencies
+        run: go mod verify && go mod tidy -diff
+
+      # The agent has files of its own on each system.
+      - name: Vet
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          # The action keys its cache without the Go version: after a Go
+          # upgrade it served stale analysis facts (see retyc-cli).
+          skip-cache: true
+
+      # The action left golangci-lint in the PATH.
+      - name: golangci-lint (Windows)
+        run: GOOS=windows golangci-lint run ./...
+
+      - name: Test
+        run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Coverage summary
+        run: go tool cover -func=coverage.out | tail -1
+
+      # Installed rather than `go run`, which would build it for Windows in the
+      # second scan.
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+          GOOS=windows govulncheck ./...
+
+      # Without cgo, as in the release.
+      - name: Build (Windows)
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -tags=production ./...
+          done
+
+  # DPAPI, the named objects of the session, the Mark of the Web: what only
+  # runs on Windows, and the other tests with the file system of Windows.
+  windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Without cgo, as in the release: no race detector (the Linux job has it).
+      - name: Test
+        env:
+          CGO_ENABLED: "0"
+        run: go test ./...

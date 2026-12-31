@@ -1,0 +1,67 @@
+name: _Package
+
+# Builds the archives and the installer as a goreleaser snapshot, then installs
+# and removes the .msi on Windows. Called by package-check.yml when the
+# packaging changes, and by release.yml before goreleaser, so that a broken
+# installer stops the release rather than being published.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install wixl
+        run: sudo apt-get update && sudo apt-get install -y wixl
+
+      # No signature: there is nothing to publish, and no cosign here.
+      - name: GoReleaser (snapshot)
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign
+
+      # Also there to try the build of a branch by hand.
+      - name: Keep the packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            dist/*.msi
+            dist/*.zip
+            dist/*_checksums.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    name: Install test
+    needs: build
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the packages
+        uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+
+      - name: Install and remove
+        shell: pwsh
+        run: scripts/check-msi.ps1 dist/retyc-desktop-windows-amd64.msi
