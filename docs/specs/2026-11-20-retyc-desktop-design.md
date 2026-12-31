@@ -257,6 +257,11 @@ L'icône est celle de la charte (`brand-assets/Icon`) et porte une pastille d'é
 (lecteur monté), orange (action attendue ou en cours), rouge (déconnecté) ; grisée avec
 pastille orange hors ligne, rouge en erreur.
 
+Mémoire de la fenêtre **[décidé, 2026-12-31]** : son WebView2 pèse plusieurs fois l'agent.
+La fenêtre n'est donc créée qu'à sa première ouverture, et détruite après 5 minutes
+masquée ; la réouverture en crée une autre. Elle reste chargée tant qu'un transfert est
+en préparation ou en cours d'envoi : ce qui est saisi n'existe que dans la page.
+
 Hypothèse **[proposé]** : le compte et la clé existent déjà (créés dans l'application
 web). Sans clé active, l'agent l'explique et renvoie vers l'application web.
 

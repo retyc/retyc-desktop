@@ -19,6 +19,7 @@ builds:
       - CGO_ENABLED=0
     flags:
       - -tags=production
+      - -trimpath
     ldflags:
       - -s -w -H windowsgui -X github.com/retyc/retyc-desktop/internal/buildinfo.Version={{ .Version }}
     goos:

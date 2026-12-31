@@ -109,7 +109,7 @@ func (a *App) pick(d *application.OpenFileDialogStruct) {
 	a.mu.Unlock()
 	d.SetDirectory(transfer.FirstFolder(
 		last, knownFolder(windows.FOLDERID_Documents), knownFolder(windows.FOLDERID_Profile)))
-	paths, err := d.AttachToWindow(a.win).PromptForMultipleSelection()
+	paths, err := a.attach(d).PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
 		return // cancelled
 	}
@@ -132,7 +132,7 @@ func (a *App) downloadTo() {
 	d := a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(DownloadToTitle)
 	d.SetDirectory(transfer.FirstFolder(
 		last, knownFolder(windows.FOLDERID_Downloads), knownFolder(windows.FOLDERID_Profile)))
-	dir, err := d.AttachToWindow(a.win).PromptForSingleSelection()
+	dir, err := a.attach(d).PromptForSingleSelection()
 	if err != nil || dir == "" {
 		return // cancelled
 	}

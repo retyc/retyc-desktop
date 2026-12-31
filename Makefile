@@ -6,9 +6,9 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "de
 override VERSION := $(patsubst v%,%,$(VERSION))
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 # The Windows agent: no cgo, GUI subsystem (no console window), Wails in
-# production mode (no devtools, no debug log).
+# production mode (no devtools, no debug log), stripped as the release.
 WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
-WINDOWS_BUILD := -tags production -ldflags "$(LDFLAGS) -H windowsgui"
+WINDOWS_BUILD := -tags production -trimpath -ldflags "-s -w $(LDFLAGS) -H windowsgui"
 
 .PHONY: all build build-windows msi build-windows-debug test test-coverage vet lint lint-fix icons winres clean goreleaser
 

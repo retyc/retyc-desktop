@@ -135,7 +135,6 @@ type Config struct {
 type App struct {
 	cfg      Config
 	app      *application.App
-	win      *application.WebviewWindow
 	tray     *application.SystemTray
 	menu     *application.Menu
 	notifier *notifier
@@ -144,9 +143,14 @@ type App struct {
 	// items are the menu items by MenuEntry ID.
 	items map[string]*application.MenuItem
 
-	mu      sync.Mutex
-	last    agent.Status
-	overlay Overlay
+	mu sync.Mutex
+	// win is the window, nil while there is none; creating is set while
+	// showWindow makes it, and idle releases it once hidden.
+	win      *window
+	creating bool
+	idle     *time.Timer
+	last     agent.Status
+	overlay  Overlay
 	// beforeQuit is the overlay ConfirmQuit was asked over.
 	beforeQuit Overlay
 	started    bool
@@ -175,9 +179,6 @@ type App struct {
 	// forced is whether the user already accepted to lose the files open for
 	// writing, when a send that is slow to stop asks something more.
 	forced atomic.Bool
-	// webReady is set once the WebView2 of the window exists: Focus
-	// dereferences it, and the window may be shown before (at startup).
-	webReady atomic.Bool
 }
 
 // windowSize is a width and a height.
@@ -238,47 +239,11 @@ func Run(cfg Config) error {
 		OnShutdown: a.shutdown,
 	})
 
-	a.win = a.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:          "main",
-		Title:         "Retyc",
-		Width:         winWidth,
-		Height:        winHeight,
-		DisableResize: true,
-		// A launch by the user shows the window from its creation: a Show
-		// racing the creation is not enough (see showWindow).
-		Hidden:                     cfg.StartHidden,
-		URL:                        "/",
-		InitialPosition:            application.WindowCentered,
-		BackgroundColour:           application.NewRGB(245, 247, 251),
-		MaximiseButtonState:        application.ButtonHidden,
-		DefaultContextMenuDisabled: true,
-		// Files dropped on the transfer screen (data-file-drop-target).
-		EnableFileDrop: true,
-	})
-	// Focus needs the WebView2, which may come after the first Show. That Show
-	// may even have come before the native window: Wails then takes the window
-	// for shown and never shows it, so it is shown again here.
-	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		a.webReady.Store(true)
-		a.mu.Lock()
-		shown := a.shown
-		a.mu.Unlock()
-		if shown {
-			application.InvokeAsync(func() {
-				a.win.Show()
-				a.win.Focus()
-			})
-		}
-	})
-	a.win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
-		cfg.Transfers.Add(e.Context().DroppedFiles())
-	})
-	// Closing the window hides it: the agent keeps running in the
-	// notification area.
-	a.win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		e.Cancel()
-		a.hideWindow()
-	})
+	if !cfg.StartHidden {
+		// Started by the user: the window opens with the application. At
+		// session start it is made when it is first needed.
+		a.win = a.newWindow(a.size)
+	}
 
 	a.buildTray()
 	cfg.Agent.Subscribe(a.onStatus)
@@ -736,45 +701,20 @@ func (a *App) reapplyTrayIcon() {
 	}
 }
 
-// fit gives the window the size of the screen of v. Main thread.
+// fit gives the window, if any, the size of the screen of v. Main thread.
 func (a *App) fit(v View) {
 	size := sizeOf(v.Screen)
 	a.mu.Lock()
-	resize := size != a.size
-	a.size = size
+	w := a.win
+	resize := w != nil && size != a.size
+	if resize {
+		a.size = size
+	}
 	a.mu.Unlock()
 	if resize {
-		a.win.SetSize(size.width, size.height)
-		a.win.Center()
+		w.SetSize(size.width, size.height)
+		w.Center()
 	}
-}
-
-// showWindow brings the window to the front, at the size of its screen.
-// Main thread.
-func (a *App) showWindow() {
-	a.mu.Lock()
-	a.shown = true
-	a.mu.Unlock()
-	v := a.view()
-	a.app.Event.Emit(viewEvent, v)
-	a.fit(v)
-	// Before the native window exists, Show only creates it, with the
-	// options it was made with (Hidden): the second call shows it. On an
-	// existing window the second call does nothing more.
-	a.win.Show()
-	a.win.Show()
-	if a.webReady.Load() {
-		a.win.Focus()
-	}
-}
-
-// hideWindow hides the window, and ends an overlay.
-func (a *App) hideWindow() {
-	a.mu.Lock()
-	a.shown = false
-	a.overlay = NoOverlay
-	a.mu.Unlock()
-	a.win.Hide()
 }
 
 // setOverlay changes the overlay and shows the window.

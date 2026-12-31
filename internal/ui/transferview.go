@@ -649,3 +649,8 @@ func failureText(f transfer.Failure) (field, text string) {
 		return "", "L'envoi a échoué. Réessayez dans un instant."
 	}
 }
+
+// KeepsPage reports whether the page of the window must stay loaded while it is
+// hidden: what the user typed for a transfer is only there until it is sent, and
+// a send that fails or is cancelled comes back to it.
+func KeepsPage(tr transfer.Snapshot) bool { return tr.Active() && tr.Phase != transfer.Sent }

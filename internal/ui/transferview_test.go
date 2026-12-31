@@ -320,3 +320,20 @@ func TestOverlayAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepsPage(t *testing.T) {
+	for name, c := range map[string]struct {
+		tr   transfer.Snapshot
+		want bool
+	}{
+		"nothing":  {transfer.Snapshot{}, false},
+		"draft":    {transfer.Snapshot{Items: []transfer.Item{{ID: 1}}}, true},
+		"gathered": {transfer.Snapshot{Adding: true}, true},
+		"sending":  {transfer.Snapshot{Phase: transfer.Sending}, true},
+		"sent":     {transfer.Snapshot{Phase: transfer.Sent}, false},
+	} {
+		if got := KeepsPage(c.tr); got != c.want {
+			t.Errorf("%s: KeepsPage = %t, want %t", name, got, c.want)
+		}
+	}
+}
