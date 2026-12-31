@@ -195,7 +195,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		BeforeStart: func() {
 			purged := settings.PurgeSpool(paths.Spool())
 			if dir := store.Get().Mount.SpoolDir; dir != "" {
-				purged += settings.PurgeSpool(dir)
+				purged += settings.PurgeSpool(settings.PrivateSpoolDir(dir))
 			}
 			if purged > 0 {
 				logger.Printf("spool: %d files left by a previous run removed", purged)

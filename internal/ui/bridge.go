@@ -260,9 +260,9 @@ func (a *App) checkMachine(old, c settings.Config) map[string]string {
 	if a.cfg.Agent.Status().NoMount {
 		return errs
 	}
-	spool := c.Mount.SpoolDir
-	if spool == "" {
-		spool = a.cfg.DefaultSpoolDir
+	spool := a.cfg.DefaultSpoolDir
+	if c.Mount.SpoolDir != "" {
+		spool = settings.PrivateSpoolDir(c.Mount.SpoolDir)
 	}
 	if err := settings.CheckSpoolDir(spool); err != nil {
 		a.cfg.Logf("ui: %v", err)

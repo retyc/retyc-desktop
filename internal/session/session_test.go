@@ -1205,3 +1205,19 @@ func TestRevokeStoredUnreadable(t *testing.T) {
 		t.Fatal("an unreadable login was taken for none")
 	}
 }
+
+// A chosen spool_dir may be shared: the mount is given the directory of the
+// agent in it.
+func TestSettingsOfTheSessionUseAPrivateSpoolDir(t *testing.T) {
+	e := newEnv(t, newFakeIDP(t), nil)
+	if got := e.backend.cfg.Settings().Mount.SpoolDir; got != "" {
+		t.Fatalf("default spool_dir = %q", got)
+	}
+	chosen := t.TempDir()
+	e.cfgMu.Lock()
+	e.cfg.Mount.SpoolDir = chosen
+	e.cfgMu.Unlock()
+	if got := e.backend.cfg.Settings().Mount.SpoolDir; got != settings.PrivateSpoolDir(chosen) {
+		t.Fatalf("spool_dir = %q", got)
+	}
+}

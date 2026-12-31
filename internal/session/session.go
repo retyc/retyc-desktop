@@ -156,6 +156,17 @@ func New(cfg Config) *Backend {
 	if cfg.Settings == nil {
 		cfg.Settings = settings.Defaults
 	}
+	// A chosen spool_dir may be shared: the mount writes in the directory of
+	// the agent in it.
+	read := cfg.Settings
+	cfg.Settings = func() settings.Config {
+		c := read()
+		if c.Mount.SpoolDir != "" {
+			c.Mount.SpoolDir = settings.PrivateSpoolDir(c.Mount.SpoolDir)
+		}
+
+		return c
+	}
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
