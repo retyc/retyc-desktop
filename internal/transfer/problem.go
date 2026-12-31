@@ -72,6 +72,9 @@ const (
 	ProblemFile Problem = "file"
 	// ProblemFileChanged: a file changed while it was sent (Failure.Name).
 	ProblemFileChanged Problem = "file-changed"
+	// ProblemFileReplaced: the path of a file names another one than the one
+	// added (Failure.Name).
+	ProblemFileReplaced Problem = "file-replaced"
 	// ProblemNoKey: the account has no active key.
 	ProblemNoKey Problem = "no-key"
 	// ProblemSession: the user is not logged in, or not any more.
