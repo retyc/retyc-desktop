@@ -5,8 +5,8 @@
 // Its arguments: --version prints the version; --autostart is the launch at
 // session start (autostart.Flag), which starts without its window; --send opens
 // a transfer with the paths that follow it (transfer.Flag), in the agent that
-// already runs if any; --remove-explorer-menu removes « Envoyer avec Retyc »
-// from the menu of Explorer and exits. Any other argument is ignored: Windows
+// already runs if any; --uninstall removes what the agent registered in
+// Windows (its start with the session, « Envoyer avec Retyc ») and exits. Any other argument is ignored: Windows
 // starts the agent with its own ones (a notification clicked while it does not
 // run adds -Embedding).
 package main
@@ -32,16 +32,16 @@ func main() {
 			printVersion(buildinfo.Version)
 
 			return
-		case removeMenuFlag:
-			os.Exit(removeExplorerMenu())
+		case uninstallFlag:
+			os.Exit(unregister())
 		}
 	}
 	os.Exit(run(launch{hidden: !send && autostart.Requested(options), send: send, paths: paths, dir: dir}))
 }
 
-// removeMenuFlag is the argument that removes the item of the menu of
-// Explorer.
-const removeMenuFlag = "--remove-explorer-menu"
+// uninstallFlag is the argument the uninstaller runs the agent with
+// (packaging/windows).
+const uninstallFlag = "--uninstall"
 
 // launch is how the agent is started.
 type launch struct {

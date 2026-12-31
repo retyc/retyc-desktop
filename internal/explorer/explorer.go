@@ -1,6 +1,6 @@
 // Package explorer adds « Envoyer avec Retyc » to the menu Windows Explorer
 // shows on files and folders: a static verb of the user, under
-// HKCU\Software\Classes. Windows 11 shows it in « Afficher plus d'options ».
+// HKCU\Software\Classes. Windows 11 shows it in « Afficher d'autres options ».
 package explorer
 
 import "github.com/retyc/retyc-desktop/internal/transfer"

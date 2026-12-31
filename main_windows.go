@@ -262,10 +262,10 @@ func setExplorerMenu(enabled bool, logger *log.Logger) error {
 	return err
 }
 
-// removeExplorerMenu removes « Envoyer avec Retyc » from the menu of Explorer,
-// for an uninstaller.
-func removeExplorerMenu() int {
-	if err := explorer.Disable(); err != nil {
+// unregister removes what the agent registered for the user, for the
+// uninstaller: its start with the session and « Envoyer avec Retyc ».
+func unregister() int {
+	if err := errors.Join(autostart.Disable(), explorer.Disable()); err != nil {
 		return 1
 	}
 

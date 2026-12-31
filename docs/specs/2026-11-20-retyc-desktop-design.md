@@ -505,6 +505,9 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
   n'utilise que la clé publique. Il faut une connexion et une clé active.
 - L'installation par défaut se fait sans droits admin, WinFsp n'étant plus requis (ceci
   revient sur les décisions du 2026-11-20, § 1, § 8.5 et § 12).
+- Installeur **[décidé, 2026-12-31]** : un MSI par utilisateur (`packaging/windows`,
+  construit par wixl), x64 seulement, sans WinFsp. Il n'est pas signé tant que le
+  certificat manque. La désinstallation garde `%LOCALAPPDATA%\Retyc`.
 
 ### 14.2 Parcours d'envoi **[décidé]**
 
