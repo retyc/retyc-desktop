@@ -95,7 +95,14 @@ func TestGuard(t *testing.T) {
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			folder, err := os.Stat(dir)
+			// From a handle, as the download does: on Windows, os.Stat reads
+			// the identity when it is compared, once the folder is replaced.
+			pin, err := os.Open(dir) //nolint:gosec // G304: a folder of the test
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder, err := pin.Stat()
+			_ = pin.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
