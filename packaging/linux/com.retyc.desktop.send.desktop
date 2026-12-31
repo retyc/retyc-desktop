@@ -1,0 +1,13 @@
+# "Send with Retyc" in "Open with". No inode/directory, no
+# application/octet-stream: only types that a desktop already opens with its own
+# application, so that Retyc does not become the default one.
+[Desktop Entry]
+Type=Application
+Name=Send with Retyc
+Name[fr]=Envoyer avec Retyc
+Exec=retyc-desktop --send %F
+Icon=com.retyc.desktop
+Terminal=false
+NoDisplay=true
+StartupWMClass=com.retyc.desktop
+MimeType=text/plain;text/csv;text/markdown;text/html;text/xml;application/pdf;application/rtf;application/json;application/xml;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/zip;application/gzip;application/x-compressed-tar;application/x-tar;application/x-7z-compressed;application/vnd.rar;image/bmp;image/gif;image/jpeg;image/png;image/svg+xml;image/tiff;image/webp;audio/flac;audio/mp4;audio/mpeg;audio/ogg;audio/x-wav;video/mp4;video/mpeg;video/quicktime;video/webm;video/x-matroska;video/x-msvideo;

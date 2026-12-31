@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Retyc
+GenericName=File transfer
+GenericName[fr]=Transfert de fichiers
+Comment=Send and receive files with end-to-end encryption
+Comment[fr]=Envoyez et recevez des fichiers chiffrés de bout en bout
+Exec=retyc-desktop
+Icon=com.retyc.desktop
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=transfer;send;share;encrypted;
+Keywords[fr]=transfert;envoyer;partager;chiffré;
+StartupWMClass=com.retyc.desktop

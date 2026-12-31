@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=retycSend;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+
+[Desktop Action retycSend]
+Name=Send with Retyc
+Name[fr]=Envoyer avec Retyc
+Icon=com.retyc.desktop
+Exec=retyc-desktop --send %F

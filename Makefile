@@ -46,9 +46,9 @@ else
 endif
 
 ## Build the .deb and .rpm (amd64 and arm64) in dist/, with goreleaser. A
-## version must start with a digit there: a commit becomes 0.0.0+<commit>.
+## version needs a number there: a commit alone becomes 0.0.0+<commit>.
 packages-linux:
-	v="$(VERSION)"; case $$v in [0-9]*) ;; *) v=0.0.0+$$v ;; esac; \
+	v="$(VERSION)"; case $$v in [0-9]*.*) ;; *) v=0.0.0+$$v ;; esac; \
 	RETYC_LINUX_ONLY=true RETYC_SNAPSHOT_VERSION="$$v" goreleaser release --snapshot --clean --skip=sign; \
 	status=$$?; go run ./scripts/winres -version 0.0.0 && exit $$status
 

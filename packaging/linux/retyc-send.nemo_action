@@ -1,0 +1,10 @@
+[Nemo Action]
+Name=Send with Retyc
+Name[fr]=Envoyer avec Retyc
+# No Quote key: Nemo then escapes each path, and runs no shell.
+Exec=retyc-desktop --send %F
+Icon-Name=com.retyc.desktop
+Selection=notnone
+Extensions=any;
+UriScheme=file
+Dependencies=retyc-desktop;

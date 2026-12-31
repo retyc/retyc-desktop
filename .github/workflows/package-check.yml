@@ -1,6 +1,6 @@
 name: Package check
 
-# Builds and tests the packages (.msi, .dmg) on a branch or pull request that changes how
+# Builds and tests the packages (.msi, .dmg, .deb, .rpm) on a branch or pull request that changes how
 # they are built, or on demand (Actions tab). A change to the Go code alone does
 # not run it: release.yml runs the same checks before every release.
 on:
@@ -14,6 +14,7 @@ on:
       - 'packaging/**'
       - 'scripts/**'
       - 'internal/ui/icons/**'
+      - 'LICENSE'
       - '.github/workflows/package-check.yml'
       - '.github/workflows/_package.yml'
   pull_request:

@@ -10,6 +10,7 @@ on:
       - 'go.sum'
       - '.golangci.yml'
       - 'internal/**'
+      - 'packaging/linux/**' # read by the tests of scripts/
       - '.github/workflows/main.yml'
       - '.github/workflows/_ci.yml'
   pull_request:

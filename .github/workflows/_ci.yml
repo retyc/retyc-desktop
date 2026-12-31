@@ -51,10 +51,11 @@ jobs:
         run: go mod verify && go mod tidy -diff
 
       # The agent has files of its own on each system. Without cgo, Wails needs
-      # the tag purego on macOS.
+      # the tag purego on macOS, and on Linux, where it also keeps cgo from
+      # asking for the headers of GTK.
       - name: Vet
         run: |
-          go vet ./...
+          go vet -tags=purego ./...
           GOOS=windows GOARCH=amd64 go vet ./...
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet -tags=purego ./...
 
@@ -65,6 +66,7 @@ jobs:
           # The action keys its cache without the Go version: after a Go
           # upgrade it served stale analysis facts (see retyc-cli).
           skip-cache: true
+          args: --build-tags=purego
 
       # The action left golangci-lint in the PATH.
       - name: golangci-lint (Windows)
@@ -74,7 +76,7 @@ jobs:
         run: CGO_ENABLED=0 GOOS=darwin golangci-lint run --build-tags=purego ./...
 
       - name: Test
-        run: go test -race -coverprofile=coverage.out ./...
+        run: go test -race -tags=purego -coverprofile=coverage.out ./...
 
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -1
@@ -84,11 +86,17 @@ jobs:
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          govulncheck ./...
+          govulncheck -tags=purego ./...
           GOOS=windows govulncheck ./...
           CGO_ENABLED=0 GOOS=darwin govulncheck -tags=purego ./...
 
       # Without cgo, as in the release.
+      - name: Build (Linux)
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH=$arch go build -tags=production,purego ./...
+          done
+
       - name: Build (Windows)
         run: |
           for arch in amd64 arm64; do
