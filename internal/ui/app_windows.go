@@ -255,14 +255,19 @@ func Run(cfg Config) error {
 		// Files dropped on the transfer screen (data-file-drop-target).
 		EnableFileDrop: true,
 	})
-	// Focus needs the WebView2, which may come after the first Show.
+	// Focus needs the WebView2, which may come after the first Show. That Show
+	// may even have come before the native window: Wails then takes the window
+	// for shown and never shows it, so it is shown again here.
 	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		a.webReady.Store(true)
 		a.mu.Lock()
 		shown := a.shown
 		a.mu.Unlock()
 		if shown {
-			application.InvokeAsync(a.win.Focus)
+			application.InvokeAsync(func() {
+				a.win.Show()
+				a.win.Focus()
+			})
 		}
 	})
 	a.win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
