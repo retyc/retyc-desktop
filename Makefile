@@ -79,4 +79,5 @@ clean:
 
 ## Local snapshot release (every target, unsigned: signing is done in CI only)
 goreleaser:
-	goreleaser release --snapshot --clean --skip=sign
+	goreleaser release --snapshot --clean --skip=sign; status=$$?; \
+	$(MAKE) winres && exit $$status
