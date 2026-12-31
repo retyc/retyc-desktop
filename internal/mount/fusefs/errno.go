@@ -79,7 +79,8 @@ const (
 //     ErrSymlinkUnsupported never reaches a caller; it is EPERM as there.
 //
 // Whatever is not recognised is EIO. An errno wrapped in the error (that of
-// the HTTP client) is never passed on: it says nothing true of the file.
+// the HTTP client) is never passed on, but the one of a full disk (diskFull):
+// it says nothing true of the file.
 func toErrno(err error) Errno {
 	switch {
 	case err == nil:
@@ -97,7 +98,7 @@ func toErrno(err error) Errno {
 		return ENOTDIR
 	case errors.Is(err, vfs.ErrNotFile), errors.Is(err, vfs.ErrNegativeOffset), errors.Is(err, vfs.ErrSameNode):
 		return EINVAL
-	case errors.Is(err, vfs.ErrStorageExceeded), errors.Is(err, vfs.ErrSpoolFull):
+	case errors.Is(err, vfs.ErrStorageExceeded), errors.Is(err, vfs.ErrSpoolFull), diskFull(err):
 		return ENOSPC
 	case errors.Is(err, vfs.ErrNameBeingDeleted), errors.Is(err, api.ErrLocked):
 		return EBUSY
