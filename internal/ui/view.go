@@ -694,7 +694,7 @@ func settingsFields(defaultSpool string) []FieldSpec {
 	conc := "Requêtes simultanées, de 1 à 32."
 
 	return []FieldSpec{
-		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: "Lancer au démarriage de Windows"},
+		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: "Lancer au démarrage de Windows"},
 		{
 			Key: "desktop.explorer_menu", Section: "general", Kind: KindBool,
 			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
