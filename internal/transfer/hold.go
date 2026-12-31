@@ -55,13 +55,28 @@ func openAdded(path string, added fs.FileInfo) (*os.File, fs.FileInfo, Problem) 
 	if err != nil {
 		return nil, nil, ProblemFile
 	}
-	if !sendable(path, info.Mode()) || !os.SameFile(added, info) {
+	if !sendable(path, info.Mode()) || !sameAdded(f, added, info) {
 		_ = f.Close()
 
 		return nil, nil, ProblemFileReplaced
 	}
 
 	return f, info, ""
+}
+
+// stableIDs reports whether the volume of an open file keeps the identity of
+// its files, which os.SameFile compares. A variable for the tests.
+var stableIDs = volumeKeepsIDs
+
+// sameAdded reports whether f, described by info, is the file added. FAT, exFAT
+// and network shares may give one file another identity at its next opening (on
+// macOS, the first cluster of its content): its size and date stand in there.
+func sameAdded(f *os.File, added, info fs.FileInfo) bool {
+	if os.SameFile(added, info) {
+		return true
+	}
+
+	return !stableIDs(f) && added.Size() == info.Size() && added.ModTime().Equal(info.ModTime())
 }
 
 // sendable reports whether mode is the one of a file to send, which may be

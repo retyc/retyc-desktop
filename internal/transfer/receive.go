@@ -599,6 +599,7 @@ func (r *Receiver) write(
 	guarded, cancel := context.WithCancel(ctx)
 	defer cancel()
 	g := newGuard(dir, folder, listed, cancel)
+	g.anyFolder = !stableIDs(pin)
 	g.checkFolder()
 	if g.err != nil {
 		return g.err

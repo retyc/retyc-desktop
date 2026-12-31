@@ -50,21 +50,18 @@ func listable(files []ReceivedFile) bool {
 type guard struct {
 	dir    string
 	folder fs.FileInfo
-	cancel context.CancelFunc
-	// left are the listed files not yet complete, by size.
-	left map[int64][]ReceivedFile
+	// anyFolder: the volume does not keep the identity of its folders.
+	anyFolder bool
+	cancel    context.CancelFunc
+	// files matches those complete with those listed.
+	files *matching
 	// written counts the bytes of the file being written.
 	written int64
 	err     error
 }
 
 func newGuard(dir string, folder fs.FileInfo, files []ReceivedFile, cancel context.CancelFunc) *guard {
-	g := &guard{dir: dir, folder: folder, cancel: cancel, left: make(map[int64][]ReceivedFile)}
-	for _, f := range files {
-		g.left[f.Size] = append(g.left[f.Size], f)
-	}
-
-	return g
+	return &guard{dir: dir, folder: folder, cancel: cancel, files: newMatching(files)}
 }
 
 func (g *guard) fail(err error) {
@@ -76,7 +73,10 @@ func (g *guard) fail(err error) {
 
 // checkFolder detects a folder replaced by a link, which the core follows.
 func (g *guard) checkFolder() {
-	if info, err := os.Lstat(g.dir); err != nil || !os.SameFile(g.folder, info) {
+	info, err := os.Lstat(g.dir)
+	// Where the folder has no identity to rely on, a link in its place is still
+	// refused.
+	if err != nil || !os.SameFile(g.folder, info) && (!g.anyFolder || !info.IsDir()) {
 		g.fail(errFolder)
 	}
 }
@@ -85,7 +85,7 @@ func (g *guard) checkFolder() {
 func (g *guard) progress(name string, n int, size int64) {
 	g.checkFolder()
 	g.written += int64(n)
-	if g.written > size || g.find(name, size) < 0 {
+	if g.written > size || !g.files.add(name, size, false) {
 		g.fail(errContent)
 	}
 }
@@ -98,66 +98,119 @@ func (g *guard) complete(name string) {
 	if err != nil {
 		return // gone already (an antivirus): nothing to compare
 	}
-	i := g.find(name, info.Size())
-	if i < 0 {
+	if !g.files.add(name, info.Size(), true) {
 		g.fail(errContent)
-
-		return
 	}
-	g.left[info.Size()] = slices.Delete(g.left[info.Size()], i, i+1)
-}
-
-// find returns the index in left[size] of the listed file written as name, -1
-// when there is none.
-func (g *guard) find(name string, size int64) int {
-	files := g.left[size]
-	i := slices.IndexFunc(files, func(f ReceivedFile) bool { return !f.Unreadable && writtenAs(f.Name, name) })
-	if i < 0 {
-		// The core names it after its identifier.
-		i = slices.IndexFunc(files, func(f ReceivedFile) bool { return f.Unreadable })
-	}
-
-	return i
 }
 
 // missing reports whether a listed file was not written.
-func (g *guard) missing() bool {
-	for _, files := range g.left {
-		if len(files) > 0 {
+func (g *guard) missing() bool { return g.files.left > 0 }
+
+// slot gathers the listed files that the same files on disk may be.
+type slot struct {
+	size int64
+	// name is the key of their name, "" when unreadable.
+	name       string
+	unreadable bool
+}
+
+// matching gives each file written a listed file of its own. Several may suit
+// a name ("a (2)" is that one, or the second "a"), and the order of the files
+// is the one of the server: an earlier choice is changed when a later file
+// needs it.
+type matching struct {
+	// free counts the listed files of a slot not yet given.
+	free map[slot]int
+	// held are the files given one, each as the slots that suit it.
+	held map[slot][][]slot
+	// left counts the listed files not yet given.
+	left int
+}
+
+func newMatching(files []ReceivedFile) *matching {
+	m := &matching{free: make(map[slot]int), held: make(map[slot][][]slot), left: len(files)}
+	for _, f := range files {
+		s := slot{size: f.Size, unreadable: f.Unreadable}
+		if !f.Unreadable {
+			s.name = key(nameParts(f.Name))
+		}
+		m.free[s]++
+	}
+
+	return m
+}
+
+// add reports whether the file written as name, of size bytes, can be one of
+// the listed ones along with those given; with keep, it is one of them then.
+func (m *matching) add(name string, size int64, keep bool) bool {
+	keys := writtenKeys(name)
+	slots := make([]slot, 0, len(keys)+1)
+	for _, k := range keys {
+		slots = append(slots, slot{size: size, name: k})
+	}
+	// The core names an unreadable file after its identifier.
+	slots = append(slots, slot{size: size, unreadable: true})
+	if !m.place(slots, map[slot]bool{}, keep) {
+		return false
+	}
+	if keep {
+		m.left--
+	}
+
+	return true
+}
+
+// place looks for a free file in slots, moving the files given when it has to.
+func (m *matching) place(slots []slot, seen map[slot]bool, keep bool) bool {
+	for _, s := range slots {
+		if m.free[s] > 0 {
+			if keep {
+				m.free[s]--
+				m.held[s] = append(m.held[s], slots)
+			}
+
 			return true
+		}
+	}
+	for _, s := range slots {
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		for i, other := range m.held[s] {
+			if m.place(other, seen, keep) {
+				if keep {
+					m.held[s][i] = slots
+				}
+
+				return true
+			}
 		}
 	}
 
 	return false
 }
 
-// writtenAs reports whether the core may write the file listed under the name
-// local. It does not tell which characters the core replaces on each system,
-// only that nothing else changes: see localTreeNames there.
-func writtenAs(listed, local string) bool {
-	a, b := nameParts(listed), nameParts(local)
-	if len(a) != len(b) {
-		return false
-	}
-	if len(a) == 0 {
-		return true
-	}
-	last := len(a) - 1
-	if !slices.Equal(a[:last], b[:last]) {
-		return false
-	}
-	if a[last] == b[last] {
-		return true
-	}
+func key(parts []string) string { return strings.Join(parts, "/") }
+
+// writtenKeys returns the keys of the listed names that the core may write as
+// local, the closest first. It does not tell which characters the core replaces
+// on each system, only that nothing else changes: see localTreeNames there.
+func writtenKeys(local string) []string {
+	parts := nameParts(local)
+	keys := []string{key(parts)}
 	// The number is added to the name as written, before what it takes for its
 	// extension: it is removed before the names are compared.
 	base := path.Base(local)
-
-	return slices.ContainsFunc(number.FindAllStringIndex(base, -1), func(at []int) bool {
+	for _, at := range number.FindAllStringIndex(base, -1) {
 		c := nameParts(base[:at[0]] + base[at[1]:])
+		k := key(append(slices.Clone(parts[:len(parts)-1]), c[len(c)-1]))
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
 
-		return a[last] == c[len(c)-1]
-	})
+	return keys
 }
 
 // number is what the core adds to a name already taken.
