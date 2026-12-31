@@ -50,7 +50,9 @@ func listable(files []ReceivedFile) bool {
 type guard struct {
 	dir    string
 	folder fs.FileInfo
-	cancel context.CancelFunc
+	// anyFolder: the volume does not keep the identity of its folders.
+	anyFolder bool
+	cancel    context.CancelFunc
 	// files matches those complete with those listed.
 	files *matching
 	// written counts the bytes of the file being written.
@@ -72,7 +74,9 @@ func (g *guard) fail(err error) {
 // checkFolder detects a folder replaced by a link, which the core follows.
 func (g *guard) checkFolder() {
 	info, err := os.Lstat(g.dir)
-	if err != nil || !os.SameFile(g.folder, info) {
+	// Where the folder has no identity to rely on, a link in its place is still
+	// refused.
+	if err != nil || !os.SameFile(g.folder, info) && (!g.anyFolder || !info.IsDir()) {
 		g.fail(errFolder)
 	}
 }
