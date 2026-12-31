@@ -84,7 +84,7 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message", "status", "settings", "transfer", "sent",
+	// "message", "status", "menu", "settings", "transfer", "sent",
 	// "received".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
@@ -104,6 +104,11 @@ type View struct {
 	Buttons []Button `json:"buttons"`
 	// Hint is a small line at the bottom.
 	Hint string `json:"hint,omitempty"`
+	// Gear is the action of the gear in the corner (status screen).
+	Gear *Button `json:"gear,omitempty"`
+	// Footer holds the discreet actions under everything else (status
+	// screen).
+	Footer []Button `json:"footer,omitempty"`
 	// Transfer is set on the transfer screen.
 	Transfer *TransferView `json:"transfer,omitempty"`
 	// Sent is set on the screen of the sent transfers.
@@ -297,17 +302,22 @@ func describeMounted(st agent.Status) View {
 		Buttons: []Button{
 			{ActOpenDrive, txtOpenDrive, true},
 			{ActOpenRetyc, MenuOpenRetyc, false},
-			{ActSettings, MenuSettings, false},
-			{ActLogout, txtLogout, false},
-			{ActQuit, MenuQuit, false},
 		},
-		Hint: txtStaysInTray,
 	}
+	statusCommon(&v, st)
+
+	return v
+}
+
+// statusCommon adds what both status screens have: the account, the gear of
+// the settings, and the ways out at the bottom.
+func statusCommon(v *View, st agent.Status) {
+	v.Hint = txtStaysInTray
+	v.Gear = &Button{ActSettings, txtSettings, false}
+	v.Footer = []Button{{ActLogout, txtLogout, false}, {ActQuit, MenuQuit, false}}
 	if st.Account != "" {
 		v.Account = "Connecté en tant que " + st.Account
 	}
-
-	return v
 }
 
 // describeReady is the status screen without the drive: the account, and
@@ -318,18 +328,11 @@ func describeReady(st agent.Status) View {
 		Message: "Vous êtes connecté à Retyc sur ce poste.",
 		Buttons: []Button{
 			{ActTransfer, MenuNewTransfer, true},
-			{ActReceived, MenuReceived, false},
-			{ActSent, MenuSent, false},
+			{ActTransfers, txtTransfers, false},
 			{ActOpenRetyc, MenuOpenRetyc, false},
-			{ActSettings, MenuSettings, false},
-			{ActLogout, txtLogout, false},
-			{ActQuit, MenuQuit, false},
 		},
-		Hint: txtStaysInTray,
 	}
-	if st.Account != "" {
-		v.Account = "Connecté en tant que " + st.Account
-	}
+	statusCommon(&v, st)
 
 	return v
 }
@@ -660,9 +663,12 @@ const (
 // MenuSettings is the menu item of the settings.
 const MenuSettings = "Réglages…"
 
+// txtSettings is the title of the settings screen, and the name of the gear.
+const txtSettings = "Réglages"
+
 func settingsLabels() FormLabels {
 	return FormLabels{
-		Title: "Réglages", Save: "Enregistrer", Cancel: "Annuler", Defaults: "Valeurs par défaut",
+		Title: txtSettings, Save: "Enregistrer", Cancel: "Annuler", Defaults: "Valeurs par défaut",
 		Browse: "Parcourir…", AddPattern: "Ajouter un motif", Remove: "Retirer",
 		OpenLogs: "Ouvrir le dossier des journaux", Remount: "Remonter le lecteur maintenant",
 		Later: "Plus tard", ConfirmRelogin: txtConfirmRelogBt,
@@ -839,7 +845,7 @@ func ConfirmReloginText(st agent.Status, tr transfer.Snapshot) string {
 func describeSettingsOverlay(overlay Overlay) (View, bool) {
 	switch overlay {
 	case SettingsOverlay:
-		return View{Screen: "settings", Title: "Réglages"}, true
+		return View{Screen: "settings", Title: txtSettings}, true
 	case BusyRemount:
 		return View{
 			Screen: "message", Tone: "warning", Title: "Des fichiers sont ouverts",

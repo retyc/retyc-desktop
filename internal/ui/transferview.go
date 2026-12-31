@@ -19,6 +19,10 @@ const (
 	// being deleted from the server, and offer to go on without waiting.
 	QuitUncleaned
 	LogoutUncleaned
+	// ConfirmQuit asks whether to quit when nothing is running.
+	ConfirmQuit
+	// TransfersOverlay is « Mes transferts »: the received or the sent ones.
+	TransfersOverlay
 )
 
 // Action IDs of a transfer.
@@ -36,6 +40,10 @@ const (
 	ActQuitSent        = "quit-sent"
 	ActQuitUncleaned   = "quit-uncleaned"
 	ActLogoutUncleaned = "logout-uncleaned"
+	// ActQuitConfirm quits, after ConfirmQuit.
+	ActQuitConfirm = "quit-confirm"
+	// ActTransfers opens « Mes transferts ».
+	ActTransfers = "transfers"
 )
 
 // MenuIDTransfer is the menu item of the transfer.
@@ -232,6 +240,57 @@ func describeQuit(tr transfer.Snapshot) View {
 	return v
 }
 
+// describeConfirmQuit asks whether to quit when nothing is running. A draft is
+// not kept: the question says so.
+func describeConfirmQuit(st agent.Status, tr transfer.Snapshot) View {
+	v := View{
+		Screen: "message", Tone: "warning", Title: "Quitter Retyc ?",
+		Message: "Le lecteur Retyc sera retiré de ce poste jusqu'au prochain lancement de Retyc.",
+		Buttons: []Button{{ActQuitConfirm, MenuQuit, true}, {ActCancel, txtCancel, false}},
+	}
+	if st.NoMount {
+		v.Message = "Pour envoyer ou recevoir des transferts depuis ce poste, il faudra relancer Retyc."
+	}
+	if tr.Phase == transfer.Editing && tr.Active() {
+		v.Message += " Le transfert en préparation ne sera pas gardé."
+	}
+
+	return v
+}
+
+// txtTransfers is the label of « Mes transferts », and its title.
+const txtTransfers = "Mes transferts"
+
+// describeTransfers is the choice between the received and the sent transfers.
+func describeTransfers() View {
+	return View{
+		Screen: "menu", Title: txtTransfers,
+		Buttons: []Button{
+			{ActReceived, MenuReceived, false}, {ActSent, MenuSent, false}, {ActCancel, txtBack, false},
+		},
+	}
+}
+
+// OverlayAfter returns the overlay to go back to when the user leaves
+// overlay; before is the one ConfirmQuit was asked over.
+func OverlayAfter(overlay, before Overlay) Overlay {
+	switch overlay {
+	case ConfirmQuitTransfer, QuitUncleaned, LogoutUncleaned:
+		return TransferOverlay
+	case ConfirmQuitDownload:
+		return ReceivedOverlay
+	case SentOverlay, ReceivedOverlay:
+		return TransfersOverlay
+	case ConfirmQuit:
+		switch before {
+		case SettingsOverlay, TransferOverlay, TransfersOverlay, SentOverlay, ReceivedOverlay:
+			return before
+		}
+	}
+
+	return NoOverlay
+}
+
 // describeUncleaned says that the deletion of a cancelled send goes on.
 func describeUncleaned(action, label string) View {
 	return View{
@@ -263,6 +322,20 @@ func DescribeWindow(st agent.Status, overlay Overlay, tr transfer.Snapshot, copi
 		return describeUncleaned(ActQuitUncleaned, "Quitter sans attendre")
 	case LogoutUncleaned:
 		return describeUncleaned(ActLogoutUncleaned, "Se déconnecter sans attendre")
+	}
+
+	return describeAround(st, overlay, tr)
+}
+
+// describeAround is DescribeWindow for the screens that are not about one
+// transfer.
+func describeAround(st agent.Status, overlay Overlay, tr transfer.Snapshot) View {
+	switch {
+	// Once the user agreed to quit, the window shows the drive being unmounted.
+	case overlay == ConfirmQuit && st.Activity != agent.Unmounting:
+		return describeConfirmQuit(st, tr)
+	case overlay == TransfersOverlay && ShowsTransfer(st):
+		return describeTransfers()
 	}
 	v := Describe(st, overlay)
 	if overlay == ConfirmLogout {

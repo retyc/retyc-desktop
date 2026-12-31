@@ -68,7 +68,7 @@ func TestDescribeScreens(t *testing.T) {
 			screen: "status", primary: ActOpenDrive,
 			check: func(v View) bool {
 				ids := []string{}
-				for _, b := range v.Buttons {
+				for _, b := range append(append(v.Buttons, *v.Gear), v.Footer...) {
 					ids = append(ids, b.ID)
 				}
 
@@ -257,7 +257,8 @@ func TestActionMenuID(t *testing.T) {
 		}
 	}
 	// Every button of the status screen is handled.
-	for _, b := range Describe(agent.Status{State: agent.Mounted, Drive: "R:"}, NoOverlay).Buttons {
+	v := Describe(agent.Status{State: agent.Mounted, Drive: "R:"}, NoOverlay)
+	for _, b := range append(append(v.Buttons, *v.Gear), v.Footer...) {
 		if _, ok := ActionMenuID(b.ID); !ok && b.ID != ActOpenDrive {
 			t.Errorf("button %q of the status screen has no handler", b.ID)
 		}

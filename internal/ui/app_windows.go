@@ -147,7 +147,9 @@ type App struct {
 	mu      sync.Mutex
 	last    agent.Status
 	overlay Overlay
-	started bool
+	// beforeQuit is the overlay ConfirmQuit was asked over.
+	beforeQuit Overlay
+	started    bool
 	// shown is whether the window is on screen (as far as the agent's
 	// flow is concerned).
 	shown bool
@@ -642,10 +644,11 @@ func (a *App) onStatus(st agent.Status) {
 }
 
 // staysLoggedOut reports whether the overlay o stays once logged out: the
-// settings, and the screens that ask to log in themselves.
+// settings, the question before quitting, and the screens that ask to log in
+// themselves.
 func staysLoggedOut(o Overlay) bool {
 	switch o {
-	case SettingsOverlay, TransferOverlay, SentOverlay, ReceivedOverlay:
+	case SettingsOverlay, TransferOverlay, SentOverlay, ReceivedOverlay, ConfirmQuit:
 		return true
 	}
 
@@ -777,17 +780,11 @@ func (a *App) setOverlay(o Overlay) {
 	application.InvokeAsync(a.showWindow)
 }
 
-// closeOverlay ends an overlay: the window goes back to the screen of the
-// agent's state (the status screen once the drive is mounted).
+// closeOverlay ends an overlay: the window goes back to the screen it was
+// opened from (OverlayAfter), or to the one of the agent's state.
 func (a *App) closeOverlay() {
 	a.mu.Lock()
-	next := NoOverlay
-	switch a.overlay {
-	case ConfirmQuitTransfer, QuitUncleaned, LogoutUncleaned:
-		next = TransferOverlay
-	case ConfirmQuitDownload:
-		next = ReceivedOverlay
-	}
+	next := OverlayAfter(a.overlay, a.beforeQuit)
 	a.mu.Unlock()
 	a.setOverlay(next)
 }
@@ -863,25 +860,38 @@ func (a *App) remount(force bool) {
 	}
 }
 
-// quit asks first when the transfer would lose something, then unmounts and
-// quits. Once the agent quits, its status (Démontage du lecteur…) tells the
-// user meanwhile.
+// quit asks whether to quit, with what a transfer would lose.
 func (a *App) quit() {
-	if AsksToQuit(a.cfg.Transfers.Snapshot()) {
-		a.setOverlay(ConfirmQuitTransfer)
-
+	if a.stopping.Load() || a.asksAboutTransfers() {
 		return
 	}
-	if a.cfg.Received.Snapshot().Downloading() {
-		a.setOverlay(ConfirmQuitDownload)
-
-		return
+	a.mu.Lock()
+	if a.overlay != ConfirmQuit {
+		a.beforeQuit = a.overlay
 	}
-	a.quitConfirmed(false)
+	a.mu.Unlock()
+	a.setOverlay(ConfirmQuit)
 }
 
-// quitConfirmed is quit once the user agreed to what the transfer loses. Files
-// open for writing are asked about before the send is cancelled.
+// asksAboutTransfers asks whether to quit when a send or a download would lose
+// something, and reports whether it did.
+func (a *App) asksAboutTransfers() bool {
+	switch {
+	case AsksToQuit(a.cfg.Transfers.Snapshot()):
+		a.setOverlay(ConfirmQuitTransfer)
+	case a.cfg.Received.Snapshot().Downloading():
+		a.setOverlay(ConfirmQuitDownload)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// quitConfirmed unmounts and quits, once the user agreed to it and to what the
+// transfer loses. Files open for writing are asked about before the send is
+// cancelled. The status of the agent (Démontage du lecteur…) tells the user
+// meanwhile.
 func (a *App) quitConfirmed(force bool) {
 	if a.quitRefused(a.cfg.Agent.CheckUnmount(force)) {
 		return
@@ -1029,6 +1039,8 @@ func (a *App) action(id string) {
 		if err == nil {
 			a.openURL(prompt.URL)
 		}
+	case ActTransfers:
+		a.setOverlay(TransfersOverlay)
 	case ActReopenBrowser:
 		if st := ag.Status(); st.Login != nil {
 			a.openURL(st.Login.URL)
@@ -1099,6 +1111,10 @@ func (a *App) leaveAction(id string) bool {
 		}
 	case ActQuitSent:
 		a.quitConfirmed(false)
+	case ActQuitConfirm:
+		if !a.asksAboutTransfers() { // one may have started meanwhile
+			a.quitConfirmed(false)
+		}
 	case ActQuitDownloading:
 		if AsksToQuit(a.cfg.Transfers.Snapshot()) {
 			a.setOverlay(ConfirmQuitTransfer) // files came to be sent meanwhile

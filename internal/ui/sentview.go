@@ -81,7 +81,7 @@ func DescribeSent(st agent.Status, l transfer.SentSnapshot, now time.Time) View 
 	case l.More:
 		v.Buttons = append(v.Buttons, Button{ActSentMore, "Afficher les suivants", false})
 	}
-	v.Buttons = append(v.Buttons, Button{ActCancel, "Retour", false})
+	v.Buttons = append(v.Buttons, Button{ActCancel, txtBack, false})
 
 	return v
 }

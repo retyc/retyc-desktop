@@ -108,6 +108,12 @@ function render(view) {
 
   $("hint").hidden = !view.hint;
   $("hint").textContent = view.hint || "";
+
+  const gear = $("gear");
+  gear.hidden = !view.gear;
+  gear.title = view.gear ? view.gear.label : "";
+  gear.setAttribute("aria-label", gear.title);
+  renderButtons($("footer"), view.footer);
 }
 
 // The buttons are drawn again only when they change: a view that comes during
@@ -152,6 +158,10 @@ async function unlock() {
     passphrase.disabled = false;
   }
 }
+
+$("gear").addEventListener("click", () => {
+  if (current && current.gear) act(current.gear.id, $("gear"));
+});
 
 $("unlock").addEventListener("submit", (e) => {
   e.preventDefault();

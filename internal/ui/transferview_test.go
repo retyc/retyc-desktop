@@ -274,3 +274,49 @@ func TestExpirationText(t *testing.T) {
 		}
 	}
 }
+
+func TestTransfersMenu(t *testing.T) {
+	none := transfer.Snapshot{}
+	v := DescribeWindow(readyStatus, TransfersOverlay, none, NothingCopied)
+	if v.Screen != "menu" || ids(v) != "received,sent,cancel" {
+		t.Errorf("menu: %+v", v)
+	}
+	// Logged out meanwhile: the login screen.
+	out := agent.Status{State: agent.Disconnected, NoMount: true}
+	if v = DescribeWindow(out, TransfersOverlay, none, NothingCopied); v.Screen != "welcome" {
+		t.Errorf("logged out: %+v", v)
+	}
+}
+
+func TestQuitAlwaysAsks(t *testing.T) {
+	v := DescribeWindow(readyStatus, ConfirmQuit, transfer.Snapshot{}, NothingCopied)
+	if v.Title != "Quitter Retyc ?" || ids(v) != "quit-confirm,cancel" || strings.Contains(v.Message, "préparation") {
+		t.Errorf("question: %+v", v)
+	}
+	draft := transfer.Snapshot{Items: []transfer.Item{{}}}
+	if v = DescribeWindow(readyStatus, ConfirmQuit, draft, NothingCopied); !strings.Contains(v.Message, "préparation") {
+		t.Errorf("the draft lost is not told: %q", v.Message)
+	}
+	unmounting := agent.Status{State: agent.Mounted, Drive: "R:", Activity: agent.Unmounting}
+	if v = DescribeWindow(unmounting, ConfirmQuit, draft, NothingCopied); v.Screen != "busy" {
+		t.Errorf("unmounting: %+v", v)
+	}
+}
+
+func TestOverlayAfter(t *testing.T) {
+	for _, tt := range []struct{ overlay, before, want Overlay }{
+		{SentOverlay, NoOverlay, TransfersOverlay},
+		{ReceivedOverlay, NoOverlay, TransfersOverlay},
+		{TransfersOverlay, NoOverlay, NoOverlay},
+		{SettingsOverlay, SentOverlay, NoOverlay},
+		{ConfirmQuitTransfer, NoOverlay, TransferOverlay},
+		{ConfirmQuitDownload, NoOverlay, ReceivedOverlay},
+		{ConfirmQuit, TransferOverlay, TransferOverlay},
+		{ConfirmQuit, SentOverlay, SentOverlay},
+		{ConfirmQuit, ConfirmLogout, NoOverlay},
+	} {
+		if got := OverlayAfter(tt.overlay, tt.before); got != tt.want {
+			t.Errorf("OverlayAfter(%d, %d) = %d, want %d", tt.overlay, tt.before, got, tt.want)
+		}
+	}
+}

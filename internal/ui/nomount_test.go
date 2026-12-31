@@ -12,15 +12,15 @@ func TestReadyScreen(t *testing.T) {
 	ready := agent.Status{State: agent.Ready, NoMount: true, Account: "alice@example.test"}
 	v := Describe(ready, NoOverlay)
 	ids := []string{}
-	for _, b := range v.Buttons {
+	for _, b := range append(append(v.Buttons, *v.Gear), v.Footer...) {
 		ids = append(ids, b.ID)
-		if _, ok := ActionMenuID(b.ID); !ok {
+		if _, ok := ActionMenuID(b.ID); !ok && b.ID != ActTransfers {
 			t.Errorf("button %q of the ready screen has no handler", b.ID)
 		}
 	}
 	if v.Screen != "status" || v.Tone != "success" || v.Title != "Prêt" ||
 		v.Account != "Connecté en tant que alice@example.test" || !v.Buttons[0].Primary ||
-		strings.Join(ids, ",") != "transfer,received,sent,open-retyc,settings,logout,quit" {
+		strings.Join(ids, ",") != "transfer,transfers,open-retyc,settings,logout,quit" {
 		t.Fatalf("view = %+v", v)
 	}
 	if got := Tooltip(ready); got != "Retyc — Prêt" {
@@ -80,8 +80,8 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 		}
 	}
 	for _, st := range statuses {
-		for _, overlay := range []Overlay{NoOverlay, ConfirmLogout, SettingsOverlay} {
-			v := Describe(st, overlay)
+		for _, overlay := range []Overlay{NoOverlay, ConfirmLogout, SettingsOverlay, ConfirmQuit, TransfersOverlay} {
+			v := DescribeWindow(st, overlay, transfer.Snapshot{}, NothingCopied)
 			check("screen", st, v.Title, v.Message, v.Hint)
 			for _, b := range v.Buttons {
 				check("button", st, b.Label)

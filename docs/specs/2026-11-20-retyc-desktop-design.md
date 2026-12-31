@@ -243,9 +243,12 @@ Menu de l'icône : Ouvrir le lecteur · État · Réglages · Se déconnecter ·
 ```
 
 Fenêtre d'état **[décidé, 2026-11-23]** : une fois le lecteur monté, la fenêtre montre
-l'état (« Lecteur monté sur R: », compte connecté) et les actions du menu (Ouvrir le
-lecteur, Réglages…, Se déconnecter, Quitter) ; la fermer la masque, l'agent reste dans
-la zone de notification. Elle s'ouvre au lancement par l'utilisateur, à un second
+l'état (« Lecteur monté sur R: », compte connecté) et les actions de tous les jours ; la
+fermer la masque, l'agent reste dans la zone de notification. Disposition **[décidé,
+2026-12-31]** : Réglages est un engrenage en haut à gauche ; Se déconnecter et Quitter
+sont en bas, en texte discret ; sans le lecteur, les transferts reçus et envoyés sont
+derrière « Mes transferts ». Quitter demande toujours confirmation, menu de l'icône
+compris. Elle s'ouvre au lancement par l'utilisateur, à un second
 lancement et au clic sur l'icône ; seul le lancement à l'ouverture de session
 (`--autostart` dans la valeur Run) reste silencieux. Sous Windows 11, l'icône est
 rendue visible près de l'horloge au premier lancement (`IsPromoted` sous
