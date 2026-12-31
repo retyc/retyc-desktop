@@ -410,7 +410,9 @@ func TestSendFailures(t *testing.T) {
 			if s.Phase != Editing || s.Failure == nil || *s.Failure != tt.want {
 				t.Fatalf("phase %v, failure %+v, want %+v", s.Phase, s.Failure, tt.want)
 			}
-			if len(s.Items) != 1 || !e.saw(Failed) || e.suspects != tt.suspects {
+			// The listener is told after the state changed.
+			e.until("the failure told", func(Snapshot) bool { return e.saw(Failed) })
+			if len(s.Items) != 1 || e.suspects != tt.suspects {
 				t.Fatalf("items %d, events %v, suspects %d", len(s.Items), e.events, e.suspects)
 			}
 			e.logIsClean(t)

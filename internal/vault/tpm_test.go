@@ -391,7 +391,7 @@ func (s slowSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	select {
 	case s.opening <- struct{}{}:
 		time.Sleep(50 * time.Millisecond)
-	default:
+	default: // told already
 	}
 
 	return b, err
@@ -400,7 +400,7 @@ func (s slowSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 // A token saved while an older one is bound to its API is not overwritten.
 func TestBindDoesNotOverwriteARefresh(t *testing.T) {
 	dir := t.TempDir()
-	s := slowSealer{newFakeSealer(t, "fake"), make(chan struct{})}
+	s := slowSealer{newFakeSealer(t, "fake"), make(chan struct{}, 1)}
 	v := New(dir, s)
 	if err := v.SaveToken(&oauth2.Token{RefreshToken: "old"}); err != nil {
 		t.Fatal(err)

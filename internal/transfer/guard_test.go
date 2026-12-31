@@ -60,26 +60,27 @@ func TestListable(t *testing.T) {
 func TestGuard(t *testing.T) {
 	listed := []ReceivedFile{{Name: "a", Size: 3}, {Name: "empty", Size: 0}}
 	for name, c := range map[string]struct {
-		run  func(g *guard, write func(name, content string))
+		run  func(t *testing.T, g *guard, write func(name, content string))
 		want error
 	}{
-		"as listed": {func(g *guard, write func(string, string)) {
+		"as listed": {func(_ *testing.T, g *guard, write func(string, string)) {
 			write("a", "123")
 			write("empty", "")
 		}, nil},
-		"too long": {func(g *guard, _ func(string, string)) {
+		"too long": {func(_ *testing.T, g *guard, _ func(string, string)) {
 			g.progress("a", 2, 3)
 			g.progress("a", 2, 3)
 		}, errContent},
-		"other size": {func(g *guard, _ func(string, string)) { g.progress("a", 1, 4) }, errContent},
-		"other name": {func(g *guard, _ func(string, string)) { g.progress("b", 3, 3) }, errContent},
-		"added":      {func(_ *guard, write func(string, string)) { write("new", "") }, errContent},
-		"twice": {func(_ *guard, write func(string, string)) {
+		"other size": {func(_ *testing.T, g *guard, _ func(string, string)) { g.progress("a", 1, 4) }, errContent},
+		"other name": {func(_ *testing.T, g *guard, _ func(string, string)) { g.progress("b", 3, 3) }, errContent},
+		"added":      {func(_ *testing.T, _ *guard, write func(string, string)) { write("new", "") }, errContent},
+		"twice": {func(_ *testing.T, _ *guard, write func(string, string)) {
 			write("a", "123")
 			write("a (2)", "123")
 		}, errContent},
-		"cut short": {func(_ *guard, write func(string, string)) { write("a", "1") }, errContent},
-		"folder replaced": {func(g *guard, _ func(string, string)) {
+		"cut short": {func(_ *testing.T, _ *guard, write func(string, string)) { write("a", "1") }, errContent},
+		"folder replaced": {func(t *testing.T, g *guard, _ func(string, string)) {
+			t.Helper()
 			if err := os.Rename(g.dir, g.dir+".old"); err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +101,7 @@ func TestGuard(t *testing.T) {
 			}
 			cancelled := false
 			g := newGuard(dir, folder, listed, func() { cancelled = true })
-			c.run(g, func(name, content string) {
+			c.run(t, g, func(name, content string) {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 					t.Fatal(err)
 				}
