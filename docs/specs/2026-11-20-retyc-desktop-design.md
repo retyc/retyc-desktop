@@ -656,6 +656,9 @@ Réglages Système : le réglage équivalent de l'agent est masqué.
 - Limite de la signature ad hoc : rien ne distingue Retyc d'une autre application de même
   identifiant. LaunchServices peut la lancer à sa place à l'ouverture de session, si
   l'utilisateur l'a déjà ouverte une fois (constaté, 2026-12-31).
+- Limite connue **[décidé, 2026-12-31]** : sur un volume exFAT ou FAT, macOS range les
+  attributs de `note.txt` dans `._note.txt`. Un transfert qui contient les deux fichiers y
+  perd le contenu du second, ou s'arrête.
 - Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
   les secrets.
 - La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.
