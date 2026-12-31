@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -178,6 +179,7 @@ func (in *intake) settle() (files, unmarked int) {
 		case !d.Type().IsRegular():
 		case !complete && partFile.MatchString(d.Name()):
 			removePart(path)
+		case !complete && isCompanion(runtime.GOOS, path):
 		default:
 			files++
 			if !marked && in.mark(path) != nil {
@@ -194,6 +196,18 @@ func (in *intake) settle() (files, unmarked int) {
 	}
 
 	return files, unmarked
+}
+
+// isCompanion reports whether path is the file "._name" where macOS keeps the
+// attributes of name, the mark included, on a volume that has none (exFAT, FAT).
+func isCompanion(goos, path string) bool {
+	name, ok := strings.CutPrefix(filepath.Base(path), "._")
+	if goos != "darwin" || !ok || name == "" {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(filepath.Dir(path), name))
+
+	return err == nil
 }
 
 // removePart removes what the core could not: an antivirus may hold the file
