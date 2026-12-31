@@ -13,3 +13,7 @@ const (
 	// txtAutostart is the setting of the launch at session start.
 	txtAutostart = "Lancer au démarrage de Windows"
 )
+
+// shellReadsFiles is whether showing a folder is enough for the system to follow
+// what its shortcuts name: Explorer does.
+const shellReadsFiles = true

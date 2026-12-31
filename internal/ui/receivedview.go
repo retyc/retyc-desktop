@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,10 +93,12 @@ type ReceivedDetail struct {
 	SenderName string `json:"senderName,omitempty"`
 	Dates      string `json:"dates"`
 	// Message is the one of the sender, MessageLabel its heading.
-	Message      string        `json:"message,omitempty"`
-	MessageLabel string        `json:"messageLabel"`
-	Summary      string        `json:"summary,omitempty"`
-	Files        []ReceivedDoc `json:"files"`
+	Message      string `json:"message,omitempty"`
+	MessageLabel string `json:"messageLabel"`
+	Summary      string `json:"summary,omitempty"`
+	// Warning tells of the files that act without being opened.
+	Warning string        `json:"warning,omitempty"`
+	Files   []ReceivedDoc `json:"files"`
 	// More tells of the files not listed.
 	More string `json:"more,omitempty"`
 }
@@ -224,6 +228,9 @@ func describeOpened(v *View, o transfer.Opened, downloading bool, now time.Time)
 	default:
 		d.Summary = count(len(o.Files), "fichier", "fichiers") + ", " + formatSize(o.Size())
 		listFiles(d, o.Files)
+		if shellReadsFiles {
+			d.Warning = selfActingText(o.Files)
+		}
 		if !downloading {
 			v.Buttons = append(v.Buttons,
 				Button{ActDownload, "Tout télécharger", true}, Button{ActDownloadTo, "Télécharger dans…", false})
@@ -249,6 +256,43 @@ func listFiles(d *ReceivedDetail, files []transfer.ReceivedFile) {
 		}
 		d.Files = append(d.Files, doc)
 	}
+}
+
+// selfActing are the extensions of the files that Windows Explorer reads as soon
+// as it shows their folder, for an icon or a preview they may place on a server:
+// Windows then gives it the name of the user and an answer made of the password.
+var selfActing = map[string]bool{
+	".lnk": true, ".pif": true, ".url": true, ".website": true, ".scf": true,
+	".library-ms": true, ".searchconnector-ms": true, ".search-ms": true, ".theme": true,
+}
+
+// desktopINI sets how Explorer shows its folder, with the same effect.
+const desktopINI = "desktop.ini"
+
+// selfActingText warns of the files of the kinds above, "" when there are none.
+// It names the kinds only: the names are the sender's.
+func selfActingText(files []transfer.ReceivedFile) string {
+	n, kinds := 0, map[string]bool{}
+	for _, f := range files {
+		// Windows drops the final dots and spaces of a name.
+		name := strings.TrimRight(strings.ToLower(path.Base(f.Name)), ". ")
+		kind := path.Ext(name)
+		if name == desktopINI {
+			kind = desktopINI
+		} else if !selfActing[kind] {
+			continue
+		}
+		n++
+		kinds[kind] = true
+	}
+	if n == 0 {
+		return ""
+	}
+
+	return "Ce transfert contient " + count(n, "raccourci ou fichier", "raccourcis ou fichiers") +
+		" de configuration (" + strings.Join(slices.Sorted(maps.Keys(kinds)), ", ") + "). " +
+		"Ouvrir leur dossier suffit pour que Windows se connecte à un serveur choisi par l'expéditeur : " +
+		"ne les téléchargez que si vous lui faites confiance."
 }
 
 func titleOf(it transfer.Listed) string {
