@@ -44,6 +44,8 @@ func TestMakefileVersion(t *testing.T) {
 		"1'; touch " + marker + "; '",
 		"1 2",
 		"-x",
+		"1é",
+		"1\nx",
 	} {
 		for _, fromEnv := range []bool{false, true} {
 			out, err := run(version, fromEnv)
