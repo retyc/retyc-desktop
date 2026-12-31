@@ -9,7 +9,7 @@
 
 > Official desktop client for [Retyc](https://retyc.com): mount your Retyc datarooms as a drive.
 
-**Work in progress.** Windows comes first; macOS and Linux follow.
+**Work in progress.** Windows and macOS (transfers only, no drive); Linux follows.
 
 ## Build
 
@@ -17,9 +17,11 @@ The module depends on the core of [retyc-cli](https://github.com/retyc/retyc-cli
 (`github.com/retyc/retyc-cli/core`), at the tagged version pinned in `go.mod`.
 
 ```bash
-make build                 # host platform (the agent runs on Windows only for now)
+make build                 # host platform (the agent runs on Windows and macOS only for now)
 make build-windows         # retyc-desktop.exe (windows/amd64, no console, as released)
 make msi                   # dist/retyc-desktop-windows-amd64.msi, unsigned (needs wixl: apt install wixl)
+make macos-app             # dist/Retyc.app (amd64, or ARCH=arm64); from Linux too, to be signed on the Mac
+make macos-dmg             # dist/retyc-desktop-macos-universal.dmg, on a Mac only
 make build-windows-debug   # retyc-desktop-debug.exe (console, Wails debug mode)
 make test
 make lint
@@ -35,7 +37,12 @@ sudo apt install wixl      # Debian, Ubuntu
 sudo dnf install msitools  # Fedora
 ```
 
-Without it, goreleaser stops with `wixl: not found`, on purpose: a release never
+`make goreleaser` also leaves the macOS applications in
+`dist/retyc-desktop-macos-<arch>-unsigned.tar.gz`, to try on a Mac after
+`codesign --force --sign - Retyc.app`; run on a Mac, it makes the `.dmg`. The
+release only has the `.dmg`, which a macOS runner of the CI makes.
+
+Without `wixl`, goreleaser stops with `wixl: not found`, on purpose: a release never
 goes out without its installer.
 
 The Windows agent builds without cgo (Wails v3). It needs the WebView2 runtime
@@ -51,6 +58,22 @@ the server when it can be reached, and removes the data of the agent (below) but
 The drive is off by default. Set the environment variable
 `RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
 then needs WinFsp installed on the machine.
+
+## Install on macOS
+
+macOS 13 or later, Intel or Apple Silicon. Open the `.dmg` and drag Retyc to Applications. The
+releases are not signed by an Apple developer account yet, so macOS blocks the first opening:
+
+1. Open Retyc, and close the message that it cannot be opened.
+2. In System Settings > Privacy & Security, click "Open Anyway" next to Retyc.
+
+After an update, macOS asks for this again, and once for the password of the session, to let the new
+version read its key in the keychain: choose "Always Allow".
+
+Retyc lives in the menu bar. "Envoyer avec Retyc" is in the menu of the files and folders of the
+Finder. The start with the session appears as "open" in System Settings > General > Login Items.
+To remove Retyc: log out from its menu, untick « Ouvrir à la connexion » in its settings, quit, then
+put it in the Trash. Its files are in `~/Library/Application Support/Retyc`.
 
 ## Command line (Windows)
 
@@ -121,13 +144,24 @@ release stamps its own version.
 
 | Workflow | When | What |
 |---|---|---|
-| `main.yml` | the code changes | vet, lint, tests (Linux and Windows), govulncheck, build |
-| `package-check.yml` | the packaging changes, or by hand | snapshot, then install and removal of the `.msi` on Windows |
+| `main.yml` | the code changes | vet, lint, tests (Linux, Windows and macOS), govulncheck, build |
+| `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows |
 | `release.yml` | a `v*` tag | both of the above, then goreleaser publishes the release |
 
 To release, create the release on GitHub with a new `vX.Y.Z` tag (`vX.Y.Z-rc1` for a
 pre-release): the workflow adds the archives, the installer and the checksum file, signed with
-cosign. No secret to set. The executables themselves are not signed yet.
+cosign. The Windows executables are not signed yet.
+
+The macOS disk image (`retyc-desktop-macos-universal.dmg`, Intel and Apple Silicon) is signed and
+notarized when these repository secrets are set. Without them it is only signed ad hoc, and macOS
+blocks the application until the user allows it in the System Settings.
+
+| Secret | Content |
+|---|---|
+| `MACOS_CERTIFICATE` | the "Developer ID Application" certificate with its key, `.p12` in base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | the password of the `.p12` |
+| `MACOS_NOTARY_KEY` | an App Store Connect API key, the text of the `.p8` |
+| `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER` | the identifiers of that key |
 
 ## Design
 

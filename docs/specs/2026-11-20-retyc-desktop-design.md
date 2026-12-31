@@ -540,7 +540,7 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 |---|---|---|
 | Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher d'autres options » sous Windows 11 | Premier |
 | Linux | Nautilus, Dolphin, Caja ; « Ouvrir avec » ailleurs | Ensuite |
-| macOS | Service du Finder (§ 15.3) | En cours **[décidé, 2026-12-31]** |
+| macOS | Service du Finder (§ 15.3) | Fait **[décidé, 2026-12-31]** |
 
 - Le code commun (envoi, états, page de la fenêtre) ne dépend d'aucun OS.
 - Windows lance un processus par élément sélectionné : l'agent les regroupe dans une
@@ -567,29 +567,31 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 - Le code commun de l'interface et du lancement est partagé avec Windows ; seul ce qui
   parle au système est écrit par OS.
 
-### 15.2 Socle **[proposé]**
+### 15.2 Socle **[décidé]**
 
 | Élément | Choix |
 |---|---|
-| Interface | Wails sans cgo (tag `purego`), qui compile depuis Linux ; son exécution est **[à vérifier]** sur la VM. Repli : cgo, construit sur un runner macOS |
-| Coffre | Clé AES aléatoire dans le Trousseau, qui scelle les fichiers du coffre existant |
+| Interface | Wails sans cgo (tag `purego`), qui compile depuis Linux ; vérifié sur la VM (macOS 14, Intel). Un clic gauche sur l'icône ouvre le menu : ouvert par un clic droit, il laisse la fenêtre sans clavier |
+| Coffre | Clé AES aléatoire dans le Trousseau, qui scelle les fichiers du coffre existant. Un refus est retenu 5 minutes ; quitter n'attend pas la réponse à la question du système |
 | Instance unique | LaunchServices, et un verrou de fichier pour les lancements directs |
-| Démarrage automatique | `SMAppService` (macOS 13 et suivants) ; reconnaître ce lancement, qui reste masqué, est **[à vérifier]** |
-| Fichiers reçus | Attribut `com.apple.quarantine`, équivalent du marquage fait sous Windows |
+| Démarrage automatique | Un `LaunchAgent` de l'utilisateur, qui demande l'application à `/usr/bin/open` avec `--autostart`. `SMAppService` est écarté : sans compte Apple Developer, macOS refuse de lancer l'application après une mise à jour (constaté). Contrepartie : les Réglages Système l'affichent sous le nom « open » |
+| Fichiers reçus | Attribut `com.apple.quarantine` sur les fichiers et les dossiers créés, équivalent du marquage fait sous Windows |
 
-### 15.3 Finder **[proposé]**
+### 15.3 Finder **[décidé]**
 
 « Envoyer avec Retyc » est un Service déclaré par l'application (`NSServices`) : rien à
-installer à part, et toute la sélection arrive en une fois. Il s'active dans les Réglages
-Système : le réglage équivalent de l'agent est masqué. Son emplacement dans le menu
-contextuel est **[à vérifier]**.
+installer à part, et toute la sélection arrive en une fois, même quand l'agent ne tourne
+pas. Il est au premier niveau du menu contextuel, actif d'office, et se désactive dans les
+Réglages Système : le réglage équivalent de l'agent est masqué.
 
-### 15.4 Diffusion **[proposé]**
+### 15.4 Diffusion **[décidé, 2026-12-31]**
 
-- Application universelle (Intel et Apple Silicon) dans un `.dmg`, signée et notarisée. Il
-  faut un compte Apple Developer, nécessaire avant la première diffusion, pas avant.
-- Sans cette signature, Gatekeeper bloque l'application téléchargée, et le Trousseau peut
-  redemander l'accès à chaque mise à jour.
+- Application universelle (Intel et Apple Silicon) dans un `.dmg`, construite et essayée par
+  la CI sur un runner macOS, puis publiée avec la release.
+- Pas de compte Apple Developer pour l'instant : la signature est ad hoc. Gatekeeper bloque
+  l'application téléchargée jusqu'à « Ouvrir quand même », et le Trousseau redemande l'accès
+  à chaque mise à jour (constatés). La CI signe et notarise dès que les secrets du README
+  sont renseignés.
 - Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
   les secrets.
 - La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.
