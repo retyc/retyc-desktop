@@ -338,17 +338,18 @@ func ParseDrive(s string) (string, error) {
 }
 
 // CheckAPIURL accepts an https URL, or an http one on the local machine, and
-// returns it without trailing slash.
+// returns it without trailing slash. Its errors never quote raw, which may
+// hold a password, and reach the log and the error box.
 func CheckAPIURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%q is not a URL", raw)
+		return "", errors.New("the API URL is not a URL")
 	}
 	if !WebURLAllowed(u) {
-		return "", fmt.Errorf("%q must be https (http for localhost only)", raw)
+		return "", errors.New("the API URL must be https (http for localhost only)")
 	}
 	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return "", fmt.Errorf("%q must have no query, fragment or user", raw)
+		return "", errors.New("the API URL must have no query, fragment or user")
 	}
 
 	return strings.TrimRight(u.String(), "/"), nil
