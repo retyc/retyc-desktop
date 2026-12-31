@@ -10,7 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
+
+// recheckTime is how long a key that proved to work is taken for the current one:
+// one replaced meanwhile, by another process, seals nothing for longer.
+const recheckTime = time.Hour
 
 // wrapKey is a persisted RSA key whose private half never leaves the TPM.
 type wrapKey interface {
@@ -36,9 +41,11 @@ type tpmSealer struct {
 	outer Sealer
 
 	mu sync.Mutex
-	// tried is set once the key was seen to unwrap what it wraps: sealing only
-	// needs the public half, and would not notice that nothing opens again.
-	tried bool
+	// proven is the public half of a key that was seen to unwrap what it wraps,
+	// nil before. Sealing needs nothing else, so a busy TPM does not lose the
+	// token of a refresh.
+	proven  *rsa.PublicKey
+	checked time.Time // when proven was last looked for
 }
 
 // tpmName is recorded in the sealed files: it never changes.
@@ -63,7 +70,7 @@ func (s *tpmSealer) Fallback() Sealer { return s.outer }
 func (s *tpmSealer) RemoveKey() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.tried = false
+	s.proven = nil
 
 	return s.key.remove()
 }
@@ -111,10 +118,15 @@ func (s *tpmSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 		return nil, errors.New("unreadable TPM data")
 	}
 	pub, err := s.key.public()
+	if errors.Is(err, errNoKey) {
+		s.prove(nil)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("TPM key: %w", err)
 	}
 	if !bytes.Equal(fingerprint(pub), blob.Key) {
+		s.prove(nil) // the next Seal looks at the key again
+
 		return nil, fmt.Errorf("TPM key: %w: sealed by a former one", errNoKey)
 	}
 	dataKey, err := s.key.unwrap(blob.DataKey)
@@ -122,6 +134,7 @@ func (s *tpmSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 		return nil, fmt.Errorf("TPM key: %w", err)
 	}
 	defer clear(dataKey)
+	s.prove(pub)
 	aead, err := newGCM(dataKey)
 	if err != nil {
 		return nil, err
@@ -130,13 +143,36 @@ func (s *tpmSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	return openGCM(aead, purpose, blob.Data)
 }
 
+// prove records pub as the key that works, nil for none known.
+func (s *tpmSealer) prove(pub *rsa.PublicKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proven, s.checked = pub, time.Now()
+}
+
 // usableKey returns the key, made when there is none, once it proved to work.
+// From then on it asks the TPM every recheckTime only, and a TPM that does not
+// answer then changes nothing.
 func (s *tpmSealer) usableKey() (*rsa.PublicKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.proven != nil && time.Since(s.checked) < recheckTime {
+		return s.proven, nil
+	}
 	pub, err := s.key.public()
-	if err == nil && !s.tried {
+	switch {
+	case s.proven == nil && err == nil:
 		err = s.try(pub)
+	case s.proven == nil:
+	case err == nil && pub.Equal(s.proven), err != nil && !errors.Is(err, errNoKey):
+		s.checked = time.Now()
+
+		return s.proven, nil
+	default:
+		s.proven = nil
+		if err == nil {
+			err = s.try(pub)
+		}
 	}
 	if errors.Is(err, errNoKey) {
 		if pub, err = s.key.create(); err != nil {
@@ -149,7 +185,7 @@ func (s *tpmSealer) usableKey() (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.tried = true
+	s.proven, s.checked = pub, time.Now()
 
 	return pub, nil
 }

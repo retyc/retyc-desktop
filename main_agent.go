@@ -307,8 +307,10 @@ func revokeLogin(paths settings.Paths, cfg settings.Config) {
 	if err != nil {
 		return
 	}
+	v := vault.New(paths.Vault(), sealer)
+	v.Retire()
 	backend := session.New(session.Config{
-		APIURL: cfg.API.BaseURL, UserAgent: buildinfo.UserAgent(), Vault: vault.New(paths.Vault(), sealer),
+		APIURL: cfg.API.BaseURL, UserAgent: buildinfo.UserAgent(), Vault: v,
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), uninstallRevokeTimeout)
 	defer cancel()

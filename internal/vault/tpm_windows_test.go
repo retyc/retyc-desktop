@@ -9,14 +9,22 @@ import (
 	"testing"
 
 	"golang.org/x/oauth2"
+	"golang.org/x/sys/windows"
 )
 
+// tpmTestEnv is set where there is a TPM: the tests fail without a usable one,
+// instead of being skipped.
+const tpmTestEnv = "RETYC_TEST_TPM"
+
 // testPlatformKey returns a key of the TPM of its own, deleted at the end; it
-// skips without a TPM.
+// skips without a TPM, unless tpmTestEnv is set.
 func testPlatformKey(t *testing.T) platformKey {
 	t.Helper()
 	k := platformKey{name: fmt.Sprintf("%s test %d %s", tpmKeyName, os.Getpid(), t.Name())}
 	if _, err := k.create(); err != nil {
+		if os.Getenv(tpmTestEnv) != "" {
+			t.Fatalf("no usable TPM: %v", err)
+		}
 		t.Skipf("no usable TPM: %v", err)
 	}
 	t.Cleanup(func() {
@@ -91,7 +99,7 @@ func TestPlatformKeyFileDamaged(t *testing.T) {
 		}
 	}
 	if mine == "" {
-		t.Skip("the file of the test key was not found")
+		t.Fatal("the file of the test key was not found")
 	}
 	orig, err := os.ReadFile(mine) //nolint:gosec // G304: the file of the test key
 	if err != nil {
@@ -136,6 +144,35 @@ func TestProbe(t *testing.T) {
 	defer prov.free()
 	if err := probe(prov); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Only a TPM that works tells that a key is gone: the statuses of the probe are
+// not those of the key.
+func TestLost(t *testing.T) {
+	status := func(s windows.Handle) error { return ncryptError{fn: "f", status: s} }
+	works := func() error { return nil }
+	fails := func(s windows.Handle) func() error { return func() error { return status(s) } }
+	for name, c := range map[string]struct {
+		err   error
+		probe func() error
+		want  bool
+	}{
+		"no key":                 {status(windows.NTE_BAD_KEYSET), works, true},
+		"no key, probe the same": {status(windows.NTE_BAD_KEYSET), fails(windows.NTE_BAD_KEYSET), false},
+		"probe not found":        {status(windows.NTE_BAD_KEYSET), fails(windows.NTE_NOT_FOUND), false},
+		"probe no key":           {status(windows.NTE_NO_KEY), fails(windows.NTE_NO_KEY), false},
+		"busy":                   {status(windows.NTE_DEVICE_NOT_READY), works, false},
+		"none":                   {nil, works, false},
+	} {
+		err := lost(c.err, c.probe)
+		if errors.Is(err, errNoKey) != c.want || (err == nil) != (c.err == nil) {
+			t.Errorf("%s: %v, want lost: %t", name, err, c.want)
+		}
+	}
+	// The provider itself missing is no lost key either.
+	if errors.Is(status(windows.NTE_NOT_FOUND), errNoKey) {
+		t.Error("a bare status reads as a lost key")
 	}
 }
 

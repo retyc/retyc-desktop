@@ -58,21 +58,29 @@ func (e ncryptError) Error() string {
 	return fmt.Sprintf("%s: 0x%08X", e.fn, uint32(e.status)) //nolint:gosec // G115: a 32-bit status
 }
 
-// Is makes the statuses of a key that is gone for good an errNoKey. What a busy,
-// locked out or absent TPM answers is not among them: the key may come back.
-func (e ncryptError) Is(target error) bool {
-	if target != errNoKey {
-		return false
+// lost adds errNoKey to err, the failure of a call on the key, when the key is
+// gone for good. What a busy, locked out or absent TPM answers is not among these
+// statuses: the key may come back. The provider answers NTE_BAD_KEYSET for any
+// key the TPM does not load, so probe must show that it works otherwise.
+func lost(err error, probe func() error) error {
+	e, ok := errors.AsType[ncryptError](err)
+	if !ok {
+		return err
 	}
 	switch e.status {
 	case windows.NTE_BAD_KEYSET, // no such key, or of a TPM that was cleared
 		windows.NTE_NO_KEY,
 		windows.NTE_NOT_FOUND,
 		windows.TPM_20_E_INTEGRITY: // not wrapped by this TPM
-		return true
+		if perr := probe(); perr != nil {
+			// The statuses of the probe say nothing of the key: not wrapped.
+			return fmt.Errorf("%w; the TPM does not answer: %v", err, perr) //nolint:errorlint // on purpose
+		}
+
+		return fmt.Errorf("%w: %w", errNoKey, err)
 	}
 
-	return false
+	return err
 }
 
 // call calls p, whose result is a SECURITY_STATUS. As with LazyProc.Call, what a
@@ -112,8 +120,7 @@ func openProvider() (handle, error) {
 	return prov, err
 }
 
-// open returns the key. The provider answers NTE_BAD_KEYSET for any key the TPM
-// does not load: it is errNoKey only when the TPM does work otherwise.
+// open returns the key, errNoKey when it is gone for good.
 //
 //nolint:gosec // G103: the arguments of ncrypt.dll
 func (k platformKey) open(prov handle) (handle, error) {
@@ -124,13 +131,8 @@ func (k platformKey) open(prov handle) (handle, error) {
 	var key handle
 	err = call(ncryptOpenKey, uintptr(prov), uintptr(unsafe.Pointer(&key)),
 		uintptr(unsafe.Pointer(name)), 0, ncryptSilent)
-	if errors.Is(err, errNoKey) {
-		if perr := probe(prov); perr != nil {
-			return 0, fmt.Errorf("the TPM does not answer: %w", perr)
-		}
-	}
 
-	return key, err
+	return key, lost(err, func() error { return probe(prov) })
 }
 
 // probe makes a key that is not kept, to tell whether the TPM works.
@@ -164,7 +166,7 @@ func (k platformKey) with(fn func(key handle) error) error {
 	}
 	defer key.free()
 
-	return fn(key)
+	return lost(fn(key), func() error { return probe(prov) })
 }
 
 // public implements wrapKey.

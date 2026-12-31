@@ -65,16 +65,19 @@ func (b binding) accepts(tok *storedToken) bool {
 }
 
 // LoadToken returns the login token; an error wrapping os.ErrNotExist when
-// there is none for the API of BindTokens.
+// there is none for the API of BindTokens. What it erases or binds is what it
+// read, never a token saved meanwhile.
 func (v *Vault) LoadToken() (*oauth2.Token, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	var tok storedToken
-	if err := v.load(tokenFile, &tok); err != nil {
+	if err := v.loadLocked(tokenFile, &tok); err != nil {
 		return nil, err
 	}
 	b := v.binding()
 	if !b.accepts(&tok) {
 		v.logf("vault: the stored login is for another API, erased")
-		if err := v.DeleteToken(); err != nil {
+		if err := v.removeLocked(tokenFile); err != nil {
 			v.logf("vault: it could not be: %v", err)
 		}
 
@@ -82,7 +85,7 @@ func (v *Vault) LoadToken() (*oauth2.Token, error) {
 	}
 	if b.Origin != "" && tok.Origin == "" {
 		// From now on it is bound, whatever the settings become.
-		if err := v.SaveToken(&tok.Token); err != nil {
+		if err := v.saveTokenLocked(&tok.Token, b); err != nil {
 			v.logf("vault: the stored login could not be bound to its API: %v", err)
 		}
 	}
@@ -92,7 +95,12 @@ func (v *Vault) LoadToken() (*oauth2.Token, error) {
 
 // SaveToken replaces the login token, for the API of BindTokens.
 func (v *Vault) SaveToken(tok *oauth2.Token) error {
-	b := v.binding()
+	v.mu.Lock()
+	defer v.mu.Unlock()
 
-	return v.save(tokenFile, storedToken{Token: *tok, Origin: b.Origin, Issuer: b.Issuer})
+	return v.saveTokenLocked(tok, v.binding())
+}
+
+func (v *Vault) saveTokenLocked(tok *oauth2.Token, b binding) error {
+	return v.saveLocked(tokenFile, storedToken{Token: *tok, Origin: b.Origin, Issuer: b.Issuer})
 }

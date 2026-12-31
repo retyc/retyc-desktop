@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -271,5 +272,152 @@ func TestWipeRemovesTheAESKey(t *testing.T) {
 	}
 	if _, err := v.LoadIdentity(); err == nil {
 		t.Fatal("the old identity opened")
+	}
+}
+
+// A TPM that is busy when a refresh saves its token does not lose it: the login
+// read at the start proved the key.
+func TestSealWithoutTheTPM(t *testing.T) {
+	m := newMachine(t)
+	mustSave(t, m.start())
+	v := m.start()
+	if _, err := v.LoadToken(); err != nil {
+		t.Fatal(err)
+	}
+	m.tpm.err = errBusy
+	if err := v.SaveToken(&oauth2.Token{RefreshToken: "rotated"}); err != nil {
+		t.Fatalf("SaveToken with a busy TPM: %v", err)
+	}
+	m.tpm.err = nil
+	if tok, err := m.start().LoadToken(); err != nil || tok.RefreshToken != "rotated" {
+		t.Fatalf("LoadToken at the next start: %v", err)
+	}
+}
+
+// A key replaced during the run does not seal for ever with the dead one.
+func TestKeyReplacedDuringTheRun(t *testing.T) {
+	later := func(s *tpmSealer) { s.checked = s.checked.Add(-recheckTime) }
+	for name, c := range map[string]struct {
+		replace func(*fakeTPM)
+		notice  func(*testing.T, *tpmSealer, []byte)
+	}{
+		"replaced, noticed in time": {
+			func(f *fakeTPM) { _, _ = f.create() },
+			func(_ *testing.T, s *tpmSealer, _ []byte) { later(s) },
+		},
+		"deleted, noticed in time": {
+			func(f *fakeTPM) { f.key = nil },
+			func(_ *testing.T, s *tpmSealer, _ []byte) { later(s) },
+		},
+		"replaced, noticed at a read": {
+			func(f *fakeTPM) { _, _ = f.create() },
+			func(t *testing.T, s *tpmSealer, sealed []byte) {
+				t.Helper()
+				if _, err := s.Open(tokenFile, sealed); !errors.Is(err, errNoKey) {
+					t.Fatalf("Open = %v", err)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			s := &tpmSealer{key: m.tpm, outer: m.dpapi}
+			sealed, err := s.Seal(tokenFile, []byte("x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.replace(m.tpm)
+			c.notice(t, s, sealed)
+			again, err := s.Seal(tokenFile, []byte("y"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.Open(tokenFile, again); err != nil || string(got) != "y" {
+				t.Fatalf("sealed with a dead key: %v", err)
+			}
+		})
+	}
+	// The TPM not answering when it is time to look changes nothing.
+	m := newMachine(t)
+	s := &tpmSealer{key: m.tpm, outer: m.dpapi}
+	if _, err := s.Seal(tokenFile, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.tpm.err = errBusy
+	later(s)
+	if _, err := s.Seal(tokenFile, nil); err != nil {
+		t.Fatalf("Seal with a busy TPM: %v", err)
+	}
+	m.tpm.err = nil
+	if err := s.RemoveKey(); err != nil || s.proven != nil {
+		t.Fatalf("RemoveKey = %v, or the key is still known", err)
+	}
+}
+
+// An unusable TPM is tried once per run, and a vault about to be wiped makes no
+// key.
+func TestTPMTriedOnce(t *testing.T) {
+	m := newMachine(t)
+	mustSave(t, New(m.dir, m.dpapi))
+	m.tpm.unwrapErr = errors.New("OAEP not supported")
+	v := m.start()
+	mustLoad(t, v)
+	mustSave(t, v)
+	if m.tpm.created != 1 {
+		t.Errorf("%d keys made by an unusable TPM, want 1", m.tpm.created)
+	}
+	m.tpm.unwrapErr = nil
+	v = m.start()
+	v.Retire()
+	v.BindTokens("https://api.test:443", true) // LoadToken saves too
+	mustLoad(t, v)
+	if m.tpm.created != 1 || m.under(t, tokenFile) != "dpapi-user" {
+		t.Errorf("a retired vault made a key (%d)", m.tpm.created)
+	}
+	mustLoad(t, m.start())
+	if m.under(t, tokenFile) != tpmName {
+		t.Error("the next start does not try the TPM again")
+	}
+}
+
+// slowSealer lets another goroutine in while it opens.
+type slowSealer struct {
+	*fakeSealer
+	opening chan struct{}
+}
+
+func (s slowSealer) Open(purpose string, sealed []byte) ([]byte, error) {
+	b, err := s.fakeSealer.Open(purpose, sealed)
+	select {
+	case s.opening <- struct{}{}:
+		time.Sleep(50 * time.Millisecond)
+	default:
+	}
+
+	return b, err
+}
+
+// A token saved while an older one is bound to its API is not overwritten.
+func TestBindDoesNotOverwriteARefresh(t *testing.T) {
+	dir := t.TempDir()
+	s := slowSealer{newFakeSealer(t, "fake"), make(chan struct{})}
+	v := New(dir, s)
+	if err := v.SaveToken(&oauth2.Token{RefreshToken: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	v.BindTokens("https://api.test:443", true)
+	saved := make(chan error, 1)
+	go func() {
+		<-s.opening
+		saved <- v.SaveToken(&oauth2.Token{RefreshToken: "new"})
+	}()
+	if _, err := v.LoadToken(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := v.LoadToken(); err != nil || tok.RefreshToken != "new" {
+		t.Fatalf("LoadToken = %+v, %v, want the newer token", tok, err)
 	}
 }

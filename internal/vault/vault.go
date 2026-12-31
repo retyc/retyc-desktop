@@ -269,7 +269,7 @@ func (v *Vault) resealLocked(s Sealer) error {
 func resealed(s Sealer, name string, plain []byte) ([]byte, error) {
 	raw, err := seal(s, name, plain)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errCannotSeal, err)
 	}
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
@@ -278,14 +278,18 @@ func resealed(s Sealer, name string, plain []byte) ([]byte, error) {
 	again, err := s.Open(name, env.Data)
 	defer clear(again)
 	if err != nil {
-		return nil, fmt.Errorf("opening what was sealed: %w", err)
+		return nil, fmt.Errorf("%w: opening what was sealed: %w", errCannotSeal, err)
 	}
 	if !bytes.Equal(again, plain) {
-		return nil, errors.New("what was sealed opens as something else")
+		return nil, fmt.Errorf("%w: what was sealed opens as something else", errCannotSeal)
 	}
 
 	return raw, nil
 }
+
+// errCannotSeal wraps the failure of a Sealer to seal again, or to open what it
+// sealed.
+var errCannotSeal = errors.New("cannot seal again")
 
 // upgradeLocked puts under the vault's Sealer the files its fallback sealed: the
 // ones of an older version, or of a start without the TPM. They serve as they
@@ -296,11 +300,20 @@ func (v *Vault) upgradeLocked() {
 	}
 	v.upgraded = true
 	if err := v.resealLocked(v.sealer); err != nil {
+		v.fellBack = v.fellBack || errors.Is(err, errCannotSeal)
 		v.logf("vault: still under %s, not %s: %v", fallback(v.sealer).Name(), v.sealer.Name(), err)
 
 		return
 	}
 	v.logf("vault: now under %s", v.sealer.Name())
+}
+
+// Retire is for a vault about to be wiped: nothing moves to a better protection
+// any more, which would make a key only to delete it.
+func (v *Vault) Retire() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.upgraded, v.fellBack = true, true
 }
 
 // fallback returns the Fallback of s, nil when it has none.
@@ -316,6 +329,11 @@ func fallback(s Sealer) Sealer {
 func (v *Vault) load(name string, dst any) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
+	return v.loadLocked(name, dst)
+}
+
+func (v *Vault) loadLocked(name string, dst any) error {
 	b, by, err := v.openLocked(name)
 	if err != nil {
 		return err
@@ -431,13 +449,18 @@ func seal(s Sealer, name string, plain []byte) ([]byte, error) {
 
 // save encodes src and seals it into name.
 func (v *Vault) save(name string, src any) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	return v.saveLocked(name, src)
+}
+
+func (v *Vault) saveLocked(name string, src any) error {
 	b, err := json.Marshal(src)
 	if err != nil {
 		return fmt.Errorf("%w: %s: encoding: %w", ErrUnavailable, name, err)
 	}
 	defer clear(b)
-	v.mu.Lock()
-	defer v.mu.Unlock()
 
 	return v.writeLocked(name, b)
 }
