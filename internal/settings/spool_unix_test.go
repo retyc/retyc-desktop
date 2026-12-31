@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,7 +65,21 @@ func TestSpoolDirOfAnotherAccount(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root owns /")
 	}
-	if err := CheckSpoolDir("/usr"); !errors.Is(err, ErrSpoolDir) {
+	// /usr is not writable either: the refusal must come from its owner.
+	err := CheckSpoolDir("/usr")
+	if !errors.Is(err, ErrSpoolDir) || !strings.Contains(err.Error(), "owned by another account") {
 		t.Fatalf("CheckSpoolDir of a directory of root = %v", err)
+	}
+}
+
+func TestCheckClosed(t *testing.T) {
+	dir := t.TempDir()
+	for mode, closed := range map[os.FileMode]bool{0o700: true, 0o750: false, 0o701: false} {
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkClosed(dir); (err == nil) != closed {
+			t.Errorf("mode %v: %v, want closed: %t", mode, err, closed)
+		}
 	}
 }

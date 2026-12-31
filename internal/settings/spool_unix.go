@@ -38,5 +38,24 @@ func restrictDir(dir string) error {
 		return nil
 	}
 
-	return pathless(os.Chmod(dir, 0o700)) //nolint:gosec // G302: a directory
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory
+		return pathless(err)
+	}
+
+	return checkClosed(dir)
+}
+
+// checkClosed refuses dir when its mode lets other accounts in: a volume without
+// modes may ignore a chmod, and report no error. It does not see exFAT on macOS,
+// which shows 0700, and the current account as the owner, whatever is set.
+func checkClosed(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return pathless(err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return errors.New("its volume cannot keep other accounts out")
+	}
+
+	return nil
 }
