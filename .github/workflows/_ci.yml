@@ -7,6 +7,28 @@ permissions:
   contents: read
 
 jobs:
+  # Whether this run needs a macOS runner (scripts/ci-needs-macos.sh).
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.macos.outputs.needed }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Is macOS concerned?
+        id: macos
+        env:
+          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch }}
+        run: |
+          needed=true
+          [ "$ALWAYS" = true ] || needed=$(scripts/ci-needs-macos.sh "$BASE")
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
   ci:
     name: Build & Test
     runs-on: ubuntu-latest
@@ -99,6 +121,8 @@ jobs:
   # Finder: what only runs on macOS.
   macos:
     name: Test (macOS)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
 
     steps:

@@ -148,6 +148,9 @@ release stamps its own version.
 | `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows |
 | `release.yml` | a `v*` tag | both of the above, then goreleaser publishes the release |
 
+On a branch or a pull request, the macOS jobs only run when the change concerns macOS
+(`scripts/ci-needs-macos.sh`); on `master`, for a release or by hand, they always do.
+
 To release, create the release on GitHub with a new `vX.Y.Z` tag (`vX.Y.Z-rc1` for a
 pre-release): the workflow adds the archives, the installer and the checksum file, signed with
 cosign. The Windows executables are not signed yet.

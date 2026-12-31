@@ -29,8 +29,32 @@ permissions:
   contents: read
 
 jobs:
+  # Whether this run needs a macOS runner (scripts/ci-needs-macos.sh).
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.macos.outputs.needed }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Is macOS concerned?
+        id: macos
+        env:
+          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
+          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch }}
+        run: |
+          needed=true
+          [ "$ALWAYS" = true ] || needed=$(scripts/ci-needs-macos.sh "$BASE")
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
   macos:
     name: macOS disk image
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
 
@@ -102,7 +126,12 @@ jobs:
 
   build:
     name: Build
-    needs: macos
+    needs: [changes, macos]
+    # Without the disk image when the change does not concern macOS, never when
+    # it failed.
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      (needs.macos.result == 'success' || needs.changes.outputs.macos == 'false')
     runs-on: ubuntu-latest
 
     steps:
@@ -121,6 +150,7 @@ jobs:
 
       # .goreleaser.yaml adds it to the checksums and to the release.
       - name: Download the macOS disk image
+        if: needs.macos.result == 'success'
         uses: actions/download-artifact@v8
         with:
           name: macos
@@ -148,6 +178,8 @@ jobs:
   install:
     name: Install test
     needs: build
+    # Not the default condition, which a skipped macOS job makes false.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: windows-latest
 
     steps:
