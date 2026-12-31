@@ -10,6 +10,7 @@ on:
     paths: &package_paths
       - '.goreleaser.yaml'
       - 'go.mod'
+      - 'Makefile'
       - 'packaging/**'
       - 'scripts/**'
       - 'internal/ui/icons/**'

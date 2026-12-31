@@ -10,7 +10,7 @@ LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
 WINDOWS_BUILD := -tags production -trimpath -ldflags "-s -w $(LDFLAGS) -H windowsgui"
 
-.PHONY: all build build-windows msi build-windows-debug test test-coverage vet lint lint-all lint-fix icons winres clean goreleaser
+.PHONY: all build build-windows macos-app macos-dmg macos-snapshot msi build-windows-debug test test-coverage vet lint lint-all lint-fix icons winres clean goreleaser
 
 ## Default target
 all: build
@@ -30,6 +30,17 @@ msi:
 	$(WINDOWS_FLAGS) go build $(WINDOWS_BUILD) -o dist/$(BINARY).exe .
 	$(MAKE) winres
 	scripts/make-msi.sh $(VERSION) amd64 dist/$(BINARY).exe dist/$(BINARY)-windows-amd64.msi
+
+## Build the macOS application, dist/Retyc.app, for ARCH (amd64 or arm64);
+## signed for this machine only on a Mac, unsigned elsewhere
+macos-app: ARCH ?= amd64
+macos-app:
+	scripts/make-macos-app.sh $(VERSION) $(ARCH) dist/Retyc.app
+
+## Build the macOS disk image, for Intel and Apple Silicon; on a Mac only
+macos-dmg:
+	scripts/make-macos-app.sh $(VERSION) universal dist/Retyc.app
+	scripts/make-macos-dmg.sh dist/Retyc.app dist/retyc-desktop-macos-universal.dmg
 
 ## Build the agent for Windows with a console and the Wails debug mode
 ## (devtools in the window, Wails messages on the console)
@@ -83,7 +94,19 @@ clean:
 	rm -f $(BINARY) $(BINARY).exe $(BINARY)-debug.exe coverage.out coverage.html
 	rm -fr ./dist
 
-## Local snapshot release (every target, unsigned: signing is done in CI only)
+## Local snapshot release (every target, unsigned: signing is done in CI only).
+## The macOS disk image can only be made on a Mac, by a job of the CI for the
+## release: elsewhere the applications come as archives, one per architecture.
 goreleaser:
 	goreleaser release --snapshot --clean --skip=sign; status=$$?; \
-	$(MAKE) winres && exit $$status
+	$(MAKE) winres && [ $$status = 0 ] && $(MAKE) macos-snapshot
+
+macos-snapshot:
+ifeq ($(shell uname -s),Darwin)
+	$(MAKE) macos-dmg
+else
+	for arch in amd64 arm64; do \
+		scripts/make-macos-app.sh $(VERSION) $$arch dist/macos-$$arch/Retyc.app && \
+		tar -C dist/macos-$$arch -czf dist/retyc-desktop-macos-$$arch-unsigned.tar.gz Retyc.app || exit 1; \
+	done
+endif

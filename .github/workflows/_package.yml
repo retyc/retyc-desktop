@@ -1,18 +1,108 @@
 name: _Package
 
-# Builds the archives and the installer as a goreleaser snapshot, then installs
-# and removes the .msi on Windows. Called by package-check.yml when the
-# packaging changes, and by release.yml before goreleaser, so that a broken
-# installer stops the release rather than being published.
+# Builds the macOS disk image and starts its application, then the archives and
+# the installer as a goreleaser snapshot, and installs and removes the .msi on
+# Windows. Called by package-check.yml when the packaging changes, and by
+# release.yml before goreleaser, so that a broken installer stops the release
+# rather than being published. The release publishes the disk image made here:
+# goreleaser runs on Linux and cannot make it.
 on:
   workflow_call:
+    # Given by release.yml only. Without the certificate the disk image is not
+    # signed; without the notary key it is not notarized.
+    secrets:
+      MACOS_CERTIFICATE:
+        description: Developer ID Application certificate and its key, .p12 in base64
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        description: Password of the .p12
+        required: false
+      MACOS_NOTARY_KEY:
+        description: App Store Connect API key, the text of the .p8
+        required: false
+      MACOS_NOTARY_KEY_ID:
+        required: false
+      MACOS_NOTARY_ISSUER:
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  macos:
+    name: macOS disk image
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Version
+        run: |
+          case $GITHUB_REF in
+            refs/tags/v*) echo "VERSION=${GITHUB_REF_NAME#v}" ;;
+            *) echo "VERSION=0.0.0-snapshot" ;;
+          esac >> "$GITHUB_ENV"
+
+      # In a keychain of its own, which the runner drops with the machine.
+      - name: Import the signing certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::No Developer ID certificate: the disk image is not signed"
+            exit 0
+          fi
+          umask 077
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -hex 20)
+          printf %s "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in the certificate"; exit 1; }
+          echo "MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          if [ -z "$NOTARY_KEY" ]; then
+            echo "::warning::No notary key: the disk image is not notarized"
+            exit 0
+          fi
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "MACOS_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          echo "MACOS_NOTARIZED=1" >> "$GITHUB_ENV"
+
+      - name: Build the disk image
+        env:
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+        run: make macos-dmg VERSION="$VERSION"
+
+      - name: Start and end the application
+        run: scripts/check-macos-dmg.sh dist/retyc-desktop-macos-universal.dmg "$VERSION" "x86_64 arm64"
+
+      - name: Keep the disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Build
+    needs: macos
     runs-on: ubuntu-latest
 
     steps:
@@ -28,6 +118,13 @@ jobs:
 
       - name: Install wixl
         run: sudo apt-get update && sudo apt-get install -y wixl
+
+      # .goreleaser.yaml adds it to the checksums and to the release.
+      - name: Download the macOS disk image
+        uses: actions/download-artifact@v8
+        with:
+          name: macos
+          path: packages
 
       # No signature: there is nothing to publish, and no cosign here.
       - name: GoReleaser (snapshot)

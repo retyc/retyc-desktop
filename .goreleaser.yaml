@@ -10,8 +10,9 @@ before:
 
 builds:
   # The agent: Wails v3 builds without cgo on Windows. GUI subsystem (no
-  # console window), Wails in production mode. macOS and Linux are not
-  # released until they have an agent (lots 4 and 5).
+  # console window), Wails in production mode. The macOS disk
+  # image needs a Mac: a job of _package.yml makes it, in packages/. Linux is not
+  # released until it has an agent (lot 5).
   - id: windows
     main: .
     binary: retyc-desktop
@@ -43,6 +44,7 @@ checksum:
   algorithm: sha256
   extra_files:
     - glob: ./dist/*.msi
+    - glob: ./packages/*.dmg
 
 # Keyless cosign signature of the checksum file, which covers every archive.
 signs:
@@ -63,6 +65,7 @@ release:
   prerelease: auto
   extra_files:
     - glob: ./dist/*.msi
+    - glob: ./packages/*.dmg
 
 changelog:
   use: github-native

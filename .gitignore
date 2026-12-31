@@ -2,3 +2,4 @@
 /retyc-desktop.exe
 /dist/
 coverage.*
+/packages/

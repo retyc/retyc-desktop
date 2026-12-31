@@ -94,3 +94,24 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: go test ./...
+
+  # The keychain sealer, the file lock, the quarantine, the service of the
+  # Finder: what only runs on macOS.
+  macos:
+    name: Test (macOS)
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # As in the release.
+      - name: Test
+        env:
+          CGO_ENABLED: "0"
+        run: go test -tags=purego ./...
