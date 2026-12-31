@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 // TestGate plays a second launch, while the agent is another process: Windows
 // gives the mutex back when that one ends, here killed.
 func TestGate(t *testing.T) {
-	id := fmt.Sprintf("com.retyc.desktop.test.%d", os.Getpid())
+	id := fmt.Sprintf("com.retyc.desktop.test.%d.%d", os.Getpid(), time.Now().UnixNano())
 	second, err := NewGate(id, []string{"retyc", "--send", `C:\é`}, `C:\`)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +76,10 @@ func TestGate(t *testing.T) {
 	}
 	if got := Enter(second, 5*time.Second, 10*time.Millisecond); got != Claimed {
 		t.Errorf("after the end of the agent: %d, want Claimed", got)
+	}
+	// Windows gives the mutex back a moment before it closes the events.
+	for end := time.Now().Add(5 * time.Second); second.State() == Closing && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
 	}
 	if got := second.State(); got != Starting {
 		t.Errorf("state = %d, want Starting: the killed agent was quitting", got)
