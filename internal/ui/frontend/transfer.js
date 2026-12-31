@@ -57,6 +57,7 @@ export function createTransfer(call) {
   function renderForm(t, L) {
     for (const [id, text] of [["t-drop", L.drop], ["t-files", L.addFiles], ["t-folders", L.addFolders],
       ["t-recipients-label", L.recipients], ["t-recipients-hint", L.recipientsHint], ["t-title-label", L.title],
+      ["t-title-hint", L.titleHint],
       ["t-message-label", L.message], ["t-expiration-label", L.expiration]]) {
       $(id).textContent = text;
     }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Retyc</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
@@ -72,7 +72,8 @@
       </div>
       <div class="field">
         <label class="field-label" for="t-title" id="t-title-label"></label>
-        <input id="t-title" type="text">
+        <input id="t-title" type="text" aria-describedby="t-title-hint">
+        <p class="field-hint" id="t-title-hint"></p>
         <p class="field-error" id="t-title-error" role="alert" hidden></p>
       </div>
       <div class="field">
@@ -136,6 +137,7 @@
       <span class="field-label" id="r-message-label"></span>
       <p id="r-message" class="r-message"></p>
     </div>
+    <p id="r-warning" class="notice warning" hidden></p>
     <p id="r-summary" class="t-summary" hidden></p>
     <ul id="r-items" class="s-items"></ul>
     <p id="r-more" class="r-meta" hidden></p>

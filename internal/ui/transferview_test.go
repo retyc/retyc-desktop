@@ -337,3 +337,24 @@ func TestKeepsPage(t *testing.T) {
 		}
 	}
 }
+
+func TestTakesDrop(t *testing.T) {
+	logged, out := agent.Status{State: agent.Mounted}, agent.Status{State: agent.Disconnected}
+	for _, tt := range []struct {
+		name    string
+		st      agent.Status
+		overlay Overlay
+		phase   transfer.Phase
+		want    bool
+	}{
+		{"draft on screen", logged, TransferOverlay, transfer.Editing, true},
+		{"other screen", logged, NoOverlay, transfer.Editing, false},
+		{"sending", logged, TransferOverlay, transfer.Sending, false},
+		{"sent", logged, TransferOverlay, transfer.Sent, false},
+		{"logged out", out, TransferOverlay, transfer.Editing, false},
+	} {
+		if got := TakesDrop(tt.st, tt.overlay, transfer.Snapshot{Phase: tt.phase}); got != tt.want {
+			t.Errorf("%s: %t", tt.name, got)
+		}
+	}
+}

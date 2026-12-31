@@ -200,3 +200,30 @@ func TestLeavingDuringADownload(t *testing.T) {
 		t.Error("the end of the session is not told")
 	}
 }
+
+func TestReceivedSelfActingFiles(t *testing.T) {
+	for _, tt := range []struct {
+		names, kinds string
+		n            string
+	}{
+		{"a.txt,b/lnk,c.lnk.pdf,desktop.ini.txt", "", ""},
+		{"a.txt,b/C.LNK", "(.lnk)", "1 raccourci "},
+		{"x.url. .,sub/Desktop.ini,y.library-ms,z.url", "(.library-ms, .url, desktop.ini)", "4 raccourcis "},
+	} {
+		o := transfer.Opened{Loaded: true, Files: []transfer.ReceivedFile{{Unreadable: true}}}
+		for name := range strings.SplitSeq(tt.names, ",") {
+			o.Files = append(o.Files, transfer.ReceivedFile{Name: name})
+		}
+		if got := selfActingText(o.Files); (got == "") != (tt.kinds == "") ||
+			!strings.Contains(got, tt.kinds) || !strings.Contains(got, tt.n) {
+			t.Errorf("%s: %q", tt.names, got)
+		}
+		v := openedView(o, nil)
+		if shown := v.Received.Detail.Warning != ""; shown != (shellReadsFiles && tt.kinds != "") {
+			t.Errorf("%s: warning %q", tt.names, v.Received.Detail.Warning)
+		}
+		if !strings.HasPrefix(ids(v), "download,") {
+			t.Errorf("%s: the warning blocks the download", tt.names)
+		}
+	}
+}

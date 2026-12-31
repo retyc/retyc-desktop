@@ -58,7 +58,7 @@ func (a *App) newWindow(size windowSize) *window {
 		})
 	})
 	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
-		a.cfg.Transfers.Add(e.Context().DroppedFiles())
+		a.drop(e.Context().DroppedFiles())
 	})
 	// Closing the window hides it: the agent keeps running behind its tray
 	// icon.
@@ -71,6 +71,23 @@ func (a *App) newWindow(size windowSize) *window {
 	})
 
 	return w
+}
+
+// drop adds the files dropped on the window to the transfer. Wails takes them
+// from the page: what it says is only believed when the user can drop files.
+func (a *App) drop(paths []string) {
+	a.mu.Lock()
+	st, overlay, shown := a.last, a.overlay, a.shown
+	a.mu.Unlock()
+	switch {
+	case !shown || !TakesDrop(st, overlay, a.cfg.Transfers.Snapshot()):
+		a.cfg.Logf("ui: files dropped outside of a transfer are ignored")
+	case len(paths) > MaxDropped:
+		a.cfg.Logf("ui: %d files dropped at once are refused", len(paths))
+		go a.notifier.notify(TooManyDroppedNotice)
+	default:
+		a.cfg.Transfers.Add(paths)
+	}
 }
 
 // window returns the window, nil when there is none, and whether it is on

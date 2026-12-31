@@ -93,6 +93,7 @@ export function createReceived(call, renderButtons) {
     $("r-message-block").hidden = !d.message;
     $("r-message-label").textContent = d.messageLabel || "";
     $("r-message").textContent = d.message || "";
+    show($("r-warning"), d.warning);
     show($("r-summary"), d.summary);
     show($("r-more"), d.more);
     show($("r-error"), r.error);
@@ -107,7 +108,7 @@ export function createReceived(call, renderButtons) {
     drawn = "";
     items.replaceChildren();
     for (const id of ["r-heading", "r-sender", "r-sender-name", "r-dates", "r-text", "r-message", "r-download-text",
-      "r-progress", "r-summary", "r-more", "r-error", "r-hint"]) {
+      "r-progress", "r-warning", "r-summary", "r-more", "r-error", "r-hint"]) {
       $(id).textContent = "";
     }
   }

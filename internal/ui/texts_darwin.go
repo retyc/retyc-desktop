@@ -12,3 +12,7 @@ const (
 	// of the System Settings.
 	txtAutostart = "Ouvrir à la connexion"
 )
+
+// shellReadsFiles is whether showing a folder is enough for the system to follow
+// what its shortcuts name: the Finder does not.
+const shellReadsFiles = false

@@ -516,12 +516,17 @@ func (a *App) stopSending() transfer.StopResult {
 	return res
 }
 
-// copyText puts text, a link or a passphrase, in the clipboard.
+// copyText puts text, a link or a passphrase, in the clipboard. A passphrase
+// stays out of its history and of the other devices of the user.
 func (a *App) copyText(text string, what Copied) {
 	if text == "" {
 		return
 	}
-	if !a.app.Clipboard.SetText(text) {
+	set := a.app.Clipboard.SetText
+	if what == PassphraseCopied {
+		set = setSecretText
+	}
+	if !set(text) {
 		a.cfg.Logf("ui: the clipboard is unavailable")
 
 		return
@@ -833,7 +838,7 @@ func (a *App) openURL(url string) {
 	if url == "" {
 		return
 	}
-	if err := a.app.Browser.OpenURL(url); err != nil {
+	if err := a.browse(url); err != nil {
 		a.cfg.Logf("ui: opening the browser failed")
 	}
 }
