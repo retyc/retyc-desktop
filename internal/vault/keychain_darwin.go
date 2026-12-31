@@ -97,7 +97,7 @@ func (k keychain) create() ([]byte, error) {
 	}
 }
 
-// remove deletes the item; none is no error.
+// remove implements keyStore.
 func (k keychain) remove() error {
 	var refs releasePool
 	defer refs.release()

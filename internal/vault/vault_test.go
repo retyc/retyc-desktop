@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,82 @@ func TestVaultReseal(t *testing.T) {
 	}
 	if _, err := v.LoadToken(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Reseal created a token: %v", err)
+	}
+}
+
+// failingSealer fails to seal one purpose.
+type failingSealer struct {
+	*fakeSealer
+	purpose string
+}
+
+func (s failingSealer) Seal(purpose string, plain []byte) ([]byte, error) {
+	if purpose == s.purpose {
+		return nil, errors.New("refused")
+	}
+
+	return s.fakeSealer.Seal(purpose, plain)
+}
+
+// A Reseal that fails, before or between the writes, leaves the old vault.
+func TestVaultResealAllOrNothing(t *testing.T) {
+	dir, old := t.TempDir(), newFakeSealer(t, "old")
+	v := New(dir, old)
+	mustSave(t, v)
+	for _, name := range []string{tokenFile, identityFile} {
+		if err := v.Reseal(failingSealer{newFakeSealer(t, "new"), name}); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("Reseal that cannot seal %s = %v", name, err)
+		}
+		mustLoad(t, v)
+		mustLoad(t, New(dir, old))
+	}
+	// The second write fails: its target became a directory once sealed.
+	id := filepath.Join(dir, identityFile)
+	raw, _ := os.ReadFile(id) //nolint:gosec // G304: the test's temporary directory
+	next := &hookedSealer{fakeSealer: newFakeSealer(t, "new"), sealed: func(purpose string) {
+		if purpose == identityFile {
+			_ = os.Remove(id)
+			_ = os.MkdirAll(filepath.Join(id, "x"), 0o700)
+		}
+	}}
+	if err := v.Reseal(next); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Reseal that cannot write = %v", err)
+	}
+	if err := os.RemoveAll(id); err != nil {
+		t.Fatal(err)
+	}
+	//nolint:gosec // G703: the test's temporary directory
+	if err := os.WriteFile(id, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustLoad(t, New(dir, old))
+}
+
+// hookedSealer tells what it sealed.
+type hookedSealer struct {
+	*fakeSealer
+	sealed func(purpose string)
+}
+
+func (s *hookedSealer) Seal(purpose string, plain []byte) ([]byte, error) {
+	defer s.sealed(purpose)
+
+	return s.fakeSealer.Seal(purpose, plain)
+}
+
+func TestVaultDirectoryTightened(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the directory has the ACL of the profile")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // G302: too wide on purpose
+		t.Fatal(err)
+	}
+	if err := New(dir, newFakeSealer(t, "fake")).SaveToken(&oauth2.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("mode %v, %v", fi.Mode(), err)
 	}
 }
 

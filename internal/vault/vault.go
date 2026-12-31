@@ -3,32 +3,37 @@
 // tells whether it is still the active key (key ID, public key, SHA-256 of
 // PrivateKeyEnc). The key passphrase is never stored.
 //
-// Each secret is one file of the vault directory, sealed by a Sealer: DPAPI
-// (user scope) on Windows, a key of the login keychain on macOS. The sealer
-// that wrote a file is recorded in it, so that another protection can be added
-// without a format change:
-//
-//   - a non-exportable TPM key wrapping the identity, DPAPI being the
-//     fallback of a machine without TPM;
-//   - Windows Hello, asking for the user's presence before Open.
+// Each secret is one file of the vault directory, sealed by a Sealer: a key of
+// the TPM over DPAPI (user scope) on Windows, DPAPI alone without a usable TPM;
+// a key of the login keychain on macOS. The sealer that wrote a file is recorded
+// in it, so that another protection, Windows Hello asking for the user's
+// presence for one, can be added without a format change.
 //
 // Changing the protection is opening with the old Sealer and sealing with the
-// new one (Vault.Reseal); the passphrase is not asked again.
+// new one (Vault.Reseal); the passphrase is not asked again. The vault does it
+// by itself for the files its Sealer's fallback sealed.
 package vault
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"golang.org/x/oauth2"
 )
 
 // Sealer protects bytes at rest. Seal and Open must be inverse, and Open
-// must fail on data it did not seal.
+// must fail on data it did not seal: with errNoKey when its key is gone for
+// good, and the data with it.
+//
+// A Sealer may have more methods, which the vault uses: Fallback() Sealer, what
+// seals when it cannot, unless a file of the vault is already under it;
+// RemoveKey() error, which deletes its key; AskAgain() and Abandon().
 type Sealer interface {
 	// Name identifies the protection in the sealed files ("dpapi-user").
 	Name() string
@@ -47,6 +52,11 @@ var ErrUnavailable = errors.New("vault unavailable")
 // ErrSealer wraps a sealed file that names another Sealer than the vault's:
 // it can be opened once that protection is available again.
 var ErrSealer = errors.New("sealed by another protection")
+
+// ErrKeyKept wraps the error of a Wipe that removed the secrets, but not the key
+// that sealed them: only a copy made before still needs it. The next Wipe tries
+// again.
+var ErrKeyKept = errors.New("the key of the vault could not be deleted")
 
 // Identity is the decrypted identity of the user's key, with what the agent
 // compares to the active key served by the API.
@@ -74,12 +84,35 @@ type Vault struct {
 	dir    string
 	sealer Sealer
 	mu     sync.Mutex
+	// upgraded is set once the files of the fallback were sealed again, or
+	// could not be: one try per run.
+	upgraded bool
+	// fellBack is set once the sealer failed and its fallback served: it may
+	// take the TPM seconds to fail.
+	fellBack bool
+
+	logMu sync.Mutex // protects logTo
+	logTo func(format string, args ...any)
 }
 
 // New returns the vault of dir, sealed by s. The directory is created at the
 // first write.
 func New(dir string, s Sealer) *Vault {
-	return &Vault{dir: dir, sealer: s}
+	return &Vault{dir: dir, sealer: s, logTo: func(string, ...any) {}}
+}
+
+// SetLogf sets what receives the messages of the vault, which hold no secret.
+func (v *Vault) SetLogf(logf func(format string, args ...any)) {
+	v.logMu.Lock()
+	defer v.logMu.Unlock()
+	v.logTo = logf
+}
+
+func (v *Vault) logf(format string, args ...any) {
+	v.logMu.Lock()
+	logf := v.logTo
+	v.logMu.Unlock()
+	logf(format, args...)
 }
 
 // AskAgain lets the vault ask the user for its key again after a refusal, which
@@ -141,14 +174,25 @@ func (v *Vault) SaveIdentity(id *Identity) error { return v.save(identityFile, i
 // DeleteIdentity removes the stored identity; none is no error.
 func (v *Vault) DeleteIdentity() error { return v.remove(identityFile) }
 
-// Wipe removes the token and the identity, and the temporary files an
-// interrupted write may have left.
+// Wipe removes the token and the identity, the temporary files an interrupted
+// write may have left, then the key that sealed them: a copy of the files made
+// before, in a backup, does not open any more.
+//
+// The key goes last: a wipe cut short leaves no secret without its key, and the
+// next one ends the work. When a file stays, the key goes all the same, and the
+// file is worth nothing. The error wraps ErrUnavailable when a file stays,
+// ErrKeyKept when the key does.
 func (v *Vault) Wipe() error {
-	err := errors.Join(v.DeleteIdentity(), v.DeleteToken())
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	errs := []error{v.removeLocked(identityFile), v.removeLocked(tokenFile), v.cleanTempsLocked()}
+	if s, ok := v.sealer.(interface{ RemoveKey() error }); ok {
+		if err := s.RemoveKey(); err != nil {
+			errs = append(errs, fmt.Errorf("%w: %w", ErrKeyKept, err))
+		}
+	}
 
-	return errors.Join(err, v.cleanTempsLocked())
+	return errors.Join(errs...)
 }
 
 // cleanTempsLocked removes the temporary files of writes that did not end
@@ -169,32 +213,113 @@ func (v *Vault) cleanTempsLocked() error {
 
 // Reseal seals the stored secrets again with s, opening them with the
 // vault's Sealer, and makes s the vault's Sealer. It is how the protection
-// changes (DPAPI to TPM, adding Windows Hello) without asking the
-// passphrase again.
+// changes (adding Windows Hello) without asking the passphrase again.
+//
+// Nothing is written before everything is sealed again and opens. A write that
+// fails puts back the files already replaced. A crash between two of them leaves
+// each file under the Sealer it names: a vault whose Sealer has the other one as
+// Fallback opens both.
 func (v *Vault) Reseal(s Sealer) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	plain := map[string][]byte{}
+	if err := v.resealLocked(s); err != nil {
+		return err
+	}
+	v.sealer, v.fellBack, v.upgraded = s, false, false
+
+	return nil
+}
+
+// resealLocked seals again with s the files another Sealer sealed.
+func (v *Vault) resealLocked(s Sealer) error {
+	type file struct {
+		name     string
+		old, new []byte
+	}
+	var files []file
 	for _, name := range []string{tokenFile, identityFile} {
-		b, err := v.openLocked(name)
+		old, err := v.readLocked(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		plain[name] = b
-	}
-	old := v.sealer
-	v.sealer = s
-	for name, b := range plain {
-		err := v.writeLocked(name, b)
-		clear(b)
-		if err != nil {
-			v.sealer = old
+		plain, by, err := v.openLocked(name)
+		if errors.Is(err, os.ErrNotExist) || err == nil && by == s {
+			clear(plain)
 
+			continue
+		}
+		if err != nil {
 			return err
 		}
+		sealed, err := resealed(s, name, plain)
+		clear(plain)
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
+		}
+		files = append(files, file{name, old, sealed})
+	}
+	for i, f := range files {
+		err := v.replaceLocked(f.name, f.new)
+		if err == nil {
+			continue
+		}
+		errs := []error{fmt.Errorf("%w: %s: %w", ErrUnavailable, f.name, err)}
+		for _, done := range slices.Backward(files[:i]) {
+			errs = append(errs, v.replaceLocked(done.name, done.old))
+		}
+
+		return errors.Join(errs...)
+	}
+
+	return nil
+}
+
+// resealed returns the content of the file name for plain sealed by s, once it
+// proved to open.
+func resealed(s Sealer, name string, plain []byte) ([]byte, error) {
+	raw, err := seal(s, name, plain)
+	if err != nil {
+		return nil, err
+	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, err
+	}
+	again, err := s.Open(name, env.Data)
+	defer clear(again)
+	if err != nil {
+		return nil, fmt.Errorf("opening what was sealed: %w", err)
+	}
+	if !bytes.Equal(again, plain) {
+		return nil, errors.New("what was sealed opens as something else")
+	}
+
+	return raw, nil
+}
+
+// upgradeLocked puts under the vault's Sealer the files its fallback sealed: the
+// ones of an older version, or of a start without the TPM. They serve as they
+// are when it fails; the next start tries again.
+func (v *Vault) upgradeLocked() {
+	if v.upgraded {
+		return
+	}
+	v.upgraded = true
+	if err := v.resealLocked(v.sealer); err != nil {
+		v.logf("vault: still under %s, not %s: %v", fallback(v.sealer).Name(), v.sealer.Name(), err)
+
+		return
+	}
+	v.logf("vault: now under %s", v.sealer.Name())
+}
+
+// fallback returns the Fallback of s, nil when it has none.
+func fallback(s Sealer) Sealer {
+	if f, ok := s.(interface{ Fallback() Sealer }); ok {
+		return f.Fallback()
 	}
 
 	return nil
@@ -204,11 +329,14 @@ func (v *Vault) Reseal(s Sealer) error {
 func (v *Vault) load(name string, dst any) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	b, err := v.openLocked(name)
+	b, by, err := v.openLocked(name)
 	if err != nil {
 		return err
 	}
 	defer clear(b)
+	if by != v.sealer {
+		v.upgradeLocked()
+	}
 	if err := json.Unmarshal(b, dst); err != nil {
 		// The content is a secret: the error does not quote it.
 		return fmt.Errorf("%w: %s: unreadable content", ErrUnavailable, name)
@@ -217,8 +345,40 @@ func (v *Vault) load(name string, dst any) error {
 	return nil
 }
 
-// openLocked returns the plain content of name.
-func (v *Vault) openLocked(name string) ([]byte, error) {
+// openLocked returns the plain content of name, and the Sealer that opened it.
+// Content whose key is gone for good is no content (os.ErrNotExist): it will
+// never open, and the user signs in or unlocks again.
+func (v *Vault) openLocked(name string) ([]byte, Sealer, error) {
+	raw, err := v.readLocked(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Version != 1 {
+		return nil, nil, fmt.Errorf("%w: %s: not a sealed file", ErrUnavailable, name)
+	}
+	by := v.sealer
+	if fb := fallback(by); fb != nil && env.Sealer == fb.Name() {
+		by = fb
+	}
+	if env.Sealer != by.Name() {
+		return nil, nil, fmt.Errorf("%w: %s: %w (%s)", ErrUnavailable, name, ErrSealer, env.Sealer)
+	}
+	b, err := by.Open(name, env.Data)
+	if errors.Is(err, errNoKey) {
+		v.logf("vault: %s is lost with its key: %v", name, err)
+
+		return nil, nil, fmt.Errorf("vault %s: %w: %w", name, err, os.ErrNotExist)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %s: opening: %w", ErrUnavailable, name, err)
+	}
+
+	return b, by, nil
+}
+
+// readLocked returns the sealed content of name.
+func (v *Vault) readLocked(name string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(v.dir, name)) //nolint:gosec // G304: a file of the vault, by constant name
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("vault %s: %w", name, err)
@@ -226,19 +386,60 @@ func (v *Vault) openLocked(name string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}
-	var env envelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.Version != 1 {
-		return nil, fmt.Errorf("%w: %s: not a sealed file", ErrUnavailable, name)
+
+	return raw, nil
+}
+
+// fallbackLocked returns the fallback of the vault's Sealer, nil when it must
+// not serve: a vault with a file under the Sealer never goes back to less.
+func (v *Vault) fallbackLocked() Sealer {
+	fb := fallback(v.sealer)
+	if fb == nil {
+		return nil
 	}
-	if env.Sealer != v.sealer.Name() {
-		return nil, fmt.Errorf("%w: %s: %w (%s)", ErrUnavailable, name, ErrSealer, env.Sealer)
-	}
-	b, err := v.sealer.Open(name, env.Data)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: opening: %w", ErrUnavailable, name, err)
+	for _, name := range []string{tokenFile, identityFile} {
+		raw, err := v.readLocked(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var env envelope
+		if err != nil || json.Unmarshal(raw, &env) == nil && env.Sealer == v.sealer.Name() {
+			return nil
+		}
 	}
 
-	return b, nil
+	return fb
+}
+
+// sealLocked returns the content of the file name for plain, sealed by the
+// vault's Sealer, or by its fallback when it may serve.
+func (v *Vault) sealLocked(name string, plain []byte) ([]byte, error) {
+	fb := v.fallbackLocked()
+	if fb != nil && v.fellBack {
+		return seal(fb, name, plain)
+	}
+	raw, err := seal(v.sealer, name, plain)
+	if err == nil || fb == nil {
+		return raw, err
+	}
+	v.fellBack = true
+	v.logf("vault: under %s, %s being of no use: %v", fb.Name(), v.sealer.Name(), err)
+
+	return seal(fb, name, plain)
+}
+
+// seal returns the content of the file name for plain sealed by s.
+func seal(s Sealer, name string, plain []byte) ([]byte, error) {
+	sealed, err := s.Seal(name, plain)
+	if err != nil {
+		return nil, fmt.Errorf("sealing: %w", err)
+	}
+	raw, err := json.Marshal(envelope{Version: 1, Sealer: s.Name(), Data: sealed})
+	if err != nil {
+		return nil, fmt.Errorf("encoding: %w", err)
+	}
+
+	return raw, nil
 }
 
 // save encodes src and seals it into name.
@@ -254,27 +455,28 @@ func (v *Vault) save(name string, src any) error {
 	return v.writeLocked(name, b)
 }
 
-// writeLocked seals plain into name, through a temporary file synced to
-// disk and renamed over the old one, so that an interrupted write never
-// leaves half a secret. Failures wrap ErrUnavailable.
+// writeLocked seals plain into name. Failures wrap ErrUnavailable.
 func (v *Vault) writeLocked(name string, plain []byte) error {
-	if err := v.writeFileLocked(name, plain); err != nil {
+	raw, err := v.sealLocked(name, plain)
+	if err == nil {
+		err = v.replaceLocked(name, raw)
+	}
+	if err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}
 
 	return nil
 }
 
-func (v *Vault) writeFileLocked(name string, plain []byte) error {
-	sealed, err := v.sealer.Seal(name, plain)
-	if err != nil {
-		return fmt.Errorf("sealing: %w", err)
-	}
-	raw, err := json.Marshal(envelope{Version: 1, Sealer: v.sealer.Name(), Data: sealed})
-	if err != nil {
-		return fmt.Errorf("encoding: %w", err)
-	}
+// replaceLocked writes raw into name, through a temporary file synced to disk
+// and renamed over the old one, so that an interrupted write never leaves half a
+// secret.
+func (v *Vault) replaceLocked(name string, raw []byte) error {
 	if err := os.MkdirAll(v.dir, 0o700); err != nil {
+		return err
+	}
+	// MkdirAll leaves a directory that exists as it is.
+	if err := os.Chmod(v.dir, 0o700); err != nil { //nolint:gosec // G302: a directory, for its owner alone
 		return err
 	}
 	_ = v.cleanTempsLocked()
@@ -301,6 +503,11 @@ func (v *Vault) writeFileLocked(name string, plain []byte) error {
 func (v *Vault) remove(name string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
+	return v.removeLocked(name)
+}
+
+func (v *Vault) removeLocked(name string) error {
 	if err := os.Remove(filepath.Join(v.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w: %s: %w", ErrUnavailable, name, err)
 	}

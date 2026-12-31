@@ -37,6 +37,15 @@ func (f *fakeKeys) create() ([]byte, error) {
 	return bytes.Clone(f.key), nil
 }
 
+func (f *fakeKeys) remove() error {
+	if f.err != nil {
+		return f.err
+	}
+	f.key = nil
+
+	return nil
+}
+
 func TestAESRoundTrip(t *testing.T) {
 	keys := &fakeKeys{}
 	s := newAESSealer(keys)
@@ -110,8 +119,9 @@ func TestAESLockedIsUnavailable(t *testing.T) {
 		t.Fatalf("LoadToken once unlocked: %v", err)
 	}
 	keys.key = nil // the user deleted it
-	if _, err := New(dir, newAESSealer(keys)).LoadToken(); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("LoadToken without its key = %v, want ErrUnavailable", err)
+	_, err := New(dir, newAESSealer(keys)).LoadToken()
+	if !errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("LoadToken without its key = %v, want os.ErrNotExist: it will never open", err)
 	}
 }
 
@@ -151,6 +161,8 @@ func (b blockedKeys) load() ([]byte, error) {
 	b.asked <- struct{}{}
 	select {}
 }
+
+func (blockedKeys) remove() error { return nil }
 
 func (blockedKeys) create() ([]byte, error) { return nil, errNoKey }
 

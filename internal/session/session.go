@@ -145,6 +145,7 @@ func New(cfg Config) *Backend {
 		cfg: cfg, http: cfg.HTTPClient, cache: &identityCache{v: cfg.Vault}, logf: logf,
 		apiURL: strings.TrimRight(cfg.APIURL, "/"),
 	}
+	cfg.Vault.SetLogf(logf)
 	auth.SetTokenStore(vault.TokenStore{V: cfg.Vault})
 	service.SetIdentityCache(b.cache)
 
@@ -375,8 +376,14 @@ func (b *Backend) ForgetIdentity() error {
 
 // ForgetAll implements agent.Backend.
 func (b *Backend) ForgetAll() error {
-	if err := b.cfg.Vault.Wipe(); err != nil {
+	err := b.cfg.Vault.Wipe()
+	if errors.Is(err, vault.ErrUnavailable) {
 		return fmt.Errorf("%w: %w", agent.ErrVault, err)
+	}
+	if err != nil {
+		// No secret is left: the user is logged out. The key goes at the next
+		// wipe, at the latest at the next start without a login.
+		b.logf("session: %v", err)
 	}
 
 	return nil

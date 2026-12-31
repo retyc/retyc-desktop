@@ -34,6 +34,8 @@ type keyStore interface {
 	// create makes a random key and returns it, or the one another process
 	// made meanwhile. It never replaces a key.
 	create() ([]byte, error)
+	// remove deletes the key; none is no error.
+	remove() error
 }
 
 // aesSealer seals with AES-256-GCM, for a system whose vault keeps a key
@@ -66,8 +68,21 @@ func newAESSealer(keys keyStore) *aesSealer {
 func (s *aesSealer) Abandon() { s.abandon.Do(func() { close(s.abandoned) }) }
 
 // readKey returns the stored key, or the one it makes when there is none and
-// create is set. It does not outlast Abandon, but its call to the system may.
+// create is set.
 func (s *aesSealer) readKey(create bool) ([]byte, error) {
+	return s.wait(func() ([]byte, error) {
+		key, err := s.keys.load()
+		if create && errors.Is(err, errNoKey) {
+			key, err = s.keys.create()
+		}
+
+		return key, err
+	})
+}
+
+// wait returns the answer of ask, which may wait for the user. It does not
+// outlast Abandon, but the call to the system may.
+func (s *aesSealer) wait(ask func() ([]byte, error)) ([]byte, error) {
 	type answer struct {
 		key []byte
 		err error
@@ -79,10 +94,7 @@ func (s *aesSealer) readKey(create bool) ([]byte, error) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		key, err := s.keys.load()
-		if create && errors.Is(err, errNoKey) {
-			key, err = s.keys.create()
-		}
+		key, err := ask()
 		done <- answer{key, err}
 	}()
 	select {
@@ -91,6 +103,17 @@ func (s *aesSealer) readKey(create bool) ([]byte, error) {
 	case <-s.abandoned:
 		return nil, errAbandoned
 	}
+}
+
+// RemoveKey deletes the key: nothing it sealed opens any more, and the next Seal
+// makes another one.
+func (s *aesSealer) RemoveKey() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.aead, s.refusal = nil, nil
+	_, err := s.wait(func() ([]byte, error) { return nil, s.keys.remove() })
+
+	return err
 }
 
 // AskAgain forgets a refusal: the user asks for something that needs the key.
@@ -112,6 +135,12 @@ func (s *aesSealer) Seal(purpose string, plain []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return sealGCM(aead, purpose, plain)
+}
+
+// sealGCM returns a random nonce, then plain encrypted for purpose.
+func sealGCM(aead cipher.AEAD, purpose string, plain []byte) ([]byte, error) {
 	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+len(plain)+aead.Overhead())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
@@ -127,6 +156,12 @@ func (s *aesSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return openGCM(aead, purpose, sealed)
+}
+
+// openGCM returns what sealGCM encrypted for purpose.
+func openGCM(aead cipher.AEAD, purpose string, sealed []byte) ([]byte, error) {
 	if len(sealed) < aead.NonceSize() {
 		return nil, errors.New("sealed data too short")
 	}
@@ -157,6 +192,17 @@ func (s *aesSealer) cipher(create bool) (cipher.AEAD, error) {
 		return nil, err
 	}
 	defer clear(key)
+	aead, err := newGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	s.aead = aead
+
+	return aead, nil
+}
+
+// newGCM returns AES-256-GCM under key.
+func newGCM(key []byte) (cipher.AEAD, error) {
 	if len(key) != keySize {
 		return nil, errors.New("vault key: unexpected size")
 	}
@@ -164,11 +210,6 @@ func (s *aesSealer) cipher(create bool) (cipher.AEAD, error) {
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	s.aead = aead
 
-	return aead, nil
+	return cipher.NewGCM(block)
 }

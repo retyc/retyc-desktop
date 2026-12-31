@@ -52,7 +52,16 @@ func TestKeychain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := newAESSealer(k).Open("token.sealed", sealed); err != nil || string(got) != "secret" {
+	s := newAESSealer(k)
+	if got, err := s.Open("token.sealed", sealed); err != nil || string(got) != "secret" {
 		t.Errorf("Open = %q, %v", got, err)
+	}
+	for range 2 {
+		if err := s.RemoveKey(); err != nil {
+			t.Fatalf("RemoveKey: %v", err)
+		}
+	}
+	if _, err := s.Open("token.sealed", sealed); !errors.Is(err, errNoKey) {
+		t.Errorf("Open without the key = %v, want errNoKey", err)
 	}
 }
