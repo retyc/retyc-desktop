@@ -102,5 +102,10 @@ func (v *Vault) SaveToken(tok *oauth2.Token) error {
 }
 
 func (v *Vault) saveTokenLocked(tok *oauth2.Token, b binding) error {
-	return v.saveLocked(tokenFile, storedToken{Token: *tok, Origin: b.Origin, Issuer: b.Issuer})
+	if err := v.saveLocked(tokenFile, storedToken{Token: *tok, Origin: b.Origin, Issuer: b.Issuer}); err != nil {
+		return err
+	}
+	v.dropOrphanLocked()
+
+	return nil
 }

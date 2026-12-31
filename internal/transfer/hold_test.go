@@ -26,6 +26,10 @@ func added(t *testing.T, path, content string) []source {
 }
 
 func TestHoldRefusesAnotherFile(t *testing.T) {
+	// Whatever the volume of the tests: a container has an overlay.
+	keeps := stableIDs
+	stableIDs = func(*os.File) bool { return true }
+	t.Cleanup(func() { stableIDs = keeps })
 	other := filepath.Join(t.TempDir(), "secret")
 	if err := os.WriteFile(other, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)

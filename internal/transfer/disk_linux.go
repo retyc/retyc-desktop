@@ -10,7 +10,8 @@ import (
 // unknown.
 func freeSpace(dir string) (free uint64, ok bool) {
 	var st unix.Statfs_t
-	if err := unix.Statfs(dir, &st); err != nil || st.Frsize <= 0 {
+	if err := unix.Statfs(dir, &st); err != nil || st.Frsize <= 0 ||
+		st.Blocks == 0 { // a FUSE volume that does not tell
 		return 0, false
 	}
 	size := uint64(st.Frsize)

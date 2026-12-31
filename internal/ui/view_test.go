@@ -96,6 +96,13 @@ func TestDescribeScreens(t *testing.T) {
 			check: func(v View) bool { return len(v.Buttons) == 3 && v.Buttons[1].ID == ActLogoutForce },
 		},
 		{
+			name: "another keyring", st: agent.Status{State: agent.Error, Problem: agent.ProblemOtherKeyring},
+			screen: "message", primary: ActLogin,
+			check: func(v View) bool {
+				return len(v.Buttons) == 3 && v.Buttons[1].ID == ActRetry && v.Buttons[2].ID == ActLogout
+			},
+		},
+		{
 			name: "driver", st: agent.Status{State: agent.Error, Problem: agent.ProblemDriver},
 			screen: "message", primary: ActRetry,
 			check: func(v View) bool { return v.Tone == "error" && strings.Contains(v.Title, "WinFsp") },
@@ -124,7 +131,7 @@ func TestEveryProblemIsExplained(t *testing.T) {
 		agent.ProblemSessionEnded, agent.ProblemLoginExpired, agent.ProblemLoginDenied, agent.ProblemLoginFailed,
 		agent.ProblemUnreachable, agent.ProblemUpgrade, agent.ProblemDriver, agent.ProblemMount,
 		agent.ProblemFilesOpen, agent.ProblemUnmount, agent.ProblemForbidden, agent.ProblemSpool,
-		agent.ProblemRevoke,
+		agent.ProblemRevoke, agent.ProblemKeyring, agent.ProblemOtherKeyring,
 	} {
 		if title, msg := problemText(p); title == generic || msg == "" {
 			t.Errorf("problem %q has no text of its own", p)

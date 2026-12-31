@@ -20,3 +20,16 @@ var (
 // shellReadsFiles is whether showing a folder is enough for the system to follow
 // what its shortcuts name: the Finder does not.
 const shellReadsFiles = false
+
+// marksSecrets is whether a passphrase can be copied with the mark that keeps it
+// out of the history of the clipboard.
+const marksSecrets = true
+
+// txtVault explains agent.ProblemVault.
+var txtVault = [2]lang.Text{
+	lang.T("Coffre inaccessible", "Vault not accessible"),
+	lang.T("Retyc n'a pas pu lire ses informations de connexion protégées sur ce poste. "+
+		"Rien n'a été effacé. Réessayez ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
+		"Retyc could not read its protected login information on this computer. Nothing was deleted. Try "+
+			"again; if the problem persists, log out then log in again."),
+}

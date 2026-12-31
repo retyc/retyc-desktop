@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 package ui
 
 import _ "embed"
@@ -15,7 +17,7 @@ var (
 	trayErrorIcon []byte
 )
 
-// trayIcons are the icons of the menu bar by status dot.
+// trayIcons are the icons of the menu bar, or of the notification area, by status dot.
 var trayIcons = map[TrayBadge][]byte{
 	BadgeOK:      trayOKIcon,
 	BadgeWarn:    trayWarnIcon,

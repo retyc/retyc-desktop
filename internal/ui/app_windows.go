@@ -229,3 +229,9 @@ func driveInUse(drive string) bool {
 
 	return used&(1<<(drive[0]-'A')) != 0
 }
+
+// trayMissing reports whether the desktop shows no icon: it always does here.
+func (a *App) trayMissing() bool { return false }
+
+// activate has nothing to give a window that comes to the front.
+func (a *App) activate(*window) {}

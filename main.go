@@ -1,7 +1,7 @@
 // Command retyc-desktop is the desktop client for the Retyc platform: an
-// agent in the notification area (Windows) or the menu bar (macOS) that sends
-// and receives transfers, and may mount the user's datarooms as a drive on
-// Windows (see docs/specs).
+// agent in the notification area (Windows, Linux) or the menu bar (macOS) that
+// sends and receives transfers, and may mount the user's datarooms as a drive
+// on Windows (see docs/specs).
 //
 // Its arguments: --version prints the version; --autostart is the launch at
 // session start (autostart.Flag), which starts without its window; --send opens

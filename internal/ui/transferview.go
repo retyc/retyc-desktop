@@ -584,7 +584,7 @@ func describeSent(v *View, tr transfer.Snapshot, copied Copied) {
 			" The link could not be retrieved: it is in the web app, with your sent transfers.")
 		v.Buttons = append(v.Buttons, Button{ActOpenRetyc, MenuOpenRetyc.String(), true})
 	}
-	if r.Passphrase != "" {
+	if r.Passphrase != "" && marksSecrets {
 		v.Buttons = append(v.Buttons, Button{
 			ActCopyPassphrase,
 			pick(copied == PassphraseCopied, lang.Say("Passphrase copiée", "Passphrase copied"),

@@ -108,6 +108,14 @@ const (
 	// ProblemVault: the vault could not be read or written (Error). Nothing
 	// was wiped: the session may still be there.
 	ProblemVault Problem = "vault"
+	// ProblemKeyring: the system has nothing to keep the secrets in, which the
+	// user has to install or to start (Disconnected or Error, Linux). Nothing
+	// was wiped.
+	ProblemKeyring Problem = "keyring"
+	// ProblemOtherKeyring: the stored login needs a key that the keyring of this
+	// session does not have (Error, Linux). Nothing was wiped: a new login or a
+	// logout replaces it.
+	ProblemOtherKeyring Problem = "other-keyring"
 	// ProblemNoKey: the account has no active key (Error): it is created
 	// in the web application (Status.WebURL).
 	ProblemNoKey Problem = "no-key"
@@ -194,6 +202,12 @@ var (
 	ErrSessionEnded = errors.New("session ended")
 	// ErrVault: the vault failed (anything but empty).
 	ErrVault = errors.New("vault unavailable")
+	// ErrNoKeyring comes with ErrVault when the system has nothing to keep the
+	// secrets in.
+	ErrNoKeyring = errors.New("no keyring")
+	// ErrOtherKeyring comes with ErrVault when the keyring of the session does
+	// not have the key of the stored login.
+	ErrOtherKeyring = errors.New("another keyring")
 	// ErrOffline: the API or the identity provider cannot be reached.
 	ErrOffline = errors.New("API unreachable")
 	// ErrUpgradeRequired: the API refuses this version (426).

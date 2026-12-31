@@ -16,6 +16,20 @@ const keySize = 32
 // errNoKey is returned by a keyStore that holds no key.
 var errNoKey = errors.New("no key")
 
+// ErrNoKeyring is wrapped by the error of a system without anything to keep the
+// key: the user has to install it, or to start it (Linux).
+var ErrNoKeyring = errors.New("no keyring in the session")
+
+// errNoCollection is returned by a keyStore that has nowhere to look for the
+// key. Making the key makes the place too; it says nothing of the key made
+// before, which another state of the store may still hold.
+var errNoCollection = errors.New("the keyring is empty")
+
+// ErrOtherKeyring is wrapped by the error of a secret whose key is not in the
+// keyring of the session. On Linux another one may answer in the next session,
+// with the key: the secret is not lost.
+var ErrOtherKeyring = errors.New("sealed with a key that this keyring does not have")
+
 // errRefused is wrapped by the error of a keyStore whose user refused the key.
 var errRefused = errors.New("refused by the user")
 
@@ -29,7 +43,7 @@ const refusalTime = 5 * time.Minute
 // keyStore keeps the key of an aesSealer in the vault of the system.
 type keyStore interface {
 	// load returns the key, errNoKey when there is none. Any other error, a
-	// locked store for one, says nothing of the key.
+	// locked store or errNoCollection for one, says nothing of the key.
 	load() ([]byte, error)
 	// create makes a random key and returns it, or the one another process
 	// made meanwhile. It never replaces a key.
@@ -72,7 +86,7 @@ func (s *aesSealer) Abandon() { s.abandon.Do(func() { close(s.abandoned) }) }
 func (s *aesSealer) readKey(create bool) ([]byte, error) {
 	return s.wait(func() ([]byte, error) {
 		key, err := s.keys.load()
-		if create && errors.Is(err, errNoKey) {
+		if create && (errors.Is(err, errNoKey) || errors.Is(err, errNoCollection)) {
 			key, err = s.keys.create()
 		}
 
@@ -116,6 +130,42 @@ func (s *aesSealer) RemoveKey() error {
 	return err
 }
 
+// MayAsk reports whether reaching the key, even to delete it, may ask the user
+// something.
+func (s *aesSealer) MayAsk() bool {
+	k, ok := s.keys.(interface{ mayAsk() bool })
+
+	return ok && k.mayAsk()
+}
+
+// Ready returns why the key cannot be kept on this system, before the user does
+// anything that needs it: only ErrNoKeyring so far.
+func (s *aesSealer) Ready() error {
+	if k, ok := s.keys.(interface{ ready() error }); ok {
+		_, err := s.wait(func() ([]byte, error) { return nil, k.ready() })
+
+		return err
+	}
+
+	return nil
+}
+
+// KeyMayReturn reports whether a key that is not there may come back: its
+// absence then says nothing of what it sealed.
+func (s *aesSealer) KeyMayReturn() bool {
+	k, ok := s.keys.(interface{ mayReturn() bool })
+
+	return ok && k.mayReturn()
+}
+
+// AtSessionStart tells that the session is opening: what keeps the key may start
+// after the agent.
+func (s *aesSealer) AtSessionStart() {
+	if k, ok := s.keys.(interface{ atSessionStart() }); ok {
+		k.atSessionStart()
+	}
+}
+
 // AskAgain forgets a refusal: the user asks for something that needs the key.
 func (s *aesSealer) AskAgain() {
 	s.mu.Lock()
@@ -150,14 +200,23 @@ func sealGCM(aead cipher.AEAD, purpose string, plain []byte) ([]byte, error) {
 }
 
 // Open implements Sealer. A key made now would open nothing: without one it
-// fails.
+// fails, with ErrOtherKeyring when the key may return, as with another key.
 func (s *aesSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	aead, err := s.cipher(false)
 	if err != nil {
+		if s.KeyMayReturn() && (errors.Is(err, errNoKey) || errors.Is(err, errNoCollection)) {
+			// Not errNoKey, which gives up what is sealed.
+			err = ErrOtherKeyring
+		}
+
 		return nil, err
 	}
+	plain, err := openGCM(aead, purpose, sealed)
+	if err != nil && s.KeyMayReturn() {
+		err = fmt.Errorf("%w: %w", ErrOtherKeyring, err)
+	}
 
-	return openGCM(aead, purpose, sealed)
+	return plain, err
 }
 
 // openGCM returns what sealGCM encrypted for purpose.

@@ -380,6 +380,8 @@ func (a *Agent) Login() (LoginPrompt, error) {
 			problem = ProblemUnreachable
 		case errors.Is(err, ErrUpgradeRequired):
 			problem = ProblemUpgrade
+		case errors.Is(err, ErrVault):
+			problem = vaultProblem(err)
 		}
 		a.opts.Logf("agent: login could not start: %s", errClass(err))
 		a.set(Disconnected, problem)
@@ -439,7 +441,7 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 		case errors.Is(err, ErrOffline):
 			problem = ProblemUnreachable
 		case errors.Is(err, ErrVault):
-			problem = ProblemVault
+			problem = vaultProblem(err)
 		default:
 			a.opts.Logf("agent: login failed: %s", errClass(err))
 		}
@@ -640,7 +642,7 @@ func (a *Agent) finishLogout() error {
 	a.mu.Unlock()
 	if err := a.backend.ForgetAll(); err != nil {
 		a.opts.Logf("agent: wiping the vault: %s", errClass(err))
-		a.set(Error, ProblemVault)
+		a.set(Error, vaultProblem(err))
 
 		return errors.Join(ErrVault, err)
 	}
@@ -1016,7 +1018,7 @@ func (a *Agent) fail(err error, fallback Problem) {
 	state, problem := Error, fallback
 	switch {
 	case errors.Is(err, ErrVault):
-		problem = ProblemVault
+		problem = vaultProblem(err)
 	case errors.Is(err, ErrOffline):
 		state, problem = Offline, ProblemUnreachable
 	case errors.Is(err, ErrUpgradeRequired):
@@ -1045,6 +1047,18 @@ func (a *Agent) fail(err error, fallback Problem) {
 			s.Drive = ""
 		}
 	})
+}
+
+// vaultProblem is the problem of err, a failure of the vault.
+func vaultProblem(err error) Problem {
+	switch {
+	case errors.Is(err, ErrNoKeyring):
+		return ProblemKeyring
+	case errors.Is(err, ErrOtherKeyring):
+		return ProblemOtherKeyring
+	}
+
+	return ProblemVault
 }
 
 // loop runs the periodic work (tick) every WatchInterval, and at once when
@@ -1125,6 +1139,8 @@ func errClass(err error) string {
 		err  error
 		name string
 	}{
+		{ErrNoKeyring, "no-keyring"},
+		{ErrOtherKeyring, "other-keyring"},
 		{ErrVault, "vault"},
 		{ErrOffline, "offline"},
 		{ErrSessionEnded, "session-ended"},

@@ -1,10 +1,7 @@
 package autostart
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -53,25 +50,8 @@ func Enable() error {
 	if err != nil {
 		return err
 	}
-	got, err := os.ReadFile(path) //nolint:gosec // G304: our own file
-	if err == nil && bytes.Equal(got, []byte(launchAgent)) {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("autostart: %w", pathless(err))
-	}
-	// Whole or not at all: launchd would refuse half a file.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(launchAgent), 0o600); err != nil {
-		return fmt.Errorf("autostart: %w", pathless(err))
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 
-		return fmt.Errorf("autostart: %w", pathless(err))
-	}
-
-	return nil
+	return writeFile(path, []byte(launchAgent))
 }
 
 // Disable removes the launch agent; none is no error.
@@ -80,11 +60,8 @@ func Disable() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("autostart: %w", pathless(err))
-	}
 
-	return nil
+	return removeFile(path)
 }
 
 func launchAgentPath() (string, error) {
@@ -94,16 +71,4 @@ func launchAgentPath() (string, error) {
 	}
 
 	return filepath.Join(home, "Library", "LaunchAgents", label+".plist"), nil
-}
-
-// pathless returns err without the path, which names the user: it is logged.
-func pathless(err error) error {
-	if p, ok := errors.AsType[*fs.PathError](err); ok {
-		return p.Err
-	}
-	if l, ok := errors.AsType[*os.LinkError](err); ok {
-		return l.Err
-	}
-
-	return err
 }

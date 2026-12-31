@@ -5,9 +5,10 @@
 //
 // Each secret is one file of the vault directory, sealed by a Sealer: a key of
 // the TPM over DPAPI (user scope) on Windows, DPAPI alone without a usable TPM;
-// a key of the login keychain on macOS. The sealer that wrote a file is recorded
-// in it, so that another protection, Windows Hello asking for the user's
-// presence for one, can be added without a format change.
+// a key of the login keychain on macOS, or of the Secret Service on Linux. The
+// sealer that wrote a file is recorded in it, so that another protection,
+// Windows Hello asking for the user's presence for one, can be added without a
+// format change.
 //
 // Changing the protection is opening with the old Sealer and sealing with the
 // new one (Vault.Reseal); the passphrase is not asked again. The vault does it
@@ -33,7 +34,11 @@ import (
 //
 // A Sealer may have more methods, which the vault uses: Fallback() Sealer, what
 // seals when it cannot, unless a file of the vault is already under it;
-// RemoveKey() error, which deletes its key; AskAgain() and Abandon().
+// RemoveKey() error, which deletes its key; Ready() error, why it cannot seal on
+// this system; AskAgain() and Abandon();
+// MayAsk() bool, whether its key is out of reach without the user;
+// KeyMayReturn() bool, whether its Open fails with ErrOtherKeyring rather than
+// errNoKey; AtSessionStart().
 type Sealer interface {
 	// Name identifies the protection in the sealed files ("dpapi-user").
 	Name() string
@@ -126,11 +131,34 @@ func (v *Vault) AskAgain() {
 	}
 }
 
+// Ready returns why nothing can be kept in the vault on this system, or nil. It
+// asks the user nothing.
+func (v *Vault) Ready() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if s, ok := v.sealer.(interface{ Ready() error }); ok {
+		if err := s.Ready(); err != nil {
+			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+	}
+
+	return nil
+}
+
 // Abandon ends the waits for an answer of the user, now and later: the agent is
 // stopping. It does not wait for the vault, which one of them may hold.
 func (v *Vault) Abandon() {
 	if s, ok := v.sealer.(interface{ Abandon() }); ok {
 		s.Abandon()
+	}
+}
+
+// AtSessionStart tells the vault that the session is opening: the first read may
+// wait for the keyring, which may start after the agent. To be called before any
+// use.
+func (v *Vault) AtSessionStart() {
+	if s, ok := v.sealer.(interface{ AtSessionStart() }); ok {
+		s.AtSessionStart()
 	}
 }
 
@@ -145,10 +173,15 @@ type envelope struct {
 func (v *Vault) DeleteToken() error { return v.remove(tokenFile) }
 
 // LoadIdentity returns the stored identity; an error wrapping os.ErrNotExist
-// when there is none.
+// when there is none, or when only another keyring opens it: the passphrase
+// makes it again, and nothing is erased meanwhile.
 func (v *Vault) LoadIdentity() (*Identity, error) {
 	var id Identity
-	if err := v.load(identityFile, &id); err != nil {
+	err := v.load(identityFile, &id)
+	if errors.Is(err, ErrOtherKeyring) {
+		return nil, fmt.Errorf("vault %s: %w: %w", identityFile, ErrOtherKeyring, os.ErrNotExist)
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -169,9 +202,16 @@ func (v *Vault) DeleteIdentity() error { return v.remove(identityFile) }
 // next one ends the work. When a file stays, the key goes all the same, and the
 // file is worth nothing. The error wraps ErrUnavailable when a file stays,
 // ErrKeyKept when the key does.
+//
+// Every start without a login wipes too. Where the key may only be reached by
+// asking the user (Linux), a vault without a file leaves it alone: a key left
+// there opens nothing, serves the next login, and goes with it.
 func (v *Vault) Wipe() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if s, ok := v.sealer.(interface{ MayAsk() bool }); ok && s.MayAsk() && v.emptyLocked() {
+		return nil
+	}
 	errs := []error{v.removeLocked(identityFile), v.removeLocked(tokenFile), v.cleanTempsLocked()}
 	if s, ok := v.sealer.(interface{ RemoveKey() error }); ok {
 		if err := s.RemoveKey(); err != nil {
@@ -180,6 +220,14 @@ func (v *Vault) Wipe() error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// emptyLocked reports whether the vault holds no file. One that cannot be read
+// is not empty.
+func (v *Vault) emptyLocked() bool {
+	files, err := os.ReadDir(v.dir)
+
+	return len(files) == 0 && (err == nil || errors.Is(err, os.ErrNotExist))
 }
 
 // cleanTempsLocked removes the temporary files of writes that did not end
@@ -507,6 +555,24 @@ func (v *Vault) replaceLocked(name string, raw []byte) error {
 	}
 
 	return os.Rename(tmp.Name(), filepath.Join(v.dir, name))
+}
+
+// dropOrphanLocked removes the identity that the key in use, which has just
+// sealed the token, does not open: it is of a login that this one replaces, and
+// the files of the vault never need two keys.
+func (v *Vault) dropOrphanLocked() {
+	if s, ok := v.sealer.(interface{ KeyMayReturn() bool }); !ok || !s.KeyMayReturn() {
+		return
+	}
+	plain, _, err := v.openLocked(identityFile)
+	clear(plain)
+	if !errors.Is(err, ErrOtherKeyring) {
+		return
+	}
+	v.logf("vault: %s is of a former key, erased", identityFile)
+	if err := v.removeLocked(identityFile); err != nil {
+		v.logf("vault: it could not be: %v", err)
+	}
 }
 
 // remove deletes name; none is no error.
