@@ -64,6 +64,14 @@ const (
 	TransferFailedNotice = "Votre transfert n'a pas pu être envoyé. Ouvrez Retyc pour en savoir plus."
 )
 
+// MaxDropped bounds the files and folders dropped at once, the content of a
+// folder not counted: far over what a person selects.
+const MaxDropped = 50_000
+
+// TooManyDroppedNotice says that a drop over MaxDropped was refused as a whole:
+// a transfer without some of its files would mislead.
+const TooManyDroppedNotice = "Trop d'éléments déposés à la fois : aucun n'a été ajouté. Déposez plutôt leur dossier."
+
 // ShutdownReasonSending is what Windows shows while the agent holds the end
 // of the session to cancel a send cleanly.
 const ShutdownReasonSending = "Un transfert Retyc est en cours d'envoi…"
@@ -194,6 +202,12 @@ func ShowsTransfer(st agent.Status) bool {
 	}
 
 	return false
+}
+
+// TakesDrop reports whether the transfer screen is the one of st and overlay,
+// and can take files.
+func TakesDrop(st agent.Status, overlay Overlay, tr transfer.Snapshot) bool {
+	return overlay == TransferOverlay && ShowsTransfer(st) && tr.Phase == transfer.Editing
 }
 
 // AsksToQuit reports whether quitting now would lose something of the
