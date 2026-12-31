@@ -528,7 +528,7 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 
 | OS | Point d'entrée | Statut |
 |---|---|---|
-| Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher plus d'options » sous Windows 11 | Premier |
+| Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher d'autres options » sous Windows 11 | Premier |
 | Linux | Nautilus, Dolphin, Caja ; « Ouvrir avec » ailleurs | Ensuite |
 | macOS | Action rapide du Finder | Placeholder qui compile, non publié |
 

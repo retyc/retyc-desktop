@@ -694,7 +694,7 @@ func settingsFields(defaultSpool string) []FieldSpec {
 		{
 			Key: "desktop.explorer_menu", Section: "general", Kind: KindBool,
 			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
-			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher plus d'options ».",
+			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher d'autres options ».",
 		},
 		{
 			mountOnly: true,
