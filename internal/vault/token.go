@@ -76,7 +76,7 @@ func (v *Vault) LoadToken() (*oauth2.Token, error) {
 	}
 	b := v.binding()
 	if !b.accepts(&tok) {
-		v.logf("vault: the stored login is for another API, erased")
+		v.logf("vault: the stored login is not known to be for this API, erased")
 		if err := v.removeLocked(tokenFile); err != nil {
 			v.logf("vault: it could not be: %v", err)
 		}
