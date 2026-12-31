@@ -6,8 +6,8 @@ toolchain go1.27.5
 
 require (
 	filippo.io/age v1.3.2
-	github.com/retyc/retyc-cli v1.7.3
-	github.com/retyc/retyc-cli/core v1.7.3
+	github.com/retyc/retyc-cli v1.7.5
+	github.com/retyc/retyc-cli/core v1.7.5
 	github.com/tc-hib/winres v0.3.1
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/winfsp/cgofuse v1.6.0
@@ -37,7 +37,3 @@ require (
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/image v0.45.0 // indirect
 )
-
-replace github.com/retyc/retyc-cli => /home/triplestack/dev/RETYC/retyc_cli
-
-replace github.com/retyc/retyc-cli/core => /home/triplestack/dev/RETYC/retyc_cli/core

@@ -179,7 +179,7 @@ c'est là que la CLI pose le plus de problèmes.
 **État au 2026-11-20 : réalisé et fusionné sur `master`** de `retyc-cli` (commit
 `b077a3bf73323a5e064b588c18bc01ce8656e6a0`, PR #104). Depuis, le
 cœur est un module à part, `github.com/retyc/retyc-cli/core`, étiqueté avec la CLI : le
-client épingle la version `v1.7.3`.
+client épingle la version `v1.7.5`.
 `internal/` est devenu `pkg/`, puis `core/` (sauf `pkg/dav`) ; la section « Core module
 (`core/`) » du `CLAUDE.md` de `retyc-cli` décrit les règles et les points d'entrée (`pkg/dav`, `core/diag`,
 `auth.SetTokenStore`, `service.SetIdentityCache`, `auth.Watch`) : c'est la référence
@@ -545,5 +545,5 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 ### 14.4 Dossiers **[décidé]**
 
 L'arborescence est conservée comme dans l'application web : le chemin relatif est
-chiffré dans `name_enc`. `SendTransfer` ne le permet pas dans la v1.7.3 du cœur : ajout
-demandé à `retyc-cli` le 2026-12-30. D'ici là, seuls les fichiers simples sont envoyés.
+chiffré dans `name_enc`. `SendTransfer` le permet depuis la v1.7.5 du cœur (ajout demandé
+à `retyc-cli` le 2026-12-30) : fichiers et dossiers sont envoyés.
