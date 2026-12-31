@@ -40,7 +40,7 @@ var consts = &fuseConsts{
 		fusefs.ENOTDIR: fuse.ENOTDIR, fusefs.EISDIR: fuse.EISDIR, fusefs.EINVAL: fuse.EINVAL,
 		fusefs.ENOSPC: fuse.ENOSPC, fusefs.EROFS: fuse.EROFS, fusefs.ENAMETOOLONG: fuse.ENAMETOOLONG,
 		fusefs.ENOTEMPTY: fuse.ENOTEMPTY, fusefs.ENOTSUP: fuse.ENOTSUP, fusefs.EINTR: fuse.EINTR,
-		fusefs.ENOTCONN: fuse.ENOTCONN,
+		fusefs.ENOTCONN: fuse.ENOTCONN, fusefs.EMFILE: fuse.EMFILE,
 	},
 	eio:      fuse.EIO,
 	oAccMode: fuse.O_ACCMODE, oRdOnly: fuse.O_RDONLY, oAppend: fuse.O_APPEND, oTrunc: fuse.O_TRUNC, oExcl: fuse.O_EXCL,

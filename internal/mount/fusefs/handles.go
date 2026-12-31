@@ -23,6 +23,19 @@ type handle struct {
 	writable, appends bool
 }
 
+// maxHandles caps the files open at once: far more than programs open, few
+// enough for a program that leaks them not to exhaust the memory.
+const maxHandles = 16384
+
+// full reports whether no more file may be opened. It is asked before an open
+// has any effect; opens running together may go a little over.
+func (f *FS) full() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return len(f.handles) >= maxHandles
+}
+
 // addHandle registers h and returns its number.
 func (f *FS) addHandle(h *handle) uint64 {
 	f.mu.Lock()
@@ -46,6 +59,9 @@ func (f *FS) handleOf(fh uint64) *handle {
 // written here, otherwise the version the file has now (close-to-open: the
 // node is looked up at each open).
 func (f *FS) Open(p string, flags int) (Errno, uint64) {
+	if f.full() {
+		return EMFILE, NoHandle
+	}
 	for range maxAttempts {
 		e, fh, err := f.open(p, flags)
 		if !errors.Is(err, errStale) {
@@ -96,6 +112,9 @@ func (f *FS) open(p string, flags int) (Errno, uint64, error) {
 // exists, in any case, is opened and emptied, unless FlagExcl (EEXIST, which
 // is what WinFsp asks: O_CREAT|O_EXCL; of two creations racing, one wins).
 func (f *FS) Create(p string, flags int, _ uint32) (Errno, uint64) {
+	if f.full() {
+		return EMFILE, NoHandle
+	}
 	for range maxAttempts {
 		e, fh, err := f.create(p, flags)
 		if !errors.Is(err, errStale) {
@@ -280,7 +299,7 @@ func targetStat(t target) Stat {
 }
 
 func nodeStat(n vfs.Node) Stat {
-	st := Stat{Perm: filePerm, Size: n.Size, Mtime: n.ModTime, Birthtime: n.CreatedAt}
+	st := Stat{Perm: filePerm, Size: max(n.Size, 0), Mtime: n.ModTime, Birthtime: n.CreatedAt}
 	if n.Type == vfs.TypeDir {
 		st.Dir, st.Perm, st.Size = true, dirPerm, 0
 	}

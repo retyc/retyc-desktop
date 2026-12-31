@@ -98,7 +98,7 @@ type Statfs struct {
 // FS is the filesystem. It is safe for concurrent use: a FUSE layer calls it
 // from several threads.
 type FS struct {
-	tree *vfs.FS
+	tree boundedTree
 	opts Options
 	// ctx is the context of every request to the API: it ends with Shutdown.
 	ctx    context.Context
@@ -129,7 +129,7 @@ func New(tree *vfs.FS, opts Options) *FS {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &FS{
-		tree:    tree,
+		tree:    boundedTree{tree},
 		opts:    opts,
 		ctx:     ctx,
 		cancel:  cancel,

@@ -1,6 +1,7 @@
 package winfsp
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ func windowsConsts() *fuseConsts {
 			fusefs.EBUSY: 16, fusefs.EEXIST: 17, fusefs.EXDEV: 18, fusefs.ENOTDIR: 20, fusefs.EISDIR: 21,
 			fusefs.EINVAL: 22, fusefs.ENOSPC: 28, fusefs.EROFS: 30, fusefs.ENAMETOOLONG: 38,
 			fusefs.ENOTEMPTY: 41, fusefs.ENOTSUP: 129, fusefs.EINTR: 4, fusefs.ENOTCONN: 126,
+			fusefs.EMFILE: 24,
 		},
 		eio:      5,
 		oAccMode: 0x3, oRdOnly: 0, oAppend: 0x8, oTrunc: 0x200, oExcl: 0x400,
@@ -77,6 +79,9 @@ func TestStatOf(t *testing.T) {
 	if f.mode != 0o100700 || f.nlink != 1 || f.size != 1000 || f.blocks != 2 || !f.mtime.Equal(mtime) ||
 		!f.btime.Equal(mtime) {
 		t.Fatalf("file stat = %+v", f)
+	}
+	if huge := c.statOf(&fusefs.Stat{Size: math.MaxInt64}, now); huge.blocks != math.MaxInt64/512+1 {
+		t.Fatalf("blocks of a huge file = %d", huge.blocks)
 	}
 	d := c.statOf(&fusefs.Stat{Dir: true, Perm: 0o700}, now)
 	if d.mode != 0o040700 || d.nlink != 2 || !d.mtime.Equal(now) {
