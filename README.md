@@ -59,10 +59,53 @@ The drive is off by default. Set the environment variable
 `RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
 then needs WinFsp installed on the machine.
 
+## Verify a download
+
+The Windows installer and executables are not signed, and the ad hoc signature of the macOS
+application names nobody. What vouches for a download is the checksum file of its release,
+`retyc-desktop_sha256_checksums.txt`, signed by the release workflow of this repository. Install
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3, then download from the
+same [release](https://github.com/retyc/retyc-desktop/releases) your file, the checksum file and
+`retyc-desktop_sha256_checksums.txt.sigstore.json`. In the commands below, replace `vX.Y.Z` with the
+tag of that release: cosign then also refuses the files of another one.
+
+Windows (PowerShell), for the installer (the archives are `retyc-desktop-windows-amd64.zip` and
+`retyc-desktop-windows-arm64.zip`):
+
+```powershell
+$version = "vX.Y.Z"
+$file = "retyc-desktop-windows-amd64.msi"
+
+cosign verify-blob retyc-desktop_sha256_checksums.txt `
+  --bundle retyc-desktop_sha256_checksums.txt.sigstore.json `
+  --certificate-identity "https://github.com/retyc/retyc-desktop/.github/workflows/release.yml@refs/tags/$version" `
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+# Only after "Verified OK". Must print True.
+$line = Select-String -Path retyc-desktop_sha256_checksums.txt -SimpleMatch "  $file"
+(Get-FileHash $file -Algorithm SHA256).Hash -eq $line.Line.Split(" ")[0]
+```
+
+macOS:
+
+```bash
+version=vX.Y.Z
+
+cosign verify-blob retyc-desktop_sha256_checksums.txt \
+  --bundle retyc-desktop_sha256_checksums.txt.sigstore.json \
+  --certificate-identity "https://github.com/retyc/retyc-desktop/.github/workflows/release.yml@refs/tags/$version" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" &&
+grep '  retyc-desktop-macos-universal.dmg$' retyc-desktop_sha256_checksums.txt | shasum -a 256 -c -
+```
+
+It must print `Verified OK`, then `retyc-desktop-macos-universal.dmg: OK`. Do not open a file that
+fails either check.
+
 ## Install on macOS
 
-macOS 13 or later, Intel or Apple Silicon. Open the `.dmg` and drag Retyc to Applications. The
-releases are not signed by an Apple developer account yet, so macOS blocks the first opening:
+macOS 13 or later, Intel or Apple Silicon. [Verify the download](#verify-a-download), then open
+the `.dmg` and drag Retyc to Applications. The releases are not signed by an Apple developer account
+yet, so macOS blocks the first opening:
 
 1. Open Retyc, and close the message that it cannot be opened.
 2. In System Settings > Privacy & Security, click "Open Anyway" next to Retyc.
