@@ -5,8 +5,9 @@
   It installs for the current user, without administrator rights: the agent
   in %LOCALAPPDATA%\Programs\Retyc and a shortcut in the Start menu. The agent
   itself registers its start with the session and its item in the menu of
-  Explorer, after its settings; "uninstall" (below) takes them back. The data
-  of the agent (%LOCALAPPDATA%\Retyc) stays after an uninstallation.
+  Explorer, after its settings; "uninstall" (below) takes them back, ends the
+  login and removes the data of the agent (%LOCALAPPDATA%\Retyc) but its
+  settings, config.yaml.
 
   Never change UpgradeCode: it is what makes a version replace another one.
 -->

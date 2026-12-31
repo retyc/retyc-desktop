@@ -11,8 +11,8 @@ import (
 // printVersion prints the version on the standard output.
 func printVersion(version string) { printTo(os.Stdout, version) }
 
-// unregister does nothing: the agent registers itself on Windows only.
-func unregister() int { return 0 }
+// uninstall does nothing: the agent runs on Windows only.
+func uninstall() int { return 0 }
 
 // run explains that the agent runs on Windows only so far: macOS and Linux
 // come with lots 4 and 5 of the spec.

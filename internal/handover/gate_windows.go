@@ -14,7 +14,7 @@ import (
 
 // What Wails names after the unique ID of its single instance, and the message
 // it takes (pkg/application/single_instance_windows.go, pkg/w32/window.go,
-// v3.1.0). Check them when Wails changes: when they no longer match, a second
+// v3.2.0). Check them when Wails changes: when they no longer match, a second
 // launch times out and says so.
 const (
 	wailsPrefix      = "wails-app-"

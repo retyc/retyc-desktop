@@ -512,7 +512,11 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
   revient sur les décisions du 2026-11-20, § 1, § 8.5 et § 12).
 - Installeur **[décidé, 2026-12-31]** : un MSI par utilisateur (`packaging/windows`,
   construit par wixl), x64 seulement, sans WinFsp. Il n'est pas signé tant que le
-  certificat manque. La désinstallation garde `%LOCALAPPDATA%\Retyc`.
+  certificat manque.
+- Désinstallation **[décidé, 2026-12-31]** : elle révoque le jeton côté serveur (10 s au
+  plus, sans bloquer hors ligne), puis efface le coffre, le spool, les données du
+  WebView2, les journaux et l'état. Seul `config.yaml` reste, sans secret. Une mise à
+  jour n'efface rien.
 
 ### 14.2 Parcours d'envoi **[décidé]**
 

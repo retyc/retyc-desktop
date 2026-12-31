@@ -44,8 +44,9 @@ The Windows agent builds without cgo (Wails v3). It needs the WebView2 runtime
 The installer needs no administrator rights: it puts the agent in
 `%LOCALAPPDATA%\Programs\Retyc` with a shortcut in the Start menu, replaces an
 older version (closing the agent and starting it again), and starts the agent
-unless it runs silently (`msiexec /i <file> /qn`). Uninstalling keeps the data
-of the agent (below). It does not install WinFsp.
+unless it runs silently (`msiexec /i <file> /qn`). Uninstalling ends the login on
+the server when it can be reached, and removes the data of the agent (below) but
+`config.yaml`; an update keeps everything. It does not install WinFsp.
 
 The drive is off by default. Set the environment variable
 `RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
@@ -55,8 +56,9 @@ then needs WinFsp installed on the machine.
 
 `retyc-desktop.exe --send <path>...` opens a transfer with these files and
 folders, in the running agent when there is one: it is what « Envoyer avec
-Retyc » runs. `--uninstall` removes that menu item and
-the start with the session, then exits: the uninstaller runs it.
+Retyc » runs. `--uninstall` removes that menu item, the
+start with the session, the login and the files of the agent but `config.yaml`,
+then exits: the uninstaller runs it.
 
 ## Files of the agent (Windows)
 

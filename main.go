@@ -5,10 +5,10 @@
 // Its arguments: --version prints the version; --autostart is the launch at
 // session start (autostart.Flag), which starts without its window; --send opens
 // a transfer with the paths that follow it (transfer.Flag), in the agent that
-// already runs if any; --uninstall removes what the agent registered in
-// Windows (its start with the session, « Envoyer avec Retyc ») and exits. Any other argument is ignored: Windows
-// starts the agent with its own ones (a notification clicked while it does not
-// run adds -Embedding).
+// already runs if any; --uninstall removes what the agent leaves for the user
+// (what it registered in Windows, its login and its files but the settings) and
+// exits. Any other argument is ignored: Windows starts the agent with its own
+// ones (a notification clicked while it does not run adds -Embedding).
 package main
 
 import (
@@ -33,7 +33,7 @@ func main() {
 
 			return
 		case uninstallFlag:
-			os.Exit(unregister())
+			os.Exit(uninstall())
 		}
 	}
 	os.Exit(run(launch{hidden: !send && autostart.Requested(options), send: send, paths: paths, dir: dir}))

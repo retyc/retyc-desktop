@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log"
@@ -262,14 +263,64 @@ func setExplorerMenu(enabled bool, logger *log.Logger) error {
 	return err
 }
 
-// unregister removes what the agent registered for the user, for the
-// uninstaller: its start with the session and « Envoyer avec Retyc ».
-func unregister() int {
-	if err := errors.Join(autostart.Disable(), explorer.Disable()); err != nil {
+// uninstall removes what the agent leaves for the user, for the uninstaller:
+// its start with the session, « Envoyer avec Retyc », its login, on the server
+// too, and its files but the settings.
+func uninstall() int {
+	err := errors.Join(autostart.Disable(), explorer.Disable())
+	paths, perr := settings.DefaultPaths()
+	if perr != nil {
+		return 1
+	}
+	cfg, cerr := settings.Load(paths.Config())
+	if cerr == nil {
+		// Unreadable settings do not tell which server the login is for.
+		revokeLogin(paths, cfg)
+	}
+	// The WebView2 of an agent that was just closed holds its files a moment.
+	for try := 0; ; try++ {
+		eerr := paths.Erase(cfg.Mount.SpoolDir)
+		if eerr == nil {
+			break
+		}
+		if try == eraseTries {
+			err = errors.Join(err, eerr)
+
+			break
+		}
+		time.Sleep(eraseWait)
+	}
+	if err != nil {
 		return 1
 	}
 
 	return 0
+}
+
+// What uninstall waits for at most: the server, then the files.
+const (
+	uninstallRevokeTimeout = 10 * time.Second
+	eraseTries             = 10
+	eraseWait              = 500 * time.Millisecond
+)
+
+// revokeLogin ends the stored login on the server, if it can be reached: the
+// uninstallation goes on without it.
+func revokeLogin(paths settings.Paths, cfg settings.Config) {
+	diag.SetOutput(io.Discard)
+	if api.InitTLSRoots() != nil {
+		return
+	}
+	sealer, err := vault.DefaultSealer()
+	if err != nil {
+		return
+	}
+	backend := session.New(session.Config{
+		APIURL: cfg.API.BaseURL, UserAgent: buildinfo.UserAgent(), Vault: vault.New(paths.Vault(), sealer),
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), uninstallRevokeTimeout)
+	defer cancel()
+	_ = backend.RevokeStored(ctx)
 }
 
 // fatalBox shows an error the agent cannot start with: a release build has
