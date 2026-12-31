@@ -50,7 +50,7 @@ Anti-objectifs (échec même si « ça marche ») :
   déchiffré sur le disque du poste n'est pas un anti-objectif : le poste appartient à
   l'utilisateur, et la synchronisation visée à terme l'impose ; voir § 12.)
 - Un utilisateur qui doit ouvrir un terminal, éditer un fichier ou modifier le registre.
-- Un serveur local (s'il en existe un, par exemple un repli WebDAV sous macOS)
+- Un serveur local (s'il en existe un)
   accessible sans authentification par un autre compte de la machine.
 
 ## 3. Ce qui existe dans `retyc-cli` (constaté le 2026-11-20)
@@ -132,7 +132,7 @@ Façon d'obtenir le cœur métier :
   | OS | Principal | Repli |
   |---|---|---|
   | Windows | WinFsp, embarqué dans l'installeur (droits admin) | Aucun : WebDAV abandonné comme montage **[décidé, 2026-11-20]** |
-  | macOS | FUSE-T (sans extension noyau) | WebDAV local **[à vérifier]** : les mesures Windows (§ 8.4) invitent à le requalifier avant de s'y fier |
+  | macOS | Aucun : pas de lecteur **[décidé, 2026-12-31]** (§ 15) | — |
   | Linux | FUSE (pilote existant) | — |
 
   Windows **[décidé, 2026-11-20]** : pas de repli pour un poste sans droits admin ;
@@ -145,7 +145,7 @@ Façon d'obtenir le cœur métier :
   sur `vfs`. Il s'inspire de la façon dont `pkg/dav` projette les chemins sur `vfs`
   (un dossier par dataroom) et suit les règles de `retycfs` : pas de cache de
   données, écritures par `vfs.Spool`, table d'erreurs unique. cgofuse vise aussi
-  macOS (FUSE-T) et Linux : piste possible pour les lots 4 et 5, **[à vérifier]**.
+  Linux : piste possible pour le lot 5, **[à vérifier]**.
 
 - **Un seul lecteur, un dossier par dataroom [proposé]** (c'est ce qu'expose déjà
   l'adaptateur WebDAV de la CLI).
@@ -166,7 +166,7 @@ lots 0 et 1, détaillés ici.
 | 1 | Socle sous Windows : agent, connexion, coffre, lecteur via WinFsp (cgofuse), installeur par machine signé embarquant WinFsp **[décidé, 2026-11-20]** |
 | 2 | *Fusionné dans le lot 1* (ancien « adaptateur WinFsp ») ; numéro conservé pour ne pas décaler les références des lots suivants |
 | 3 | Menu contextuel et transferts (§ 14) ; prioritaire sur le lecteur **[décidé, 2026-12-30]** |
-| 4 | macOS (FUSE-T, trousseau, notarisation) |
+| 4 | macOS : transferts seulement, sans lecteur **[décidé, 2026-12-31]** (§ 15) |
 | 5 | Linux desktop (FUSE existant, Secret Service, intégration au bureau) |
 
 Le lot 1 écrit donc l'adaptateur WinFsp en même temps que le reste de la chaîne
@@ -295,7 +295,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   | OS | Coffre | Lot |
   |---|---|---|
   | Windows | Clé non exportable liée au TPM qui enveloppe l'identité ; repli DPAPI (portée utilisateur) sans TPM | 1 |
-  | macOS | Trousseau, accès réservé à l'application signée | 4 |
+  | macOS | Trousseau, accès réservé à l'application signée (§ 15.2) | 4 |
   | Linux | Secret Service (GNOME Keyring, KWallet) | 5 |
 
 - À côté de l'identité, l'agent garde l'ID de la clé, sa clé publique et **l'empreinte
@@ -405,9 +405,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   (go-fuse, Linux) sert de référence de comportement, pas de code à porter tel quel.
   Plus de choix automatique WinFsp / WebDAV : WinFsp est le seul montage Windows.
 - **Lot 3 — menu contextuel et transferts** : parcours défini le 2026-12-30, voir § 14.
-- **Lot 4 — macOS** : FUSE-T, trousseau, notarisation, action rapide du Finder.
-  Adaptateur à choisir entre un pilote dédié et `cgofuse` (déjà utilisé pour
-  WinFsp) **[à vérifier]** ; repli WebDAV à requalifier (§ 5).
+- **Lot 4 — macOS** : transferts seulement, défini le 2026-12-31, voir § 15.
 - **Lot 5 — Linux desktop** : pilote FUSE existant, Secret Service, action `.desktop`.
   `cgofuse` serait une alternative au pilote go-fuse **[à vérifier]** ; la bascule
   n'est pas nécessaire, le pilote existant fonctionne.
@@ -457,12 +455,12 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   qui embarque le MSI de WinFsp est acceptable (précédemment : installation par
   utilisateur sans droits admin).
 - **Adaptateur WinFsp [proposé].** `github.com/winfsp/cgofuse` (MIT, sans cgo sous
-  Windows) sur `vfs`, selon § 5 et § 8.4 ; extension possible à macOS et Linux
-  (lots 4 et 5) **[à vérifier]**.
+  Windows) sur `vfs`, selon § 5 et § 8.4 ; extension possible à Linux
+  (lot 5) **[à vérifier]**.
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
   `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
   libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
-  installeur, et les conditions de redistribution de FUSE-T (lot 4).
+  installeur.
 - **Version minimale côté API [décidé].** Le client graphique est un client distinct
   pour le backend, avec son propre minimum. Il s'annonce par son propre `User-Agent`
   (nom et version du client graphique, pas ceux de la CLI). Voir § 13.
@@ -542,17 +540,56 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 |---|---|---|
 | Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher d'autres options » sous Windows 11 | Premier |
 | Linux | Nautilus, Dolphin, Caja ; « Ouvrir avec » ailleurs | Ensuite |
-| macOS | Action rapide du Finder | Placeholder qui compile, non publié |
+| macOS | Service du Finder (§ 15.3) | En cours **[décidé, 2026-12-31]** |
 
 - Le code commun (envoi, états, page de la fenêtre) ne dépend d'aucun OS.
 - Windows lance un processus par élément sélectionné : l'agent les regroupe dans une
   seule fenêtre.
 - Premier niveau du menu de Windows 11 : extension signée, après le certificat (§ 12).
-- Linux : Wails y demande cgo, GTK 4 et WebKitGTK 6 ; coffre Secret Service à écrire.
-- macOS : pas de Mac disponible à ce jour ; la diffusion demandera un compte Apple Developer.
+- Linux : Wails y demande GTK 4 et WebKitGTK 6 (cgo, ou le tag `purego` **[à vérifier]**) ; coffre Secret Service à écrire.
+- macOS : développé sur une VM Intel ; voir § 15.
 
 ### 14.4 Dossiers **[décidé]**
 
 L'arborescence est conservée comme dans l'application web : le chemin relatif est
 chiffré dans `name_enc`. `SendTransfer` le permet depuis la v1.7.5 du cœur (ajout demandé
 à `retyc-cli` le 2026-12-30) : fichiers et dossiers sont envoyés.
+
+## 15. Lot 4 — macOS (2026-12-31)
+
+Cette section prévaut sur les précédentes en cas de contradiction.
+
+### 15.1 Périmètre **[décidé]**
+
+- Transferts seulement : connexion, envoi, transferts envoyés et reçus, réglages, icône
+  dans la barre des menus. Pas de lecteur : ni FUSE-T, ni WebDAV, ni extension noyau, ni
+  droits admin. `RETYC_DESKTOP_MOUNT` y est sans effet.
+- Le code commun de l'interface et du lancement est partagé avec Windows ; seul ce qui
+  parle au système est écrit par OS.
+
+### 15.2 Socle **[proposé]**
+
+| Élément | Choix |
+|---|---|
+| Interface | Wails sans cgo (tag `purego`), qui compile depuis Linux ; son exécution est **[à vérifier]** sur la VM. Repli : cgo, construit sur un runner macOS |
+| Coffre | Clé AES aléatoire dans le Trousseau, qui scelle les fichiers du coffre existant |
+| Instance unique | LaunchServices, et un verrou de fichier pour les lancements directs |
+| Démarrage automatique | `SMAppService` (macOS 13 et suivants) ; reconnaître ce lancement, qui reste masqué, est **[à vérifier]** |
+| Fichiers reçus | Attribut `com.apple.quarantine`, équivalent du marquage fait sous Windows |
+
+### 15.3 Finder **[proposé]**
+
+« Envoyer avec Retyc » est un Service déclaré par l'application (`NSServices`) : rien à
+installer à part, et toute la sélection arrive en une fois. Il s'active dans les Réglages
+Système : le réglage équivalent de l'agent est masqué. Son emplacement dans le menu
+contextuel est **[à vérifier]**.
+
+### 15.4 Diffusion **[proposé]**
+
+- Application universelle (Intel et Apple Silicon) dans un `.dmg`, signée et notarisée. Il
+  faut un compte Apple Developer, nécessaire avant la première diffusion, pas avant.
+- Sans cette signature, Gatekeeper bloque l'application téléchargée, et le Trousseau peut
+  redemander l'accès à chaque mise à jour.
+- Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
+  les secrets.
+- La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.
