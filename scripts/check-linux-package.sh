@@ -242,6 +242,12 @@ timeout 60 retyc-desktop || fail "a second launch failed"
 : >"$HOME/a file"
 timeout 60 retyc-desktop --send "$HOME/a file" || fail "a launch with a file failed"
 ! gone || fail "the agent ended at a second launch"
+# From a terminal inside a snap: another runtime directory, so another lock.
+mkdir -m 700 "$run/snap"
+XDG_RUNTIME_DIR=$run/snap timeout 60 retyc-desktop || fail "a launch with another runtime directory was not handed over"
+! XDG_RUNTIME_DIR=$run/snap timeout 60 retyc-desktop --uninstall || fail "--uninstall did not refuse under a running agent"
+[ "$(pgrep -c -x -u "$(id -u)" retyc-desktop)" = 1 ] || fail "not one agent"
+! gone || fail "the agent ended at these launches"
 
 # Root installs the package again, under the agent that runs.
 : >"$run/running"

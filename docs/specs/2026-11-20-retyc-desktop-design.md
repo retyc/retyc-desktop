@@ -681,7 +681,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 |---|---|
 | Interface | Wails sans cgo (tag `purego`, `CGO_ENABLED=0`) : GTK 4 et WebKitGTK 6.0 sont chargés à l'exécution. Le tag est obligatoire pour toutes les commandes Go sous Linux |
 | Coffre | Clé AES aléatoire dans le Secret Service (GNOME Keyring, oo7, KWallet), qui scelle les fichiers du coffre. Jamais de secret en clair : sans Secret Service, rien n'est enregistré |
-| Instance unique | Un verrou de fichier, et D-Bus pour passer la demande à l'agent lancé |
+| Instance unique | Le nom `com.retyc.desktop.Agent` sur le bus de session fait foi, même quand deux lancements ne voient pas le même `XDG_RUNTIME_DIR` (terminal d'un snap). Un verrou de fichier, dans `/run/user/<uid>`, sert aussi sans bus. D-Bus passe la demande à l'agent lancé |
 | Démarrage automatique | `~/.config/autostart/com.retyc.desktop.desktop` |
 | Données | `~/.local/share/retyc-desktop` |
 | Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout |
@@ -702,7 +702,8 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 | Autres | « Ouvrir avec », par une entrée masquée des menus d'applications |
 
 - L'extension lance l'agent dans une portée systemd à part, pour qu'il survive au
-  gestionnaire de fichiers (constaté avec Nautilus).
+  gestionnaire de fichiers (constaté avec Nautilus). Si `systemd-run` échoue, elle le lance
+  directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
 - « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
   `application/octet-stream`. Sur un système sans application pour l'un de ces types, le
   bureau peut choisir Retyc par défaut : il ouvre alors un transfert, sans rien envoyer.
