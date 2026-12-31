@@ -1110,3 +1110,15 @@ func TestTransferClientTakesTheSettingsInForce(t *testing.T) {
 		mu.Unlock()
 	}
 }
+
+func TestRevokeStoredUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	e := newEnv(t, newFakeIDP(t), vault.New(dir, newSealer(t)))
+	e.login(t)
+	if err := os.WriteFile(filepath.Join(dir, "token.sealed"), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.backend.RevokeStored(ctx(t)); err == nil {
+		t.Fatal("an unreadable login was taken for none")
+	}
+}

@@ -344,8 +344,14 @@ func (b *Backend) StartLogin(ctx context.Context) (agent.Login, error) {
 // RevokeStored implements agent.Backend.
 func (b *Backend) RevokeStored(ctx context.Context) error {
 	tok, err := auth.Tokens().Load()
-	if err != nil || tok.RefreshToken == "" {
-		return nil //nolint:nilerr // nothing readable to revoke
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		// A login may be there that cannot be revoked: the caller says so.
+		return fmt.Errorf("revoke: %w", classify(err))
+	case tok.RefreshToken == "":
+		return nil
 	}
 	oidc, err := b.oidcConfig(ctx)
 	if err != nil {

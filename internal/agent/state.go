@@ -149,6 +149,9 @@ const (
 	// ProblemSpool: the folder of the files being written cannot be
 	// created or written (Error): no write could work.
 	ProblemSpool Problem = "spool-dir"
+	// ProblemRevoke: logged out of this machine, but the login could not be
+	// ended on the server, where it may still be valid (Disconnected).
+	ProblemRevoke Problem = "revoke-failed"
 	// ProblemInternal: anything else (Error); trying again may help.
 	ProblemInternal Problem = "internal"
 )
