@@ -10,7 +10,7 @@ LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
 WINDOWS_BUILD := -tags production -ldflags "$(LDFLAGS) -H windowsgui"
 
-.PHONY: all build build-windows build-windows-debug test test-coverage vet lint lint-fix icons winres clean goreleaser
+.PHONY: all build build-windows msi build-windows-debug test test-coverage vet lint lint-fix icons winres clean goreleaser
 
 ## Default target
 all: build
@@ -22,6 +22,14 @@ build:
 ## Build the agent for Windows (amd64), as released
 build-windows:
 	$(WINDOWS_FLAGS) go build $(WINDOWS_BUILD) -o $(BINARY).exe .
+
+## Build the Windows installer (x64), unsigned; needs wixl (apt install wixl)
+msi:
+	mkdir -p dist
+	go run ./scripts/winres -version $(VERSION)
+	$(WINDOWS_FLAGS) go build $(WINDOWS_BUILD) -o dist/$(BINARY).exe .
+	$(MAKE) winres
+	scripts/make-msi.sh $(VERSION) amd64 dist/$(BINARY).exe dist/$(BINARY)-windows-amd64.msi
 
 ## Build the agent for Windows with a console and the Wails debug mode
 ## (devtools in the window, Wails messages on the console)

@@ -100,6 +100,18 @@ func (s *Session) LocalFiles() int {
 	return 0
 }
 
+// Busy implements agent.BusySession.
+func (s *Session) Busy() int {
+	s.mu.Lock()
+	m := s.mounter
+	s.mu.Unlock()
+	if counter, ok := m.(interface{ Busy() int }); ok {
+		return counter.Busy()
+	}
+
+	return 0
+}
+
 // waitStopped waits, within ctx, for m to leave Unmounting, and returns its
 // state.
 func waitStopped(ctx context.Context, m mount.Mounter) mount.State {
@@ -139,7 +151,7 @@ func (s *Session) Unmount(ctx context.Context, force bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.mounter == nil {
-		s.identity, s.key = nil, nil
+		s.forgetKey()
 
 		return mount.ErrNotMounted
 	}
@@ -164,7 +176,8 @@ func (s *Session) Unmount(ctx context.Context, force bool) error {
 		return fmt.Errorf("%w: %w", agent.ErrUnmountFailed, err)
 	}
 	_ = s.tree.Close()
-	s.tree, s.mounter, s.identity, s.key = nil, nil, nil, nil
+	s.tree, s.mounter = nil, nil
+	s.forgetKey()
 	if errors.Is(err, mount.ErrNotMounted) {
 		return err
 	}

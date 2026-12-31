@@ -83,6 +83,12 @@ linters:
 
   exclusions:
     rules:
+      # They hold the French texts of the interface, which `make lint-fix`
+      # would "correct" into English words (transferts, attendent, abandonne).
+      - path: '^(internal/ui/.*|main_windows)\.go$'
+        linters:
+          - misspell
+
       # Tests are long, table-driven and repeat literals on purpose.
       - path: '_test\.go$'
         linters:

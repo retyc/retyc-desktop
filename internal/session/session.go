@@ -38,6 +38,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -175,7 +176,8 @@ func (b *Backend) SetOnSuspect(fn func()) {
 }
 
 // SetOnAccount sets the function called when the e-mail of the account
-// becomes known after the drive may already be mounted (agent.SetAccount).
+// becomes known after the agent may already be Mounted or Ready
+// (agent.SetAccount).
 func (b *Backend) SetOnAccount(fn func(email string)) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -571,6 +573,8 @@ type identityCache struct {
 
 	mu       sync.Mutex
 	want     *api.UserKey
+	lent     *age.HybridIdentity
+	lentID   string
 	loadErr  error
 	storeErr error
 }
@@ -583,6 +587,24 @@ func (c *identityCache) expect(key *api.UserKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.want, c.loadErr, c.storeErr = key, nil, nil
+}
+
+// lend serves the identity id of the key keyID, unlocked by the session, to
+// what the core does outside an unlock (the reception of a transfer), until
+// takeBack. The vault may not hold it, when it could not be stored.
+func (c *identityCache) lend(keyID string, id *age.HybridIdentity) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lentID, c.lent = keyID, id
+}
+
+// takeBack ends the loan of id, not the one of another session.
+func (c *identityCache) takeBack(id *age.HybridIdentity) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lent == id {
+		c.lentID, c.lent = "", nil
+	}
 }
 
 // errs returns the errors of the vault since expect: the core only warns of
@@ -599,6 +621,10 @@ func (c *identityCache) errs() (load, store error) {
 func (c *identityCache) Load(keyID string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.lent != nil && c.lentID == keyID && c.want == nil {
+		// The core checks that it is the one of the active key.
+		return c.lent.String(), nil
+	}
 	if c.want == nil || c.want.ID != keyID {
 		return "", nil
 	}
@@ -660,6 +686,8 @@ type Session struct {
 var (
 	_ agent.Session        = (*Session)(nil)
 	_ agent.AccountSession = (*Session)(nil)
+	_ agent.BusySession    = (*Session)(nil)
+	_ transfer.Receiving   = (*Session)(nil)
 )
 
 // accountTimeout bounds one fetch of the account's e-mail.
@@ -668,6 +696,11 @@ const accountTimeout = 10 * time.Second
 // accountRetries are the waits before the attempts of fetchAccount after the
 // first: the e-mail is only shown, a few tries are enough.
 var accountRetries = []time.Duration{30 * time.Second, 2 * time.Minute}
+
+// TransferClient implements transfer.Session: a client of its own, with the
+// settings in force now (retry), where the one of the session keeps those of
+// the last mount.
+func (s *Session) TransferClient() *api.Client { return s.newClient(s.b.cfg.Settings()) }
 
 // Client returns the API client of the session.
 func (s *Session) Client() *api.Client { return s.client }
@@ -719,6 +752,9 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 	if key == nil {
 		return agent.ErrNoActiveKey
 	}
+	if passphrase == nil && s.holds(key) {
+		return nil
+	}
 	reader := func() (string, error) {
 		if passphrase == nil {
 			return "", agent.ErrNeedPassphrase
@@ -728,8 +764,7 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 	}
 	cache := s.b.cache
 	cache.expect(key)
-	identity, err := service.ResolveUserIdentity(ctx, &config.Config{Keyring: config.KeyringConfig{Enabled: true}},
-		key, reader)
+	identity, err := service.ResolveUserIdentity(ctx, keyConfig(), key, reader)
 	loadErr, storeErr := cache.errs()
 	cache.expect(nil)
 	switch {
@@ -750,15 +785,107 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 	s.mu.Lock()
 	s.identity = identity
 	s.key = &vault.Identity{KeyID: key.ID, PublicKey: key.PublicKey, PrivateKeyEncSHA256: Fingerprint(key)}
+	cache.lend(key.ID, identity)
+	s.mu.Unlock()
+	s.startFetchAccount(ctx)
+
+	return nil
+}
+
+// holds reports whether the session holds the identity of key.
+func (s *Session) holds(key *api.UserKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.identity != nil && s.key != nil && sameKey(s.key, key)
+}
+
+// forgetKey forgets the unlocked key. mu is held.
+func (s *Session) forgetKey() {
+	s.b.cache.takeBack(s.identity)
+	s.identity, s.key = nil, nil
+}
+
+// keyConfig makes the core look for the identity in the identity cache.
+func keyConfig() *config.Config {
+	return &config.Config{Keyring: config.KeyringConfig{Enabled: true}}
+}
+
+// lockedKey answers the core when it asks for the passphrase outside Unlock.
+func lockedKey() (string, error) { return "", agent.ErrNeedPassphrase }
+
+// OpenTransfer implements transfer.Receiving.
+func (s *Session) OpenTransfer(ctx context.Context, id string) (*service.TransferInfoResult, error) {
+	return service.GetTransferInfo(ctx, keyConfig(), s.TransferClient(), id, lockedKey)
+}
+
+// DownloadTransfer implements transfer.Receiving.
+func (s *Session) DownloadTransfer(
+	ctx context.Context, id, dir string, progress service.ProgressFn, onFile func(name string),
+) error {
+	_, err := service.DownloadTransfer(ctx, keyConfig(), s.TransferClient(),
+		service.DownloadTransferParams{ShareID: id, OutputDir: dir, KeepTree: true, OnFile: onFile}, lockedKey, progress)
+
+	return err
+}
+
+// Prepare implements agent.Session. The identity of the vault is compared
+// with the active key and not kept in memory: only a transfer received needs
+// it then (Unlock). One that cannot be read is left where it is, and does not stop the
+// session.
+func (s *Session) Prepare(ctx context.Context) error {
+	key, err := s.activeKey(ctx)
+	if err != nil {
+		return err
+	}
+	if key == nil {
+		// An identity still stored is one of a key that is gone.
+		if err := s.b.ForgetIdentity(); err != nil {
+			s.b.logf("session: the identity of a former key could not be wiped")
+		}
+
+		return agent.ErrNoActiveKey
+	}
+	id, err := s.b.cfg.Vault.LoadIdentity()
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		id = nil
+	case err != nil:
+		s.b.logf("session: the stored identity could not be read")
+		id = nil
+	default:
+		id.Secret = ""
+		if !sameKey(id, key) {
+			if err := s.b.ForgetIdentity(); err != nil {
+				// Still known below: CheckKey reports the change, and the
+				// agent tries to wipe it again.
+				s.b.logf("session: the identity of a former key could not be wiped")
+			} else {
+				id = nil
+			}
+		}
+	}
+	if !s.holds(key) {
+		s.mu.Lock()
+		s.forgetKey()
+		s.key = id
+		s.mu.Unlock()
+	}
+	s.startFetchAccount(ctx)
+
+	return nil
+}
+
+// startFetchAccount fetches the e-mail of the account unless it is known or
+// being fetched. In the background: nothing waits for a display detail.
+func (s *Session) startFetchAccount(ctx context.Context) {
+	s.mu.Lock()
 	fetch := s.account == "" && !s.fetching
 	s.fetching = s.fetching || fetch
 	s.mu.Unlock()
 	if fetch {
-		// In the background: the mount does not wait for a display detail.
 		go s.fetchAccount(context.WithoutCancel(ctx))
 	}
-
-	return nil
 }
 
 // fetchAccount gets the e-mail of the account (GET /user/me), with a few
@@ -854,5 +981,5 @@ func (s *Session) Close() {
 		}
 		s.tree, s.mounter = nil, nil
 	}
-	s.identity, s.key = nil, nil
+	s.forgetKey()
 }

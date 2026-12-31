@@ -1068,3 +1068,36 @@ func TestMountChecksTheSpoolDir(t *testing.T) {
 		t.Fatalf("Mount over a file = %v", err)
 	}
 }
+
+// TestTransferClientTakesTheSettingsInForce changes the retries after the
+// login: the client of the next transfer applies them.
+func TestTransferClientTakesTheSettingsInForce(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer api.Close()
+	e := newEnv(t, newFakeIDP(t), nil)
+	s := e.login(t)
+	s.apiURL = api.URL
+	for _, attempts := range []int{1, 2} {
+		e.cfgMu.Lock()
+		e.cfg.API.Retry = settings.Retry{MaxWait: settings.Duration(10 * time.Second), MaxAttempts: attempts}
+		e.cfgMu.Unlock()
+		mu.Lock()
+		calls = 0
+		mu.Unlock()
+		if err := s.TransferClient().Get(ctx(t), "/user/capabilities/upload", nil); err == nil {
+			t.Fatal("no error from a busy server")
+		}
+		mu.Lock()
+		if calls != attempts {
+			t.Errorf("%d requests with %d attempts", calls, attempts)
+		}
+		mu.Unlock()
+	}
+}

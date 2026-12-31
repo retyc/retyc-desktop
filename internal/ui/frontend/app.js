@@ -2,6 +2,9 @@
 // text comes from Go, internal/ui/view.go) and sends back the actions.
 import { Call, Events } from "/wails/runtime.js";
 import { createSettings } from "./settings.js";
+import { createTransfer } from "./transfer.js";
+import { createSent } from "./sent.js";
+import { createReceived } from "./received.js";
 
 const bridge = "github.com/retyc/retyc-desktop/internal/ui.Bridge";
 const call = (method, ...args) => Call.ByName(`${bridge}.${method}`, ...args);
@@ -11,6 +14,12 @@ const card = $("card");
 const settingsCard = $("settings");
 const passphrase = $("passphrase");
 const settings = createSettings(call);
+const transferCard = $("transfer");
+const transfer = createTransfer(call);
+const sentCard = $("sent");
+const sent = createSent(call);
+const receivedCard = $("received");
+const received = createReceived(call, renderButtons);
 let current = null;
 
 function render(view) {
@@ -24,11 +33,40 @@ function render(view) {
   // The settings screen keeps what is being typed: it is drawn once, when
   // it opens.
   const inSettings = view.screen === "settings";
+  const inTransfer = view.screen === "transfer";
   settingsCard.hidden = !inSettings;
-  document.body.classList.toggle("scroll", inSettings);
+  const inSent = view.screen === "sent";
+  transferCard.hidden = !inTransfer;
+  sentCard.hidden = !inSent;
+  const inReceived = view.screen === "received";
+  receivedCard.hidden = !inReceived;
+  if (!inSent) sent.forget();
+  if (!inReceived) received.forget();
+  document.body.classList.toggle("scroll", inSettings || inTransfer || inSent || inReceived);
   if (inSettings) {
     card.hidden = true;
+    transfer.forget();
     if (screenChanged) settings.open();
+    return;
+  }
+
+  if (inTransfer) {
+    card.hidden = true;
+    transfer.render(view);
+    renderButtons($("t-buttons"), view.buttons);
+    return;
+  }
+  transfer.forget();
+  if (inSent) {
+    card.hidden = true;
+    sent.render(view);
+    renderButtons($("s-buttons"), view.buttons);
+    return;
+  }
+  if (inReceived) {
+    card.hidden = true;
+    received.render(view);
+    renderButtons($("r-buttons"), view.buttons);
     return;
   }
 
@@ -62,14 +100,7 @@ function render(view) {
   }
 
   const buttons = $("buttons");
-  buttons.replaceChildren(...(view.buttons || []).map((b) => {
-    const el = document.createElement("button");
-    el.type = "button";
-    el.textContent = b.label;
-    if (b.primary) el.className = "primary";
-    el.addEventListener("click", () => act(b.id, el));
-    return el;
-  }));
+  renderButtons(buttons, view.buttons);
   if (!view.passphrase && screenChanged) {
     const primary = buttons.querySelector("button.primary");
     if (primary) primary.focus();
@@ -77,10 +108,33 @@ function render(view) {
 
   $("hint").hidden = !view.hint;
   $("hint").textContent = view.hint || "";
+
+  const gear = $("gear");
+  gear.hidden = !view.gear;
+  gear.title = view.gear ? view.gear.label : "";
+  gear.setAttribute("aria-label", gear.title);
+  renderButtons($("footer"), view.footer);
+}
+
+// The buttons are drawn again only when they change: a view that comes during
+// a click (the progress of a send) must not replace the button clicked.
+function renderButtons(container, list) {
+  const key = JSON.stringify(list || []);
+  if (container.dataset.key === key) return;
+  container.dataset.key = key;
+  container.replaceChildren(...(list || []).map((b) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.textContent = b.label;
+    if (b.primary) el.className = "primary";
+    el.addEventListener("click", () => act(b.id, el));
+    return el;
+  }));
 }
 
 async function act(id, el) {
   if (id === "unlock") return unlock();
+  if (id === "transfer-send") return transfer.send();
   if (el) el.disabled = true;
   try {
     await call("Action", id);
@@ -105,6 +159,10 @@ async function unlock() {
   }
 }
 
+$("gear").addEventListener("click", () => {
+  if (current && current.gear) act(current.gear.id, $("gear"));
+});
+
 $("unlock").addEventListener("submit", (e) => {
   e.preventDefault();
   unlock();
@@ -124,7 +182,9 @@ for (const ev of ["mouseup", "mouseleave"]) {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const asked = current && current.sent && current.sent.rows.find((r) => r.question);
   if (current && current.screen === "settings") call("CloseSettings");
+  else if (asked) call("SentAction", "sent-disable-cancel", asked.id);
   else call("Action", "close");
 });
 document.addEventListener("contextmenu", (e) => e.preventDefault());

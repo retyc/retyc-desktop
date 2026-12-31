@@ -26,6 +26,12 @@ builds:
     goarch:
       - amd64
       - arm64
+    # The installer (the msi section of goreleaser is in its Pro version only,
+    # and runs wixl too). It is unsigned until there is a certificate.
+    hooks:
+      post:
+        - cmd: scripts/make-msi.sh {{ .Version }} {{ .Arch }} {{ .Path }} dist/retyc-desktop-windows-amd64.msi
+          output: true
 
 archives:
   - formats: [zip]
@@ -34,6 +40,8 @@ archives:
 checksum:
   name_template: '{{ .ProjectName }}_sha256_checksums.txt'
   algorithm: sha256
+  extra_files:
+    - glob: ./dist/*.msi
 
 # Keyless cosign signature of the checksum file, which covers every archive.
 signs:
@@ -52,6 +60,8 @@ signs:
 # of resetting it to false.
 release:
   prerelease: auto
+  extra_files:
+    - glob: ./dist/*.msi
 
 changelog:
   use: github-native

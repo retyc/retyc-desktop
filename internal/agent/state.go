@@ -24,6 +24,9 @@ const (
 	Locked
 	// Mounted: the drive is there.
 	Mounted
+	// Ready: logged in, without a drive (Options.NoMount). The key may be
+	// locked: nothing the agent does then needs it.
+	Ready
 	// Offline: the API cannot be reached. The drive stays if it was
 	// mounted (its operations fail cleanly); the agent tries again.
 	Offline
@@ -40,6 +43,8 @@ func (s State) String() string {
 		return "locked"
 	case Mounted:
 		return "mounted"
+	case Ready:
+		return "ready"
 	case Offline:
 		return "offline"
 	case Error:
@@ -48,6 +53,10 @@ func (s State) String() string {
 
 	return fmt.Sprintf("State(%d)", int(s))
 }
+
+// settled reports whether the agent runs normally in s: Mounted, or Ready
+// without the drive.
+func (s State) settled() bool { return s == Mounted || s == Ready }
 
 // Activity is what the agent is doing in its state.
 type Activity int
@@ -158,6 +167,9 @@ type Status struct {
 	State    State
 	Activity Activity
 	Problem  Problem
+	// NoMount: the agent runs without the drive (Options.NoMount). It never
+	// changes; the interface leaves out what only concerns the drive.
+	NoMount bool
 	// Drive is the mount point ("R:") while a drive is mounted.
 	Drive string
 	// Login is set while Activity is WaitingLogin.

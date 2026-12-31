@@ -1,18 +1,21 @@
 // Package ui is the interface of the agent: an icon in the notification area
 // with its menu, and one small window for the login, the passphrase, the
-// problems and, once the drive is mounted, the status of the agent. It
+// problems, the status of the agent and the transfers (package transfer). It
 // follows the agent (package agent) and calls it; it holds no state of its
 // own but the confirmation of a logout.
 //
-// This file, the view model, is the same on every platform and holds every
-// text of the interface (French only for now; spec § 5 wants French or
-// English after the language of the system). The glue with Wails is
-// Windows only (app_windows.go).
+// This file and transferview.go, the view model, are the same on every
+// platform and hold every text of the interface (French only for now; spec § 5
+// wants French or English after the language of the system). The glue with
+// Wails is Windows only (app_windows.go).
 package ui
 
 import (
+	"strings"
+
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 // Overlay is a screen of the window that is not a state of the agent: the
@@ -52,6 +55,12 @@ const (
 // there is one.
 func ActionMenuID(id string) (string, bool) {
 	switch id {
+	case ActTransfer:
+		return MenuIDTransfer, true
+	case ActSent:
+		return MenuIDSent, true
+	case ActReceived:
+		return MenuIDReceived, true
 	case ActSettings:
 		return MenuIDSettings, true
 	case ActLogout:
@@ -75,7 +84,8 @@ type Button struct {
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
-	// "message", "status", "settings".
+	// "message", "status", "menu", "settings", "transfer", "sent",
+	// "received".
 	Screen string `json:"screen"`
 	// Tone colours the message: "", "warning", "error", "success".
 	Tone    string `json:"tone"`
@@ -94,6 +104,17 @@ type View struct {
 	Buttons []Button `json:"buttons"`
 	// Hint is a small line at the bottom.
 	Hint string `json:"hint,omitempty"`
+	// Gear is the action of the gear in the corner (status screen).
+	Gear *Button `json:"gear,omitempty"`
+	// Footer holds the discreet actions under everything else (status
+	// screen).
+	Footer []Button `json:"footer,omitempty"`
+	// Transfer is set on the transfer screen.
+	Transfer *TransferView `json:"transfer,omitempty"`
+	// Sent is set on the screen of the sent transfers.
+	Sent *SentView `json:"sent,omitempty"`
+	// Received is set on the screen of the received transfers.
+	Received *ReceivedView `json:"received,omitempty"`
 	// Seq orders the views sent to the page: the answer to its first
 	// request may arrive after an event carrying a newer view.
 	Seq uint64 `json:"seq"`
@@ -103,6 +124,11 @@ type View struct {
 const (
 	appName = "Retyc"
 	tagline = "Vos datarooms chiffrées de bout en bout, directement dans l'Explorateur."
+	// taglineNoMount is the tagline of an agent without the drive.
+	taglineNoMount = "Vos échanges de fichiers, chiffrés de bout en bout."
+
+	// txtReady is the title of the status screen without the drive.
+	txtReady = "Prêt"
 
 	txtLogin         = "Se connecter"
 	txtCancel        = "Annuler"
@@ -128,7 +154,7 @@ const (
 	MenuShowLogin = "Se connecter…"
 	MenuShowLock  = "Saisir la passphrase…"
 	MenuShowError = "Afficher le problème…"
-	// MenuShowStatus opens the status screen while the drive is mounted.
+	// MenuShowStatus opens the status screen (drive mounted, or Ready).
 	MenuShowStatus = "Afficher l'état…"
 	MenuLogout     = "Se déconnecter"
 	MenuQuit       = "Quitter"
@@ -223,8 +249,15 @@ func problemText(p agent.Problem) (title, message string) {
 	return "Un problème est survenu", "Retyc a rencontré une erreur inattendue. Réessayez dans un instant."
 }
 
+// txtSessionEndedNoMount is the message of ProblemSessionEnded without the
+// drive, the only problem worded after it that can happen then.
+const txtSessionEndedNoMount = "Votre session Retyc a pris fin. Reconnectez-vous pour continuer."
+
 // Describe returns what the window shows for st and the overlay.
 func Describe(st agent.Status, overlay Overlay) View {
+	if st.NoMount && overlay == ConfirmLogout {
+		return describeLogoutNoMount()
+	}
 	if v, ok := describeOverlay(overlay); ok {
 		return v
 	}
@@ -237,7 +270,7 @@ func Describe(st agent.Status, overlay Overlay) View {
 
 	switch st.State {
 	case agent.Disconnected:
-		return describeDisconnected(st.Problem)
+		return describeDisconnected(st)
 	case agent.Locked:
 		return describeLocked(st.Problem)
 	case agent.Mounted:
@@ -246,6 +279,8 @@ func Describe(st agent.Status, overlay Overlay) View {
 		}
 
 		return describeMounted(st)
+	case agent.Ready:
+		return describeReady(st)
 	case agent.Offline:
 		v := message("warning", agent.ProblemUnreachable, ActRetry, txtRetry)
 		v.Buttons = append(v.Buttons, Button{ActClose, txtClose, false})
@@ -267,17 +302,48 @@ func describeMounted(st agent.Status) View {
 		Buttons: []Button{
 			{ActOpenDrive, txtOpenDrive, true},
 			{ActOpenRetyc, MenuOpenRetyc, false},
-			{ActSettings, MenuSettings, false},
-			{ActLogout, txtLogout, false},
-			{ActQuit, MenuQuit, false},
 		},
-		Hint: txtStaysInTray,
 	}
+	statusCommon(&v, st)
+
+	return v
+}
+
+// statusCommon adds what both status screens have: the account, the gear of
+// the settings, and the ways out at the bottom.
+func statusCommon(v *View, st agent.Status) {
+	v.Hint = txtStaysInTray
+	v.Gear = &Button{ActSettings, txtSettings, false}
+	v.Footer = []Button{{ActLogout, txtLogout, false}, {ActQuit, MenuQuit, false}}
 	if st.Account != "" {
 		v.Account = "Connecté en tant que " + st.Account
 	}
+}
+
+// describeReady is the status screen without the drive: the account, and
+// the actions of every day.
+func describeReady(st agent.Status) View {
+	v := View{
+		Screen: "status", Tone: "success", Title: txtReady,
+		Message: "Vous êtes connecté à Retyc sur ce poste.",
+		Buttons: []Button{
+			{ActTransfer, MenuNewTransfer, true},
+			{ActTransfers, txtTransfers, false},
+			{ActOpenRetyc, MenuOpenRetyc, false},
+		},
+	}
+	statusCommon(&v, st)
 
 	return v
+}
+
+// describeLogoutNoMount asks whether to log out, without the drive.
+func describeLogoutNoMount() View {
+	return View{
+		Screen: "message", Tone: "warning", Title: "Se déconnecter ?",
+		Message: "Pour utiliser de nouveau Retyc sur ce poste, il faudra vous reconnecter.",
+		Buttons: []Button{{ActLogoutConfirm, txtLogout, true}, {ActLogoutCancel, txtCancel, false}},
+	}
 }
 
 // OverlayLocal marks a logout, remount or exit refused because local files
@@ -374,14 +440,20 @@ func message(tone string, problem agent.Problem, action, label string) View {
 	return View{Screen: "message", Tone: tone, Title: title, Message: msg, Buttons: []Button{{action, label, true}}}
 }
 
-func describeDisconnected(p agent.Problem) View {
+func describeDisconnected(st agent.Status) View {
 	v := View{
 		Screen: "welcome", Title: "Bienvenue sur Retyc", Message: tagline,
 		Buttons: []Button{{ActLogin, txtLogin, true}},
 		Hint:    "La connexion se fait dans votre navigateur.",
 	}
-	if p != agent.NoProblem {
-		title, msg := problemText(p)
+	if st.NoMount {
+		v.Message = taglineNoMount
+	}
+	if st.Problem != agent.NoProblem {
+		title, msg := problemText(st.Problem)
+		if st.NoMount && st.Problem == agent.ProblemSessionEnded {
+			msg = txtSessionEndedNoMount
+		}
 		v.Tone, v.Title, v.Message = "warning", title, msg
 	}
 
@@ -443,7 +515,8 @@ type TrayBadge int
 
 // The tray icons, one per status dot (internal/ui/icons/tray-*.ico).
 const (
-	// BadgeOK: the drive is mounted and all is well (blue, green dot).
+	// BadgeOK: the drive is mounted, or the agent Ready without it, and all
+	// is well (blue, green dot).
 	BadgeOK TrayBadge = iota
 	// BadgeWarn: the user is expected, or the agent is at work (blue,
 	// orange dot).
@@ -467,7 +540,7 @@ func TrayIcon(st agent.Status) TrayBadge {
 		if st.Activity == agent.Idle {
 			return BadgeOff
 		}
-	case agent.Mounted:
+	case agent.Mounted, agent.Ready:
 		if st.Activity == agent.Idle && st.Problem == agent.NoProblem {
 			return BadgeOK
 		}
@@ -484,7 +557,7 @@ func StatusLine(st agent.Status) string {
 	case agent.WaitingLogin:
 		return "Connexion en cours"
 	case agent.Starting:
-		return "Démarriage"
+		return "Démarrage"
 	case agent.Unlocking:
 		return "Déverrouillage"
 	case agent.Mounting:
@@ -500,6 +573,8 @@ func StatusLine(st agent.Status) string {
 		}
 
 		return "Lecteur monté sur " + st.Drive
+	case agent.Ready:
+		return txtReady
 	case agent.Offline:
 		return "Hors ligne"
 	case agent.Locked:
@@ -521,6 +596,10 @@ func MountedNotice(drive string) string {
 	return "Lecteur Retyc monté sur " + drive
 }
 
+// ReadyNotice is the notification of an agent Ready, without the drive,
+// after the user logged in.
+const ReadyNotice = "Retyc est prêt"
+
 // AttentionNotice is the notification of a state that needs the user, when
 // the window opens without being asked (key changed, session ended).
 func AttentionNotice(st agent.Status) string {
@@ -532,7 +611,7 @@ func AttentionNotice(st agent.Status) string {
 // ShowLabel is the label of the menu item that opens the window.
 func ShowLabel(st agent.Status) string {
 	switch {
-	case st.State == agent.Mounted && st.Problem != agent.ProblemFilesOpen:
+	case st.State == agent.Ready, st.State == agent.Mounted && st.Problem != agent.ProblemFilesOpen:
 		return MenuShowStatus
 	case st.State == agent.Disconnected:
 		return MenuShowLogin
@@ -584,9 +663,12 @@ const (
 // MenuSettings is the menu item of the settings.
 const MenuSettings = "Réglages…"
 
+// txtSettings is the title of the settings screen, and the name of the gear.
+const txtSettings = "Réglages"
+
 func settingsLabels() FormLabels {
 	return FormLabels{
-		Title: "Réglages", Save: "Enregistrer", Cancel: "Annuler", Defaults: "Valeurs par défaut",
+		Title: txtSettings, Save: "Enregistrer", Cancel: "Annuler", Defaults: "Valeurs par défaut",
 		Browse: "Parcourir…", AddPattern: "Ajouter un motif", Remove: "Retirer",
 		OpenLogs: "Ouvrir le dossier des journaux", Remount: "Remonter le lecteur maintenant",
 		Later: "Plus tard", ConfirmRelogin: txtConfirmRelogBt,
@@ -610,15 +692,24 @@ func settingsFields(defaultSpool string) []FieldSpec {
 	return []FieldSpec{
 		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: "Lancer au démarriage de Windows"},
 		{
-			Key: "desktop.drive", Section: "general", Kind: KindDrive, Label: "Lettre du lecteur",
+			Key: "desktop.explorer_menu", Section: "general", Kind: KindBool,
+			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
+			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher d'autres options ».",
+		},
+		{
+			mountOnly: true,
+			Key:       "desktop.drive", Section: "general", Kind: KindDrive, Label: "Lettre du lecteur",
 			Hint: "En automatique, Retyc reprend la lettre utilisée la dernière fois quand elle est libre.",
 		},
 		{
-			Key: "mount.read_only", Section: "general", Kind: KindBool, Label: "Lecteur en lecture seule",
+			mountOnly: true,
+			Key:       "mount.read_only", Section: "general", Kind: KindBool, Label: "Lecteur en lecture seule",
 			Hint: "Aucune modification n'est possible depuis le lecteur.",
 		},
 		{
-			Key: "api.concurrency.list", Section: "network", Kind: KindNumber, Label: "Listes de dossiers en parallèle",
+			// Lists datarooms, which only the drive does.
+			mountOnly: true,
+			Key:       "api.concurrency.list", Section: "network", Kind: KindNumber, Label: "Listes de dossiers en parallèle",
 			Hint: conc, Min: 1, Max: settings.MaxConcurrency,
 		},
 		{
@@ -640,35 +731,43 @@ func settingsFields(defaultSpool string) []FieldSpec {
 			Label: "Tentatives quand le service limite le débit", Hint: "De 1 à 100.", Min: 1, Max: settings.MaxRetryAttempt,
 		},
 		{
-			Key: "api.unsafe_write", Section: "network", Kind: KindBool,
+			// A parameter of the dataroom uploads only: a transfer has none.
+			mountOnly: true,
+			Key:       "api.unsafe_write", Section: "network", Kind: KindBool,
 			Label: "Envoi rapide (confirmation avant stockage)",
 			Warning: "Plus rapide sur les petits fichiers, mais un échec de stockage côté serveur n'est jamais " +
 				"signalé : le fichier peut devenir illisible. À éviter pour des documents importants.",
 		},
 		{
-			Key: "cache.ttl", Section: "cache", Kind: KindDuration, Label: "Durée de validité d'un dossier listé",
+			mountOnly: true,
+			Key:       "cache.ttl", Section: "cache", Kind: KindDuration, Label: "Durée de validité d'un dossier listé",
 			Hint: "Au moins 1s. Plus long : moins de requêtes, changements vus plus tard.",
 		},
 		{
-			Key: "cache.max_stale", Section: "cache", Kind: KindDuration,
+			mountOnly: true,
+			Key:       "cache.max_stale", Section: "cache", Kind: KindDuration,
 			Label: "Liste expirée encore affichée pendant sa mise à jour",
 			Hint:  "0 pour désactiver (un dossier ouvert montre toujours l'état du service).",
 		},
 		{
-			Key: "cache.negative_ttl", Section: "cache", Kind: KindDuration,
+			mountOnly: true,
+			Key:       "cache.negative_ttl", Section: "cache", Kind: KindDuration,
 			Label: "Mémoire des noms introuvables", Hint: "0 pour désactiver.",
 		},
 		{
-			Key: "mount.spool_dir", Section: "files", Kind: KindPath, Label: "Dossier des fichiers en cours d'écriture",
+			mountOnly: true,
+			Key:       "mount.spool_dir", Section: "files", Kind: KindPath, Label: "Dossier des fichiers en cours d'écriture",
 			Hint: "Les fichiers y sont déchiffrés le temps de leur envoi.", Placeholder: defaultSpool,
 		},
 		{
-			Key: "mount.drain_timeout", Section: "files", Kind: KindDuration,
+			mountOnly: true,
+			Key:       "mount.drain_timeout", Section: "files", Kind: KindDuration,
 			Label: "Attente des envois au démontage", Hint: "0 : ne pas attendre (les envois en cours sont perdus).",
 		},
 		{
-			Key: "mount.local_files", Section: "files", Kind: KindList, Label: "Fichiers gardés sur ce poste",
-			Hint: "Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par example *.swp. " +
+			mountOnly: true,
+			Key:       "mount.local_files", Section: "files", Kind: KindList, Label: "Fichiers gardés sur ce poste",
+			Hint: "Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par exemple *.swp. " +
 				"Ils sont perdus au démontage. « none » seul : aucun motif.",
 		},
 		{
@@ -678,6 +777,9 @@ func settingsFields(defaultSpool string) []FieldSpec {
 	}
 }
 
+// hintAPINoMount is the hint of api.base_url without the drive.
+const hintAPINoMount = "Changer de service vous déconnecte : il faudra vous reconnecter."
+
 // fieldErrorText words a setting that is not valid.
 func fieldErrorText(e settings.FieldError) string {
 	switch e.Kind {
@@ -686,7 +788,7 @@ func fieldErrorText(e settings.FieldError) string {
 	case settings.ErrNotNumber:
 		return "Un nombre entier."
 	case settings.ErrDurationMin:
-		return "Une durée d'au moins " + e.Min + " (par example 30s, 5m)."
+		return "Une durée d'au moins " + e.Min + " (par exemple 30s, 5m)."
 	case settings.ErrDurationZero:
 		return "0 pour désactiver, ou une durée d'au moins " + e.Min + "."
 	case settings.ErrDurationSpan:
@@ -702,7 +804,7 @@ func fieldErrorText(e settings.FieldError) string {
 	case settings.ErrDrive:
 		return "Automatique, ou une lettre de D: à Z:."
 	case settings.ErrPath:
-		return "Un chemin complet, par example D:\\Retyc\\envois."
+		return "Un chemin complet, par exemple D:\\Retyc\\envois."
 	}
 
 	return "Valeur invalide."
@@ -714,6 +816,8 @@ const (
 	txtSavedRemount   = "Réglages enregistrés. Certains s'appliquent au prochain montage du lecteur."
 	txtConfirmRelogin = "Changer l'adresse du service vous déconnecte de Retyc : le lecteur sera retiré, " +
 		"puis il faudra vous reconnecter et saisir de nouveau votre passphrase. Continuer ?"
+	txtConfirmReloginNoMount = "Changer l'adresse du service vous déconnecte de Retyc : " +
+		"il faudra vous reconnecter. Continuer ?"
 	txtSaveFailed    = "Les réglages n'ont pas pu être enregistrés."
 	txtSpoolUnusable = "Ce dossier ne peut pas être créé, ou n'accepte pas l'écriture."
 	txtSavedOffline  = "Réglages enregistrés. Ceux du montage s'appliqueront quand Retyc sera de nouveau en ligne " +
@@ -726,12 +830,22 @@ const (
 	txtConfirmRelogBt = "Changer de service"
 )
 
+// ConfirmReloginText asks to confirm a change of API, which logs out.
+func ConfirmReloginText(st agent.Status, tr transfer.Snapshot) string {
+	text := strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmRelogin)
+	if st.NoMount {
+		text = strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmReloginNoMount)
+	}
+
+	return text
+}
+
 // describeSettingsOverlay returns the screens of the settings and of the
 // exit.
 func describeSettingsOverlay(overlay Overlay) (View, bool) {
 	switch overlay {
 	case SettingsOverlay:
-		return View{Screen: "settings", Title: "Réglages"}, true
+		return View{Screen: "settings", Title: txtSettings}, true
 	case BusyRemount:
 		return View{
 			Screen: "message", Tone: "warning", Title: "Des fichiers sont ouverts",
@@ -783,7 +897,8 @@ type Reaction struct {
 // ReactTo returns what the interface does when the agent moves from before
 // to st: a window on screen stays (it shows the status once the drive is
 // mounted); a drive mounted after the user typed the passphrase and closed
-// the window is told by a notification; a state that needs the user opens
+// the window is told by a notification, and so is a login that ends Ready,
+// without the drive, with the window closed; a state that needs the user opens
 // the window (with a notification when it was not on screen).
 func ReactTo(before, st agent.Status, w WindowState) Reaction {
 	switch {
@@ -791,6 +906,10 @@ func ReactTo(before, st agent.Status, w WindowState) Reaction {
 		st.Problem == agent.NoProblem:
 		if !w.Shown && before.State == agent.Locked {
 			return Reaction{Notice: MountedNotice(st.Drive)}
+		}
+	case st.State == agent.Ready && st.Activity == agent.Idle:
+		if w.Started && !w.Shown && before.State == agent.Disconnected {
+			return Reaction{Notice: ReadyNotice}
 		}
 	case w.Started && NeedsWindow(before, st):
 		r := Reaction{Show: true}
@@ -825,14 +944,17 @@ const (
 	MenuIDQuit      = "quit"
 )
 
-// MenuEntries returns the menu of the icon for st.
-func MenuEntries(st agent.Status) []MenuEntry {
+// MenuEntries returns the menu of the icon for st and the transfer.
+func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 	show := ShowLabel(st)
 
 	return []MenuEntry{
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
-		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != ""},
+		{ID: MenuIDTransfer, Label: TransferLabel(tr), Enabled: true},
+		{ID: MenuIDReceived, Label: MenuReceived, Enabled: true},
+		{ID: MenuIDSent, Label: MenuSent, Enabled: true},
+		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != "", Hidden: st.NoMount},
 		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},
 		{ID: MenuIDSettings, Label: MenuSettings, Enabled: true},

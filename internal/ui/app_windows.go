@@ -9,9 +9,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sys/windows"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -20,6 +24,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 //go:embed frontend
@@ -60,10 +65,23 @@ const viewEvent = "retyc:view"
 // still open are sent within the drain time of the settings).
 const quitTimeout = 10 * time.Minute
 
-// The sizes of the window: the small screens, and the settings.
+// sendStopTimeout bounds the wait for a cancelled send, which deletes what it
+// sent (10 seconds at most in the core).
+const sendStopTimeout = 12 * time.Second
+
+// downloadStopTimeout bounds the wait for a cancelled download, which removes
+// the file in progress.
+const downloadStopTimeout = 5 * time.Second
+
+// raiseGap is the least time between two raises of the window for paths to
+// send: Windows starts one process per item selected.
+const raiseGap = 2 * time.Second
+
+// The sizes of the window: the small screens, the transfer and the settings.
 const (
 	winWidth, winHeight           = 440, 600
 	settingsWidth, settingsHeight = 620, 760
+	transferWidth, transferHeight = 560, 660
 )
 
 // Config configures Run.
@@ -76,6 +94,16 @@ type Config struct {
 	// BeforeStart runs once this process is known to be the only agent of
 	// the session (a second launch exits before), before the agent starts.
 	BeforeStart func()
+	// Transfers holds the transfer being prepared or sent.
+	Transfers *transfer.Manager
+	// Sent is the list of the transfers sent.
+	Sent *transfer.SentList
+	// Received holds the transfers received and their download.
+	Received *transfer.Receiver
+	// Send is a launch that sends the files and folders SendPaths, which may
+	// be empty.
+	Send      bool
+	SendPaths []string
 	// Settings holds the settings the « Réglages » screen edits.
 	Settings *settings.Store
 	// SetAPIURL changes the API of the backend (logged out).
@@ -84,6 +112,12 @@ type Config struct {
 	ApplyLive func(settings.Config)
 	// ApplyAutostart registers the launch at session start, or removes it.
 	ApplyAutostart func(enabled bool) error
+	// Quitting tells the launches to come whether the agent is quitting: they
+	// then wait for its end instead of giving it files that would be lost.
+	Quitting func(quitting bool)
+	// ApplyExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer,
+	// or removes it.
+	ApplyExplorerMenu func(enabled bool) error
 	// LogsDir is the directory « Ouvrir le dossier des journaux » opens.
 	LogsDir string
 	// DefaultSpoolDir is the spool directory when the settings leave it
@@ -113,7 +147,9 @@ type App struct {
 	mu      sync.Mutex
 	last    agent.Status
 	overlay Overlay
-	started bool
+	// beforeQuit is the overlay ConfirmQuit was asked over.
+	beforeQuit Overlay
+	started    bool
 	// shown is whether the window is on screen (as far as the agent's
 	// flow is concerned).
 	shown bool
@@ -121,21 +157,54 @@ type App struct {
 	viewSeq uint64
 	// badge is the status dot the tray icon shows.
 	badge TrayBadge
-	// large is whether the window has the size of the settings.
-	large bool
+	// size is the size of the window, after its screen.
+	size windowSize
+	// raised is when paths to send last raised the window.
+	raised time.Time
+	// copied is what was copied last from the outcome of the transfer.
+	copied Copied
+	// pickFolder is where the last files to send were picked.
+	pickFolder string
+	// downloadFolder is where the last transfer was downloaded, when chosen.
+	downloadFolder string
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
 	quitting atomic.Bool
+	// stopping is set while quitAgent waits for the agent, which may refuse.
+	stopping atomic.Bool
+	// forced is whether the user already accepted to lose the files open for
+	// writing, when a send that is slow to stop asks something more.
+	forced atomic.Bool
 	// webReady is set once the WebView2 of the window exists: Focus
 	// dereferences it, and the window may be shown before (at startup).
 	webReady atomic.Bool
+}
+
+// windowSize is a width and a height.
+type windowSize struct{ width, height int }
+
+// sizeOf returns the size of the window for a screen (View.Screen).
+func sizeOf(screen string) windowSize {
+	switch screen {
+	case "settings":
+		return windowSize{settingsWidth, settingsHeight}
+	case "transfer", "sent", "received":
+		return windowSize{transferWidth, transferHeight}
+	}
+
+	return windowSize{winWidth, winHeight}
 }
 
 // Run runs the interface until the user quits. When another instance runs
 // in the session, Wails asks it to show its window (unless this launch is
 // the one at session start) and exits the process.
 func Run(cfg Config) error {
-	a := &App{cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf}}
+	a := &App{
+		cfg: cfg, notifier: &notifier{ns: notifications.New(), logf: cfg.Logf},
+		// The window may be drawn before the agent's first status.
+		last: agent.Status{NoMount: cfg.Agent.Status().NoMount},
+		size: windowSize{winWidth, winHeight},
+	}
 	a.app = application.New(application.Options{
 		Name:        "Retyc",
 		Description: "Retyc Desktop",
@@ -150,7 +219,13 @@ func Run(cfg Config) error {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: UniqueID,
 			OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
-				if !autostart.Requested(d.Args) {
+				// Wails holds its window messages back until this returns: it
+				// must not wait for the main thread.
+				options, paths, send := transfer.SplitArgs(d.Args, d.WorkingDir)
+				switch {
+				case send:
+					a.send(paths)
+				case !autostart.Requested(options):
 					a.onTrayClick()
 				}
 			},
@@ -177,16 +252,26 @@ func Run(cfg Config) error {
 		BackgroundColour:           application.NewRGB(245, 247, 251),
 		MaximiseButtonState:        application.ButtonHidden,
 		DefaultContextMenuDisabled: true,
+		// Files dropped on the transfer screen (data-file-drop-target).
+		EnableFileDrop: true,
 	})
-	// Focus needs the WebView2, which may come after the first Show.
+	// Focus needs the WebView2, which may come after the first Show. That Show
+	// may even have come before the native window: Wails then takes the window
+	// for shown and never shows it, so it is shown again here.
 	a.win.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		a.webReady.Store(true)
 		a.mu.Lock()
 		shown := a.shown
 		a.mu.Unlock()
 		if shown {
-			application.InvokeAsync(a.win.Focus)
+			application.InvokeAsync(func() {
+				a.win.Show()
+				a.win.Focus()
+			})
 		}
+	})
+	a.win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		cfg.Transfers.Add(e.Context().DroppedFiles())
 	})
 	// Closing the window hides it: the agent keeps running in the
 	// notification area.
@@ -197,7 +282,13 @@ func Run(cfg Config) error {
 
 	a.buildTray()
 	cfg.Agent.Subscribe(a.onStatus)
+	cfg.Transfers.Listen(a.onTransfer)
+	cfg.Sent.Listen(a.onSent)
+	cfg.Received.Listen(a.onReceived)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if cfg.Send {
+			a.send(cfg.SendPaths)
+		}
 		if !cfg.StartHidden {
 			// Started by the user: the window shows the agent settling.
 			application.InvokeAsync(a.showWindow)
@@ -243,14 +334,14 @@ func (a *App) start() {
 func (a *App) buildTray() {
 	a.menu = a.app.NewMenu()
 	a.items = map[string]*application.MenuItem{}
-	for _, e := range MenuEntries(agent.Status{State: agent.Disconnected}) {
+	for _, e := range MenuEntries(a.last, transfer.Snapshot{}) {
 		if e.Separator {
 			a.menu.AddSeparator()
 
 			continue
 		}
 		id := e.ID
-		item := a.menu.Add(e.Label)
+		item := a.menu.Add(e.Label).SetHidden(e.Hidden)
 		if id != MenuIDStatus {
 			item.OnClick(func(*application.Context) { a.menuAction(id) })
 		}
@@ -274,6 +365,14 @@ func (a *App) buildTray() {
 // menuAction runs an item of the menu of the icon.
 func (a *App) menuAction(id string) {
 	switch id {
+	case MenuIDTransfer:
+		a.openTransfer()
+	case MenuIDSent:
+		a.loadScreen(SentOverlay)
+		a.setOverlay(SentOverlay)
+	case MenuIDReceived:
+		a.loadScreen(ReceivedOverlay)
+		a.setOverlay(ReceivedOverlay)
 	case MenuIDOpenDrive:
 		a.openDrive()
 	case MenuIDOpenRetyc:
@@ -285,14 +384,230 @@ func (a *App) menuAction(id string) {
 	case MenuIDLogout:
 		a.setOverlay(ConfirmLogout)
 	case MenuIDQuit:
-		go a.quit(false)
+		go a.quit()
 	}
 }
 
-// onTrayClick shows the window (the status screen once the drive is
-// mounted): a click of the icon, Enter on it, a second launch.
+// onTrayClick shows the window (the transfer, if any, unless the key waits for
+// its passphrase; the status screen once the drive is mounted): a click of the
+// icon, Enter on it, a second launch.
 func (a *App) onTrayClick() {
+	tr, download := a.cfg.Transfers.Snapshot(), a.cfg.Received.Snapshot().Download
+	a.mu.Lock()
+	if a.overlay == NoOverlay && a.last.State != agent.Locked {
+		switch {
+		case tr.Active() && (tr.Phase != transfer.Editing || download == nil):
+			a.overlay = TransferOverlay
+		case download != nil:
+			a.overlay = ReceivedOverlay
+		}
+	}
+	a.mu.Unlock()
 	application.InvokeAsync(a.showWindow)
+}
+
+// openTransfer shows the transfer: the one being prepared, sent or just sent,
+// or a new one. Logged out, the window asks to log in first.
+func (a *App) openTransfer() {
+	a.cfg.Transfers.LoadLimits()
+	a.setOverlay(TransferOverlay)
+}
+
+// send adds paths to the transfer and shows it. It does not block.
+func (a *App) send(paths []string) {
+	a.cfg.Transfers.Add(paths)
+	a.mu.Lock()
+	raise := !a.shown || a.overlay != TransferOverlay || time.Since(a.raised) >= raiseGap
+	if raise {
+		a.raised = time.Now()
+	}
+	a.mu.Unlock()
+	if raise {
+		a.openTransfer()
+	}
+}
+
+// onTransfer follows the transfers. It must return quickly.
+func (a *App) onTransfer(e transfer.Event) {
+	if a.quitting.Load() {
+		return
+	}
+	tr := a.cfg.Transfers.Snapshot()
+	a.mu.Lock()
+	a.overlay = SettleOverlay(a.overlay, tr)
+	onScreen := a.shown && a.overlay == TransferOverlay
+	listed := a.shown && a.overlay == SentOverlay
+	if e == transfer.Succeeded {
+		a.copied = NothingCopied
+	}
+	a.mu.Unlock()
+	if (e == transfer.Succeeded || e == transfer.Failed) && listed {
+		a.cfg.Sent.Reload()
+	}
+	if notice := TransferNotice(e, onScreen); notice != "" {
+		go a.notifier.notify(notice)
+	}
+	if e != transfer.Progressed {
+		application.InvokeAsync(a.refresh)
+	} else if onScreen {
+		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	}
+}
+
+// loadScreen reads what the screen o needs from the server, once logged in.
+func (a *App) loadScreen(o Overlay) {
+	switch o {
+	case TransferOverlay:
+		a.cfg.Transfers.LoadLimits()
+	case SentOverlay:
+		a.cfg.Sent.Open()
+	case ReceivedOverlay:
+		a.cfg.Received.OpenList()
+	}
+}
+
+// onSent follows the list of the sent transfers. It must return quickly.
+func (a *App) onSent() {
+	a.mu.Lock()
+	onScreen := a.shown && a.overlay == SentOverlay
+	a.mu.Unlock()
+	if onScreen && !a.quitting.Load() {
+		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	}
+}
+
+// onReceived follows the received transfers. It must return quickly.
+func (a *App) onReceived(e transfer.Event) {
+	if a.quitting.Load() {
+		return
+	}
+	downloading := a.cfg.Received.Snapshot().Downloading()
+	a.mu.Lock()
+	a.overlay = SettleDownload(a.overlay, downloading)
+	shown := a.shown
+	onScreen := shown && a.overlay == ReceivedOverlay
+	a.mu.Unlock()
+	if notice := DownloadNotice(e, onScreen); notice != "" {
+		go a.notifier.notify(notice)
+	}
+	switch {
+	case !shown, e == transfer.Progressed && !onScreen:
+	case e == transfer.Progressed:
+		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+	default:
+		application.InvokeAsync(a.refresh) // the unlock screen has another size
+	}
+}
+
+// unlocksReceived reports whether the passphrase on screen is asked for a
+// received transfer, rather than by the agent.
+func (a *App) unlocksReceived() bool {
+	a.mu.Lock()
+	onScreen := a.overlay == ReceivedOverlay
+	st := a.last
+	a.mu.Unlock()
+	o := a.cfg.Received.Snapshot().Opened
+
+	return onScreen && ShowsTransfer(st) && o != nil && o.NeedKey
+}
+
+// receivedAction runs an action of the screen of the received transfers, and
+// reports whether id is one.
+func (a *App) receivedAction(id string) bool {
+	r := a.cfg.Received
+	switch id {
+	case ActReceivedRetry:
+		r.Retry()
+	case ActReceivedMore:
+		r.ReadMore()
+	case ActReceivedReopen:
+		r.RetryOpen()
+	case ActReceivedBack:
+		r.Back()
+	case ActDownload:
+		if o := r.Snapshot().Opened; o != nil {
+			r.StartDownload(o.ID, knownFolder(windows.FOLDERID_Downloads))
+		}
+	case ActDownloadTo:
+		a.downloadTo()
+	case ActDownloadCancel:
+		r.Cancel()
+	case ActDownloadDismiss:
+		r.Dismiss()
+	case ActDownloadFolder:
+		if d := r.Snapshot().Download; d != nil && d.Folder != "" {
+			a.openFolder(d.Folder)
+		}
+	default:
+		return false
+	}
+
+	return true
+}
+
+// stopDownload cancels the download, if any, and waits for its end.
+func (a *App) stopDownload() {
+	ctx, cancel := context.WithTimeout(context.Background(), downloadStopTimeout)
+	defer cancel()
+	a.cfg.Received.Stop(ctx)
+}
+
+// sentAction runs an action of the list on the transfer id.
+func (a *App) sentAction(action, id string) {
+	l := a.cfg.Sent
+	switch action {
+	case ActSentCopy:
+		l.GiveLink(id, func(link string) bool {
+			if !a.app.Clipboard.SetText(link) {
+				a.cfg.Logf("ui: the clipboard is unavailable")
+
+				return false
+			}
+
+			return true
+		})
+	case ActSentDisable:
+		l.AskDisable(id)
+	case ActSentConfirm:
+		l.Disable(id)
+	case ActSentKeep:
+		l.CancelDisable()
+	case ActSentEnable:
+		l.Enable(id)
+	}
+}
+
+// sending reports whether a transfer is being sent.
+func (a *App) sending() bool { return a.cfg.Transfers.Snapshot().Phase == transfer.Sending }
+
+// stopSending cancels the send, if any, and waits for its end: the deletion
+// of what was sent needs the login. When the transfer was sent all the same,
+// the window shows its link and its passphrase, which must not be lost.
+func (a *App) stopSending() transfer.StopResult {
+	ctx, cancel := context.WithTimeout(context.Background(), sendStopTimeout)
+	defer cancel()
+	res := a.cfg.Transfers.Stop(ctx)
+	if res == transfer.AlreadySent {
+		a.setOverlay(TransferOverlay)
+	}
+
+	return res
+}
+
+// copyText puts text, a link or a passphrase, in the clipboard.
+func (a *App) copyText(text string, what Copied) {
+	if text == "" {
+		return
+	}
+	if !a.app.Clipboard.SetText(text) {
+		a.cfg.Logf("ui: the clipboard is unavailable")
+
+		return
+	}
+	a.mu.Lock()
+	a.copied = what
+	a.mu.Unlock()
+	application.InvokeAsync(a.refresh)
 }
 
 // onStatus follows the agent. It is called in the order of the changes and
@@ -305,12 +620,22 @@ func (a *App) onStatus(st agent.Status) {
 	before := a.last
 	a.last = st
 	started, shown := a.started, a.shown
-	if st.State == agent.Disconnected && st.Activity == agent.Idle && a.overlay != SettingsOverlay {
+	if st.State == agent.Disconnected && st.Activity == agent.Idle && !staysLoggedOut(a.overlay) {
 		a.overlay = NoOverlay
 	}
-	a.mu.Unlock()
-
 	r := ReactTo(before, st, WindowState{Started: started, Shown: shown})
+	if (a.overlay == NoOverlay || a.overlay == TransferOverlay) &&
+		ReactToTransfer(before, st, a.cfg.Transfers.Snapshot()) {
+		// The files waited for the login.
+		a.overlay = TransferOverlay
+		r = Reaction{Show: true}
+	}
+	overlay := a.overlay
+	a.mu.Unlock()
+	if !ShowsTransfer(before) && ShowsTransfer(st) {
+		a.loadScreen(overlay)
+	}
+
 	show, notice := r.Show, r.Notice
 	application.InvokeAsync(func() {
 		a.refresh()
@@ -323,12 +648,36 @@ func (a *App) onStatus(st agent.Status) {
 	}
 }
 
+// staysLoggedOut reports whether the overlay o stays once logged out: the
+// settings, the question before quitting, and the screens that ask to log in
+// themselves.
+func staysLoggedOut(o Overlay) bool {
+	switch o {
+	case SettingsOverlay, TransferOverlay, SentOverlay, ReceivedOverlay, ConfirmQuit:
+		return true
+	}
+
+	return false
+}
+
 // view returns what the window shows now.
 func (a *App) view() View {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
-	v := Describe(a.last, a.overlay)
+	received := a.cfg.Received.Snapshot()
+	var v View
+	switch overlay := SettleDownload(a.overlay, received.Downloading()); overlay {
+	case SentOverlay:
+		v = DescribeSent(a.last, a.cfg.Sent.Snapshot(), time.Now())
+	case ReceivedOverlay:
+		v = DescribeReceived(a.last, received, time.Now())
+	case ConfirmQuitDownload:
+		v = DescribeQuitDownload()
+	default:
+		v = DescribeWindow(a.last, overlay, a.cfg.Transfers.Snapshot(), a.copied)
+		v = WithDownload(v, overlay, received.Downloading())
+	}
 	v.Seq = a.viewSeq
 
 	return v
@@ -336,7 +685,9 @@ func (a *App) view() View {
 
 // refresh updates the window, the icon and the menu. Main thread.
 func (a *App) refresh() {
-	a.app.Event.Emit(viewEvent, a.view())
+	v := a.view()
+	a.app.Event.Emit(viewEvent, v)
+	a.fit(v)
 
 	st := a.cfg.Agent.Status()
 	a.tray.SetTooltip(Tooltip(st))
@@ -349,7 +700,7 @@ func (a *App) refresh() {
 		a.tray.SetIcon(trayIcons[badge])
 	}
 
-	for _, e := range MenuEntries(st) {
+	for _, e := range MenuEntries(st, a.cfg.Transfers.Snapshot()) {
 		item := a.items[e.ID]
 		if item == nil {
 			continue
@@ -385,24 +736,28 @@ func (a *App) reapplyTrayIcon() {
 	}
 }
 
+// fit gives the window the size of the screen of v. Main thread.
+func (a *App) fit(v View) {
+	size := sizeOf(v.Screen)
+	a.mu.Lock()
+	resize := size != a.size
+	a.size = size
+	a.mu.Unlock()
+	if resize {
+		a.win.SetSize(size.width, size.height)
+		a.win.Center()
+	}
+}
+
 // showWindow brings the window to the front, at the size of its screen.
 // Main thread.
 func (a *App) showWindow() {
 	a.mu.Lock()
 	a.shown = true
-	large := a.overlay == SettingsOverlay
-	resize := large != a.large
-	a.large = large
 	a.mu.Unlock()
-	a.app.Event.Emit(viewEvent, a.view())
-	if resize {
-		if large {
-			a.win.SetSize(settingsWidth, settingsHeight)
-		} else {
-			a.win.SetSize(winWidth, winHeight)
-		}
-		a.win.Center()
-	}
+	v := a.view()
+	a.app.Event.Emit(viewEvent, v)
+	a.fit(v)
 	// Before the native window exists, Show only creates it, with the
 	// options it was made with (Hidden): the second call shows it. On an
 	// existing window the second call does nothing more.
@@ -430,24 +785,58 @@ func (a *App) setOverlay(o Overlay) {
 	application.InvokeAsync(a.showWindow)
 }
 
-// closeOverlay ends an overlay: the window goes back to the screen of the
-// agent's state (the status screen once the drive is mounted).
+// closeOverlay ends an overlay: the window goes back to the screen it was
+// opened from (OverlayAfter), or to the one of the agent's state.
 func (a *App) closeOverlay() {
-	a.setOverlay(NoOverlay)
+	a.mu.Lock()
+	next := OverlayAfter(a.overlay, a.beforeQuit)
+	a.mu.Unlock()
+	a.setOverlay(next)
 }
 
-// logout logs out; files open for writing are asked about.
+// logout logs out; files open for writing are asked about, before the transfer
+// being sent is cancelled (the user agreed to it, ConfirmLogout says it).
 func (a *App) logout(force bool) {
-	a.setOverlay(NoOverlay)
-	err := a.cfg.Agent.Logout(force)
+	if a.logoutRefused(a.cfg.Agent.CheckUnmount(force)) {
+		return
+	}
+	if a.sending() {
+		a.setOverlay(TransferOverlay)
+		switch a.stopSending() {
+		case transfer.AlreadySent:
+			return
+		case transfer.StillStopping:
+			a.forced.Store(force)
+			a.setOverlay(LogoutUncleaned)
+
+			return
+		case transfer.Stopped:
+		}
+	}
+	a.logoutAgent(force)
+}
+
+// logoutRefused asks about the files that refuse a logout, and reports
+// whether err is such a refusal.
+func (a *App) logoutRefused(err error) bool {
 	switch {
 	case errors.Is(err, agent.ErrLocalFiles):
 		a.setOverlay(BusyLogout | OverlayLocal)
-
-		return
 	case errors.Is(err, agent.ErrBusy):
 		a.setOverlay(BusyLogout)
+	default:
+		return false
+	}
 
+	return true
+}
+
+// logoutAgent is logout once no transfer is to be waited for.
+func (a *App) logoutAgent(force bool) {
+	a.setOverlay(NoOverlay)
+	a.stopDownload()
+	err := a.cfg.Agent.Logout(force)
+	if a.logoutRefused(err) {
 		return
 	}
 	if err != nil {
@@ -476,21 +865,87 @@ func (a *App) remount(force bool) {
 	}
 }
 
-// quit unmounts and exits: files open for writing are asked about (spec
-// § 8.4, never forced in silence). It runs off the main thread; the agent's
-// status (Démontage du lecteur…) tells the user meanwhile.
-func (a *App) quit(force bool) {
+// quit asks whether to quit, with what a transfer would lose.
+func (a *App) quit() {
+	if a.stopping.Load() || a.asksAboutTransfers() {
+		return
+	}
+	a.mu.Lock()
+	if a.overlay != ConfirmQuit {
+		a.beforeQuit = a.overlay
+	}
+	a.mu.Unlock()
+	a.setOverlay(ConfirmQuit)
+}
+
+// asksAboutTransfers asks whether to quit when a send or a download would lose
+// something, and reports whether it did.
+func (a *App) asksAboutTransfers() bool {
+	switch {
+	case AsksToQuit(a.cfg.Transfers.Snapshot()):
+		a.setOverlay(ConfirmQuitTransfer)
+	case a.cfg.Received.Snapshot().Downloading():
+		a.setOverlay(ConfirmQuitDownload)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// quitConfirmed unmounts and quits, once the user agreed to it and to what the
+// transfer loses. Files open for writing are asked about before the send is
+// cancelled. The status of the agent (Démontage du lecteur…) tells the user
+// meanwhile.
+func (a *App) quitConfirmed(force bool) {
+	if a.quitRefused(a.cfg.Agent.CheckUnmount(force)) {
+		return
+	}
+	if a.sending() {
+		a.setOverlay(TransferOverlay)
+		switch a.stopSending() {
+		case transfer.AlreadySent:
+			return
+		case transfer.StillStopping:
+			a.forced.Store(force)
+			a.setOverlay(QuitUncleaned)
+
+			return
+		case transfer.Stopped:
+		}
+	}
+	a.quitAgent(force)
+}
+
+// quitRefused asks about the files that refuse to quit, and reports whether
+// err is such a refusal.
+func (a *App) quitRefused(err error) bool {
+	switch {
+	case errors.Is(err, agent.ErrLocalFiles):
+		a.setOverlay(BusyQuit | OverlayLocal)
+	case errors.Is(err, agent.ErrBusy):
+		a.setOverlay(BusyQuit)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// quitAgent is quit once no transfer is to be waited for.
+func (a *App) quitAgent(force bool) {
+	if !a.stopping.CompareAndSwap(false, true) {
+		return // a second « Quitter »: the first one is on its way
+	}
+	defer a.stopping.Store(false)
 	if force {
 		// Sending the files may take a while: show it.
 		a.setOverlay(NoOverlay)
 	}
-	switch err := a.cfg.Agent.Stop(force); {
-	case errors.Is(err, agent.ErrLocalFiles):
-		a.setOverlay(BusyQuit | OverlayLocal)
-
-		return
-	case errors.Is(err, agent.ErrBusy):
-		a.setOverlay(BusyQuit)
+	a.cfg.Quitting(true)
+	a.stopDownload()
+	if a.quitRefused(a.cfg.Agent.Stop(force)) {
+		a.cfg.Quitting(false)
 
 		return
 	}
@@ -513,6 +968,38 @@ func (a *App) explore(dir string) {
 	if err := exec.CommandContext(context.Background(), "explorer.exe", dir).Start(); err != nil {
 		a.cfg.Logf("ui: opening Explorer failed")
 	}
+}
+
+// withCOM runs fn on a thread where COM is initialized, as ShellExecute wants:
+// it may hand its work to an extension of the shell. The thread is given back
+// as it was, for Go uses it again.
+func withCOM(fn func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
+	// S_FALSE: it was already, and is counted all the same. Any other error (a
+	// thread of another kind) leaves COM usable, and nothing to undo.
+	if err == nil || errors.Is(err, windows.Errno(windows.S_FALSE)) {
+		defer windows.CoUninitialize()
+	}
+	fn()
+}
+
+// openFolder opens Explorer on dir, whose name comes from a sender: not through
+// the command line of explorer.exe, which splits it at commas, nor with a verb
+// that could run something. Its parent opens when it is gone.
+func (a *App) openFolder(dir string) {
+	dir = transfer.FirstFolder(dir, filepath.Dir(dir))
+	verb, err1 := windows.UTF16PtrFromString("explore")
+	path, err2 := windows.UTF16PtrFromString(dir)
+	if dir == "" || err1 != nil || err2 != nil {
+		return
+	}
+	withCOM(func() {
+		if err := windows.ShellExecute(0, verb, path, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+			a.cfg.Logf("ui: opening the downloaded folder failed")
+		}
+	})
 }
 
 // openURL opens a web page in the default browser.
@@ -557,6 +1044,8 @@ func (a *App) action(id string) {
 		if err == nil {
 			a.openURL(prompt.URL)
 		}
+	case ActTransfers:
+		a.setOverlay(TransfersOverlay)
 	case ActReopenBrowser:
 		if st := ag.Status(); st.Login != nil {
 			a.openURL(st.Login.URL)
@@ -573,8 +1062,81 @@ func (a *App) action(id string) {
 	case ActClose:
 		application.InvokeAsync(a.hideWindow)
 	default:
-		a.overlayAction(id)
+		if !a.transferAction(id) {
+			a.overlayAction(id)
+		}
 	}
+}
+
+// transferAction runs an action of the transfer screens, and reports whether
+// id is one.
+func (a *App) transferAction(id string) bool {
+	tr := a.cfg.Transfers
+	switch id {
+	case ActTransferReset:
+		tr.Reset()
+		if !tr.Snapshot().Active() {
+			a.closeOverlay()
+		}
+	case ActTransferCancel:
+		tr.Cancel()
+	case ActSentRetry:
+		a.cfg.Sent.Retry()
+	case ActSentMore:
+		a.cfg.Sent.ReadMore()
+	case ActCopyLink:
+		if r := tr.Snapshot().Result; r != nil {
+			a.copyText(r.Link, LinkCopied)
+		}
+	case ActCopyPassphrase:
+		if r := tr.Snapshot().Result; r != nil {
+			a.copyText(r.Passphrase, PassphraseCopied)
+		}
+	default:
+		return a.receivedAction(id) || a.leaveAction(id)
+	}
+
+	return true
+}
+
+// leaveAction runs an action of the questions a transfer asks before the agent
+// quits or logs out, and reports whether id is one.
+func (a *App) leaveAction(id string) bool {
+	// Sent since the question, with a passphrase: it is another one now.
+	sent := hasPassphrase(a.cfg.Transfers.Snapshot())
+	switch id {
+	case ActQuitSending, ActQuitUncleaned:
+		switch {
+		case sent:
+			a.setOverlay(ConfirmQuitTransfer)
+		case id == ActQuitUncleaned:
+			a.quitAgent(a.forced.Load())
+		default:
+			a.quitConfirmed(false)
+		}
+	case ActQuitSent:
+		a.quitConfirmed(false)
+	case ActQuitConfirm:
+		if !a.asksAboutTransfers() { // one may have started meanwhile
+			a.quitConfirmed(false)
+		}
+	case ActQuitDownloading:
+		if AsksToQuit(a.cfg.Transfers.Snapshot()) {
+			a.setOverlay(ConfirmQuitTransfer) // files came to be sent meanwhile
+		} else {
+			a.quitConfirmed(false)
+		}
+	case ActLogoutUncleaned:
+		if sent {
+			a.setOverlay(TransferOverlay)
+		} else {
+			a.logoutAgent(a.forced.Load())
+		}
+	default:
+		return false
+	}
+
+	return true
 }
 
 // overlayAction runs an action of the logout, remount and exit screens.
@@ -589,9 +1151,9 @@ func (a *App) overlayAction(id string) {
 	case ActRemountForce:
 		a.remount(true)
 	case ActQuitRetry:
-		a.quit(false)
+		a.quitConfirmed(false)
 	case ActQuitForce:
-		a.quit(true)
+		a.quitConfirmed(true)
 	case ActLogoutCancel, ActCancel:
 		a.closeOverlay()
 	case ActOpenLogs:
@@ -602,9 +1164,17 @@ func (a *App) overlayAction(id string) {
 // shutdown runs when the application quits: the drive is unmounted, if the
 // exit did not do it already.
 func (a *App) shutdown() {
-	a.quitting.Store(true)
+	asked := a.quitting.Swap(true)
+	a.cfg.Quitting(true)
 	ctx, cancel := context.WithTimeout(context.Background(), quitTimeout)
 	defer cancel()
+	if !asked {
+		// Not through quitAgent, which comes after the send stopped or after
+		// the user chose not to wait for it.
+		a.cfg.Received.Cancel() // both end meanwhile
+		a.stopSending()
+		a.stopDownload()
+	}
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at exit did not complete")
 	}

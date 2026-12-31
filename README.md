@@ -19,14 +19,32 @@ The module depends on the core of [retyc-cli](https://github.com/retyc/retyc-cli
 ```bash
 make build                 # host platform (the agent runs on Windows only for now)
 make build-windows         # retyc-desktop.exe (windows/amd64, no console, as released)
+make msi                   # dist/retyc-desktop-windows-amd64.msi, unsigned (needs wixl: apt install wixl)
 make build-windows-debug   # retyc-desktop-debug.exe (console, Wails debug mode)
 make test
 make lint
 make icons                 # regenerate the icons from .media/ (ImageMagick)
 ```
 
-The Windows agent builds without cgo (Wails v3). It needs WinFsp installed on
-the machine to mount the drive, and the WebView2 runtime (part of Windows 11).
+The Windows agent builds without cgo (Wails v3). It needs the WebView2 runtime
+(part of Windows 11).
+
+The installer needs no administrator rights: it puts the agent in
+`%LOCALAPPDATA%\Programs\Retyc` with a shortcut in the Start menu, replaces an
+older version (closing the agent and starting it again), and starts the agent
+unless it runs silently (`msiexec /i <file> /qn`). Uninstalling keeps the data
+of the agent (below). It does not install WinFsp.
+
+The drive is off by default. Set the environment variable
+`RETYC_DESKTOP_MOUNT=1` before the agent starts to mount it (Windows only); it
+then needs WinFsp installed on the machine.
+
+## Command line (Windows)
+
+`retyc-desktop.exe --send <path>...` opens a transfer with these files and
+folders, in the running agent when there is one: it is what « Envoyer avec
+Retyc » runs. `--uninstall` removes that menu item and
+the start with the session, then exits: the uninstaller runs it.
 
 ## Files of the agent (Windows)
 
@@ -65,6 +83,7 @@ mount:
   local_files: [".*.swp", ".*.swx", "*~", "4913"]   # names never sent, any case; ["none"]: no pattern
 desktop:
   autostart: true      # HKCU Run; a "dev" build never touches it
+  explorer_menu: true  # « Envoyer avec Retyc » in Explorer (HKCU); a "dev" build never touches it
   drive: auto          # or a letter, "R:"
 ```
 

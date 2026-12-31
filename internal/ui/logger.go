@@ -10,8 +10,24 @@ import (
 // arguments: the passphrase is one (Bridge.Unlock). Never lower it.
 const WailsLogLevel = slog.LevelWarn
 
+// redactedKeys are the attributes in which Wails puts what comes from the page
+// or goes to it: arguments (the form of a transfer), results (its link and
+// passphrase), files dropped.
+var redactedKeys = map[string]bool{
+	"args": true, "payload": true, "uri": true, "url": true, "result": true, "details": true, "data": true,
+}
+
 // NewWailsLogger returns the logger given to Wails: warnings and errors
-// only, to w.
+// only, to w, without the values of redactedKeys.
 func NewWailsLogger(w io.Writer) *slog.Logger {
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: WailsLogLevel}))
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{
+		Level: WailsLogLevel,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if redactedKeys[a.Key] {
+				a.Value = slog.StringValue("(redacted)")
+			}
+
+			return a
+		},
+	}))
 }

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Windows installer, built by scripts/make-msi.sh (wixl, from msitools).
+
+  It installs for the current user, without administrator rights: the agent
+  in %LOCALAPPDATA%\Programs\Retyc and a shortcut in the Start menu. The agent
+  itself registers its start with the session and its item in the menu of
+  Explorer, after its settings; "uninstall" (below) takes them back. The data
+  of the agent (%LOCALAPPDATA%\Retyc) stays after an uninstallation.
+
+  Never change UpgradeCode: it is what makes a version replace another one.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Retyc Desktop" Manufacturer="TripleStack SAS" Language="1036" Codepage="1252"
+           Version="$(var.MsiVersion)" UpgradeCode="7D0B3C52-6E0F-4B0C-9C7E-3A5B1F5E8D21">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Languages="1036" SummaryCodepage="1252"
+             Description="Retyc Desktop $(var.FullVersion)" Manufacturer="TripleStack SAS"/>
+    <MediaTemplate EmbedCab="yes"/>
+
+    <!-- The old version goes first, so that a build of the same number
+         (1.2.0-rc1, then 1.2.0) replaces the files too. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Une version plus récente de Retyc Desktop est déjà installée."/>
+
+    <Icon Id="retyc.ico" SourceFile="$(var.Icon)"/>
+    <Property Id="ARPPRODUCTICON" Value="retyc.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://retyc.com"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPNOREPAIR" Value="1"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Retyc">
+            <Component Id="Agent" Guid="B1C4F0A3-52D9-4E0E-8C1B-6A2E9D7F4C10" Win64="yes">
+              <File Id="AgentExe" Name="retyc-desktop.exe" Source="$(var.Exe)"/>
+              <RegistryValue Root="HKCU" Key="Software\Retyc\Desktop" Name="Installed" Type="integer" Value="1"
+                             KeyPath="yes"/>
+              <RemoveFolder Id="RemoveInstallDir" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenu" Guid="E5A7D9B2-0C63-4F7A-A1D8-92C4B6E03F57" Win64="yes">
+          <Shortcut Id="StartMenuShortcut" Name="Retyc" Target="[INSTALLDIR]retyc-desktop.exe"
+                    WorkingDirectory="INSTALLDIR" Icon="retyc.ico"/>
+          <RegistryValue Root="HKCU" Key="Software\Retyc\Desktop" Name="StartMenu" Type="integer" Value="1"
+                         KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="Retyc Desktop" Level="1">
+      <ComponentRef Id="Agent"/>
+      <ComponentRef Id="StartMenu"/>
+    </Feature>
+
+    <CustomAction Id="Launch" FileKey="AgentExe" ExeCommand="" Return="asyncNoWait"/>
+    <CustomAction Id="Uninstall" FileKey="AgentExe" ExeCommand="--uninstall" Execute="deferred" Return="ignore"/>
+    <InstallExecuteSequence>
+      <!-- Not while a new version replaces this one: the user keeps both.
+           Between RemoveShortcuts (3200) and RemoveFiles (3500): wixl puts a
+           Before="RemoveFiles" ahead of InstallInitialize, where a deferred
+           action is refused. -->
+      <Custom Action="Uninstall" Sequence="3450">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <!-- Not in a silent installation (/qn). -->
+      <Custom Action="Launch" After="InstallFinalize">NOT Installed AND UILevel &gt; 2</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

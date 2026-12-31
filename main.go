@@ -2,10 +2,13 @@
 // agent in the notification area that mounts the user's datarooms as a
 // drive (Windows first; see docs/specs).
 //
-// It takes two arguments: --version prints the version; --autostart is the
-// launch at session start (autostart.Flag), which starts without its window.
-// Any other argument is ignored: Windows starts the agent with its own ones
-// (a notification clicked while it does not run adds -Embedding).
+// Its arguments: --version prints the version; --autostart is the launch at
+// session start (autostart.Flag), which starts without its window; --send opens
+// a transfer with the paths that follow it (transfer.Flag), in the agent that
+// already runs if any; --uninstall removes what the agent registered in
+// Windows (its start with the session, « Envoyer avec Retyc ») and exits. Any other argument is ignored: Windows
+// starts the agent with its own ones (a notification clicked while it does not
+// run adds -Embedding).
 package main
 
 import (
@@ -14,17 +17,42 @@ import (
 
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
+	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 func main() {
-	for _, arg := range os.Args[1:] {
-		if arg == "--version" || arg == "-version" {
+	dir, err := os.Getwd()
+	if err != nil {
+		dir = "" // only a relative path needs it
+	}
+	options, paths, send := transfer.SplitArgs(os.Args[1:], dir)
+	for _, arg := range options {
+		switch arg {
+		case "--version", "-version":
 			printVersion(buildinfo.Version)
 
 			return
+		case uninstallFlag:
+			os.Exit(unregister())
 		}
 	}
-	os.Exit(run(autostart.Requested(os.Args[1:])))
+	os.Exit(run(launch{hidden: !send && autostart.Requested(options), send: send, paths: paths, dir: dir}))
+}
+
+// uninstallFlag is the argument the uninstaller runs the agent with
+// (packaging/windows).
+const uninstallFlag = "--uninstall"
+
+// launch is how the agent is started.
+type launch struct {
+	// hidden is the launch at session start: the window stays hidden unless
+	// the agent needs the user.
+	hidden bool
+	// send is a launch that sends paths, which may be empty.
+	send  bool
+	paths []string
+	// dir is the working directory of the launch.
+	dir string
 }
 
 // versionLine is what --version prints.
