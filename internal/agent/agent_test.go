@@ -28,6 +28,7 @@ type fakeBackend struct {
 	resumeCalls int
 	revokedRaw  int
 	askedAgain  int
+	revokeErr   error // of RevokeStored
 	// asking, when set, is closed by AbandonVault: Resume waits for it, as for
 	// a user who does not answer.
 	asking chan struct{}
@@ -39,7 +40,7 @@ func (b *fakeBackend) RevokeStored(context.Context) error {
 	defer b.mu.Unlock()
 	b.revokedRaw++
 
-	return nil
+	return b.revokeErr
 }
 
 func (b *fakeBackend) Resume(context.Context) (Session, error) {
@@ -166,6 +167,7 @@ type fakeSession struct {
 	mounted     bool
 	unmounts    []bool
 	revoked     int
+	revokeErr   error
 	closed      int
 	checks      int
 	prepares    int
@@ -279,7 +281,7 @@ func (s *fakeSession) Revoke(context.Context) error {
 	defer s.mu.Unlock()
 	s.revoked++
 
-	return nil
+	return s.revokeErr
 }
 
 func (s *fakeSession) Close() {
@@ -654,6 +656,47 @@ func TestLogout(t *testing.T) {
 	if all, _ := b.counts(); all != 1 {
 		t.Fatalf("ForgetAll calls = %d", all)
 	}
+}
+
+func TestLogoutRevokeFailure(t *testing.T) {
+	offline := fmt.Errorf("revoke: %w", ErrOffline)
+	check := func(t *testing.T, a *Agent, b *fakeBackend) {
+		t.Helper()
+		waitFor(t, a, "logged out, the server not told", is(Disconnected, ProblemRevoke))
+		if all, _ := b.counts(); all != 1 {
+			t.Fatalf("ForgetAll calls = %d", all)
+		}
+	}
+	t.Run("session", func(t *testing.T) {
+		b := &fakeBackend{session: &fakeSession{revokeErr: offline}}
+		a, _ := newAgent(t, b)
+		a.Start()
+		if err := a.Logout(false); err != nil {
+			t.Fatalf("Logout = %v", err)
+		}
+		check(t, a, b)
+	})
+	t.Run("stored login", func(t *testing.T) {
+		b := &fakeBackend{resumeErr: fmt.Errorf("%w: CryptUnprotectData", ErrVault), revokeErr: offline}
+		a, _ := newAgent(t, b)
+		a.Start()
+		if err := a.Logout(false); err != nil {
+			t.Fatalf("Logout = %v", err)
+		}
+		check(t, a, b)
+	})
+	t.Run("after a pending unmount", func(t *testing.T) {
+		s := &fakeSession{revokeErr: offline, unmountFail: errors.New("winfsp does not stop")}
+		b := &fakeBackend{session: s}
+		a, _ := newAgent(t, b)
+		a.Start()
+		if err := a.Logout(false); !errors.Is(err, ErrUnmountFailed) {
+			t.Fatalf("Logout = %v", err)
+		}
+		s.set(func(s *fakeSession) { s.unmountFail = nil })
+		a.Retry()
+		check(t, a, b)
+	})
 }
 
 func TestLogoutVaultFailure(t *testing.T) {

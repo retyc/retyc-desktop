@@ -124,6 +124,7 @@ func TestEveryProblemIsExplained(t *testing.T) {
 		agent.ProblemSessionEnded, agent.ProblemLoginExpired, agent.ProblemLoginDenied, agent.ProblemLoginFailed,
 		agent.ProblemUnreachable, agent.ProblemUpgrade, agent.ProblemDriver, agent.ProblemMount,
 		agent.ProblemFilesOpen, agent.ProblemUnmount, agent.ProblemForbidden, agent.ProblemSpool,
+		agent.ProblemRevoke,
 	} {
 		if title, msg := problemText(p); title == generic || msg == "" {
 			t.Errorf("problem %q has no text of its own", p)

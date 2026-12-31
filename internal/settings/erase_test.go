@@ -22,9 +22,12 @@ func TestErase(t *testing.T) {
 		filepath.Join(p.Vault(), "token.sealed"), filepath.Join(p.Vault(), "identity.sealed"),
 		filepath.Join(p.Vault(), ".token.sealed-1"), filepath.Join(p.Spool(), "retyc-spool-1"),
 		filepath.Join(p.WebView(), "EBWebView", "Cookies"), filepath.Join(p.Logs(), "agent.log"),
-		p.State(), p.LegacyConfig() + ".old", filepath.Join(custom, "retyc-spool-2"),
+		p.State(), p.LegacyConfig() + ".old", filepath.Join(PrivateSpoolDir(custom), "retyc-spool-2"),
 	}
-	kept := []string{p.Config(), filepath.Join(custom, "mine.txt")}
+	kept := []string{
+		p.Config(), filepath.Join(custom, "mine.txt"),
+		filepath.Join(custom, "retyc-spool-3"), // of a retyc-cli
+	}
 	for _, path := range append(append([]string{}, gone...), kept...) {
 		write(path)
 	}

@@ -339,3 +339,26 @@ func TestErrorsCarryNoPath(t *testing.T) {
 		t.Fatalf("Load = %v", err)
 	}
 }
+
+// A password in a refused API URL must not reach the log or the error box.
+func TestAPIURLNeverQuoted(t *testing.T) {
+	for _, raw := range []string{
+		"https://bob:hunter2@api.test", "http://bob:hunter2@api.test", "https://api.test/?k=hunter2",
+		"hunter2", "https://bob:hunter2@ api.test/%",
+	} {
+		if _, err := CheckAPIURL(raw); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("CheckAPIURL = %v", err)
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, "config.yaml")
+		write(t, path, "api:\n  base_url: \""+raw+"\"\n")
+		if _, err := Load(path); !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("Load = %v", err)
+		}
+		p := Paths{Root: t.TempDir()}
+		write(t, p.LegacyConfig(), "api_url = "+raw+"\n")
+		if _, err := Migrate(p); !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("Migrate = %v", err)
+		}
+	}
+}

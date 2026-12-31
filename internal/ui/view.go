@@ -235,6 +235,11 @@ var problemTexts = map[agent.Problem][2]string{
 		"Le lecteur Retyc n'a pas pu être démonté : il est peut-être encore présent. " +
 			"Retyc réessaie automatiquement.",
 	},
+	agent.ProblemRevoke: {
+		"Session peut-être encore active",
+		"Vous êtes déconnecté de ce poste, mais le serveur n'a pas pu fermer la session, qui peut rester " +
+			"valide. Fermez-la depuis l'application web Retyc.",
+	},
 	agent.ProblemForbidden: {
 		"Accès refusé",
 		"Le service Retyc refuse l'accès à votre compte. Contactez votre administrateur, " +

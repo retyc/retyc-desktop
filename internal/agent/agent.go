@@ -621,14 +621,19 @@ func (a *Agent) Logout(force bool) error {
 func (a *Agent) finishLogout() error {
 	ctx, cancel := context.WithTimeout(a.ctx, revokeTimeout)
 	defer cancel()
+	var revokeErr error
 	if s := a.session; s != nil {
-		if err := s.Revoke(ctx); err != nil {
-			a.opts.Logf("agent: revoke at logout: %s", errClass(err))
-		}
+		revokeErr = s.Revoke(ctx)
 		s.Close()
 		a.setSession(nil)
-	} else if err := a.backend.RevokeStored(ctx); err != nil {
-		a.opts.Logf("agent: revoke at logout: %s", errClass(err))
+	} else {
+		revokeErr = a.backend.RevokeStored(ctx)
+	}
+	problem := NoProblem
+	if revokeErr != nil {
+		// The logout goes on: nothing of the login stays on this machine.
+		a.opts.Logf("agent: revoke at logout: %s", errClass(revokeErr))
+		problem = ProblemRevoke
 	}
 	a.mu.Lock()
 	a.pending = nil
@@ -639,7 +644,7 @@ func (a *Agent) finishLogout() error {
 
 		return errors.Join(ErrVault, err)
 	}
-	a.set(Disconnected, NoProblem)
+	a.set(Disconnected, problem)
 
 	return nil
 }

@@ -12,20 +12,30 @@ import (
 // written: every write of the drive would fail.
 var ErrSpoolDir = errors.New("spool directory unusable")
 
-// CheckSpoolDir creates dir when it is missing and checks that a file can be
-// written there, as retyc-cli does before a mount. Its errors name the
-// directory by its last element only: the logs carry no user path.
+// PrivateSpoolDir returns the directory of the agent in a chosen spool_dir,
+// which may be shared with other accounts or hold the files of other programs
+// (retyc-cli names its spool files as the agent does).
+func PrivateSpoolDir(chosen string) string {
+	return filepath.Join(chosen, "retyc-desktop-spool-"+spoolUser())
+}
+
+// CheckSpoolDir readies dir, a directory of the agent alone (the default one,
+// or PrivateSpoolDir): created when missing, owned by the user, closed to the
+// other accounts, and writable. Its errors name the directory by its last
+// element only: the logs carry no user path.
 func CheckSpoolDir(dir string) error {
 	name := filepath.Base(dir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return fmt.Errorf("%w: %s: %w", ErrSpoolDir, name, pathless(err))
 	}
-	info, err := os.Stat(dir)
-	if err != nil {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%w: %s: %w", ErrSpoolDir, name, pathless(err))
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%w: %s is not a directory", ErrSpoolDir, name)
+	if err := checkOwnDir(dir); err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrSpoolDir, name, err)
+	}
+	if err := restrictDir(dir); err != nil {
+		return fmt.Errorf("%w: %s: %w", ErrSpoolDir, name, err)
 	}
 	probe, err := os.CreateTemp(dir, ".retyc-spool-check-*")
 	if err != nil {
@@ -41,9 +51,14 @@ func CheckSpoolDir(dir string) error {
 const spoolPrefix = "retyc-spool-"
 
 // PurgeSpool removes from dir the spool files a crash left: they hold the
-// decrypted content of files that were being written. Call it before any
-// mount of this agent; it returns how many it removed.
+// decrypted content of files that were being written. dir is a directory of the
+// agent alone, as for CheckSpoolDir; nothing is removed from one of another
+// account or behind a link. Call it before any mount of this agent; it returns
+// how many it removed.
 func PurgeSpool(dir string) int {
+	if checkOwnDir(dir) != nil {
+		return 0
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return 0
