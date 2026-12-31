@@ -40,7 +40,9 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache: true
+          # Not on a tag: what a release publishes is never built from a
+          # shared cache.
+          cache: ${{ github.ref_type != 'tag' }}
 
       - name: Verify dependencies
         run: go mod verify && go mod tidy -diff
@@ -109,7 +111,9 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache: true
+          # Not on a tag: what a release publishes is never built from a
+          # shared cache.
+          cache: ${{ github.ref_type != 'tag' }}
 
       # Without cgo, as in the release: no race detector (the Linux job has it).
       - name: Test
@@ -132,7 +136,9 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-          cache: true
+          # Not on a tag: what a release publishes is never built from a
+          # shared cache.
+          cache: ${{ github.ref_type != 'tag' }}
 
       # As in the release.
       - name: Test
