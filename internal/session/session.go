@@ -100,12 +100,31 @@ type DriveMemory interface {
 
 // NewHTTPClient returns the client of the requests made outside the API
 // client: the public login configuration and the identity provider. It uses
-// the transport of the core (api.BaseTransport: proxy, TLS roots).
+// the transport of the core (api.BaseTransport: proxy, TLS roots) and, as the
+// API client does, sends nothing over plain http but to this machine: the
+// refresh token goes through it.
 func NewHTTPClient(userAgent string) *http.Client {
 	return &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: &api.UserAgentTransport{UserAgent: userAgent, Base: api.BaseTransport(false)},
+		Timeout: 30 * time.Second,
+		Transport: &api.UserAgentTransport{
+			UserAgent: userAgent, Base: api.HTTPSOnly(api.BaseTransport(false)),
+		},
+		CheckRedirect: noDowngrade,
 	}
+}
+
+// noDowngrade refuses a redirect from https to anything else, a local address
+// included, which HTTPSOnly would let through.
+func noDowngrade(req *http.Request, via []*http.Request) error {
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return fmt.Errorf("%w: redirect from https", api.ErrPlainHTTP)
+	}
+	// The default of net/http, which setting CheckRedirect replaces.
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+
+	return nil
 }
 
 // Backend implements agent.Backend.
@@ -220,6 +239,18 @@ func webPageAllowed(raw string) bool {
 	return err == nil && u.Host != "" && settings.WebURLAllowed(u)
 }
 
+// checkEndpoints refuses a configuration with an endpoint that is not https,
+// or http on the local machine: codes and refresh tokens are sent to them.
+func checkEndpoints(c *config.OIDCConfig) error {
+	ok := webPageAllowed(c.DeviceAuthURL) && webPageAllowed(c.TokenURL) &&
+		(c.EndSessionURL == "" || webPageAllowed(c.EndSessionURL)) // optional
+	if !ok {
+		return errors.New("an endpoint of the identity provider is not an https URL")
+	}
+
+	return nil
+}
+
 // oidcConfig returns the OIDC configuration of the API, with OfflineScope
 // added. It is fetched once.
 func (b *Backend) oidcConfig(ctx context.Context) (config.OIDCConfig, error) {
@@ -231,6 +262,9 @@ func (b *Backend) oidcConfig(ctx context.Context) (config.OIDCConfig, error) {
 	cfg, err := api.FetchOIDCConfig(ctx, b.apiURL, b.http)
 	if err != nil {
 		return config.OIDCConfig{}, fmt.Errorf("OIDC configuration: %w", classifyConfig(err))
+	}
+	if err := checkEndpoints(cfg); err != nil {
+		return config.OIDCConfig{}, fmt.Errorf("OIDC configuration: %w", err)
 	}
 	if !slices.Contains(cfg.Scopes, OfflineScope) {
 		cfg.Scopes = append(slices.Clone(cfg.Scopes), OfflineScope)
