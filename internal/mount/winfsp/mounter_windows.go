@@ -35,9 +35,9 @@ var errMountFailed = errors.New("WinFsp could not mount the volume")
 
 // Options configures a Mounter.
 type Options struct {
-	// Logf receives the messages of the filesystem (see fusefs.Options). nil
-	// discards them.
-	Logf func(format string, args ...any)
+	// FS is passed to the filesystem. ReadOnly also marks the volume
+	// read only.
+	FS fusefs.Options
 	// VolumeLabel is the name Explorer shows for the drive; empty means
 	// "Retyc".
 	VolumeLabel string
@@ -57,11 +57,6 @@ type Options struct {
 	// ReadyTimeout bounds the wait for WinFsp to serve the volume and for
 	// the drive to be reachable; zero means 30 seconds.
 	ReadyTimeout time.Duration
-	// ReadOnly, LocalFiles and OnAuthError are passed to the filesystem
-	// (see fusefs.Options). ReadOnly also marks the volume read only.
-	ReadOnly    bool
-	LocalFiles  []string
-	OnAuthError func()
 	// ThreadCount is the number of WinFsp dispatcher threads; zero leaves
 	// WinFsp's default.
 	//
@@ -121,8 +116,8 @@ func (m *Mounter) State() (mount.State, error) {
 //
 //   - uid=-1,gid=-1: every file belongs to the user who mounted, as rclone
 //     mounts with cgofuse on Windows. The permission bits fusefs presents
-//     (0755/0644) then give that user full access through the security
-//     descriptor WinFsp derives from them.
+//     (0700, files and folders) then give that user full access, and the others
+//     none, through the security descriptor WinFsp derives from them.
 //   - volname: the label Explorer shows. FileSystemName: WinFsp reports
 //     "FUSE-Retyc" as the filesystem name (it prefixes "FUSE-").
 //   - FileInfoTimeout: metadata cached by WinFsp for that long (the default
@@ -137,7 +132,8 @@ func (m *Mounter) State() (mount.State, error) {
 //   - No FlushOnCleanup: with it the flush would run at cleanup, before the
 //     unlink of a file deleted on close (a temporary file), and upload it for
 //     nothing. Either way Windows reports no error of CloseHandle to the
-//     program: the error of an upload at close is logged only (fusefs).
+//     program: a file whose upload fails is kept on this machine, and the user
+//     told (fusefs.Options.Keep).
 //   - Local disk by default; with NetworkMode a UNC prefix makes it a network
 //     drive. A local disk gets a recycle bin, which Explorer tries to create
 //     at the root of the drive ("$RECYCLE.BIN", refused: the root holds
@@ -153,7 +149,7 @@ func (m *Mounter) mountOptions() []string {
 		"-o", "DirInfoTimeout=" + timeout,
 		"--FileSystemName=Retyc",
 	}
-	if m.opts.ReadOnly {
+	if m.opts.FS.ReadOnly {
 		// The volume itself is read only, as rclone mounts it: Explorer
 		// then offers no change at all.
 		opts = append(opts, "-o", "ro")
@@ -209,6 +205,10 @@ func (m *Mounter) hostAliveLocked() bool {
 	}
 }
 
+// stopGrace is what WinFsp has left to stop once the uploads that held it were
+// given up.
+const stopGrace = 10 * time.Second
+
 // shutdownTimeout bounds the Shutdown of a filesystem whose mount failed or
 // ended on its own.
 const shutdownTimeout = 30 * time.Second
@@ -220,10 +220,7 @@ func (m *Mounter) mount(ctx context.Context, point string) (string, error) {
 			return "", err
 		}
 	}
-	fs := fusefs.New(m.tree, fusefs.Options{
-		Logf: m.opts.Logf, ReadOnly: m.opts.ReadOnly, LocalFiles: m.opts.LocalFiles,
-		OnAuthError: m.opts.OnAuthError,
-	})
+	fs := fusefs.New(m.tree, m.opts.FS)
 	g := &glue{fs: fs, ready: make(chan struct{})}
 	host := fuse.NewFileSystemHost(g)
 	// Windows programs expect names without regard to case: fusefs matches
@@ -390,8 +387,9 @@ func (m *Mounter) Busy() int {
 // Unmount implements mount.Mounter. Without force, files open for writing
 // refuse it (mount.ErrBusy) and no new one can be opened once it goes on.
 // The volume is removed (WinFsp closes the files still open, whose releases
-// send them), then what is left is sent within ctx. When WinFsp does not
-// stop within ctx, the Mounter stays Unmounting, with the error, until WinFsp
+// send them), then what is left is sent within ctx. The uploads that last past
+// ctx are given up, their files kept on this machine. When WinFsp does not
+// stop then either, the Mounter stays Unmounting, with the error, until WinFsp
 // has stopped: the drive may still be there, and Mount refuses meanwhile.
 func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 	m.mu.Lock()
@@ -412,10 +410,16 @@ func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 	m.mu.Unlock()
 
 	host.Unmount()
+	var err error
 	select {
 	case <-done:
 	case <-ctx.Done():
-		err := fmt.Errorf("unmount: WinFsp did not stop: %w", ctx.Err())
+		// A release that sends its file holds WinFsp. Nothing would keep that
+		// file if the agent ended now: Shutdown gives the uploads up.
+		err = fs.Shutdown(ctx)
+	}
+	if !stopped(done) {
+		err := fmt.Errorf("unmount: WinFsp did not stop: %w", context.DeadlineExceeded)
 		m.mu.Lock()
 		m.err = err
 		m.mu.Unlock()
@@ -431,7 +435,9 @@ func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 
 		return err
 	}
-	err := fs.Shutdown(ctx)
+	if serr := fs.Shutdown(ctx); err == nil {
+		err = serr
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -441,6 +447,16 @@ func (m *Mounter) Unmount(ctx context.Context, force bool) error {
 	}
 
 	return nil
+}
+
+// stopped waits stopGrace for done.
+func stopped(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	case <-time.After(stopGrace):
+		return false
+	}
 }
 
 // freeDrive returns the first drive letter no volume uses, from first to Z:

@@ -180,7 +180,10 @@ func (f *FS) Read(_ string, buff []byte, ofst int64, fh uint64) int {
 }
 
 // Write writes to the spool of the handle and returns the number of bytes
-// written, or a negative errno. Nothing goes to the API before a flush.
+// written, or a negative errno. Nothing goes to the API before a flush. A
+// write stored in part only (a full disk) is an error, not a short count: few
+// programs on Windows look at the count. The file is not sent while something
+// of it is missing (see noteWrite).
 func (f *FS) Write(_ string, buff []byte, ofst int64, fh uint64) int {
 	h := f.handleOf(fh)
 	if h == nil || h.sp == nil || !h.writable {
@@ -190,7 +193,8 @@ func (f *FS) Write(_ string, buff []byte, ofst int64, fh uint64) int {
 		ofst = h.sp.spool.Size()
 	}
 	n, err := h.sp.spool.WriteAt(buff, ofst)
-	if n == 0 && err != nil {
+	f.noteWrite(h.sp, ofst, n, len(buff), err)
+	if err != nil {
 		return -int(f.errno(err))
 	}
 
@@ -332,7 +336,7 @@ func (f *FS) Truncate(p string, size int64, fh uint64) Errno {
 				return EBADF
 			}
 
-			return f.errno(h.sp.spool.Truncate(size))
+			return f.errno(f.truncateSpool(h.sp, size))
 		}
 	}
 	for range maxAttempts {
@@ -364,7 +368,7 @@ func (f *FS) truncate(p string, size int64) (Errno, error) {
 	if err != nil {
 		return f.errno(err), err
 	}
-	if err := sp.spool.Truncate(size); err != nil {
+	if err := f.truncateSpool(sp, size); err != nil {
 		_ = f.dropRef(ctx, sp)
 
 		return f.errno(err), nil

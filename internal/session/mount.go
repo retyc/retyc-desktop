@@ -12,6 +12,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/mount/fusefs"
 	"github.com/retyc/retyc-desktop/internal/settings"
+	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 // The bounds of an unmount: WinFsp stopping, and the files still open being
@@ -69,9 +70,13 @@ func (s *Session) Mount(ctx context.Context) (string, error) {
 			first = last[0]
 		}
 	}
+	var keep func(unsent.File) unsent.Outcome
+	if s.b.cfg.Unsent != nil {
+		keep = s.b.cfg.Unsent.Keeper(spoolDir)
+	}
 	m := s.b.cfg.NewMounter(tree, MountOptions{
 		Logf: logf, ReadOnly: c.Mount.ReadOnly, LocalFiles: c.Mount.LocalFiles, FirstDrive: first,
-		OnAuthError: s.b.suspect,
+		OnAuthError: s.b.suspect, Keep: keep,
 	})
 	point, err := m.Mount(ctx, fixed)
 	if err != nil {
@@ -85,6 +90,14 @@ func (s *Session) Mount(ctx context.Context) (string, error) {
 	s.tree, s.mounter = tree, m
 
 	return point, nil
+}
+
+// filesystem returns the options of the filesystem of the mount. It is here,
+// not beside the mounter, for the tests of every platform to check it.
+func (o MountOptions) filesystem() fusefs.Options {
+	return fusefs.Options{
+		Logf: o.Logf, ReadOnly: o.ReadOnly, LocalFiles: o.LocalFiles, OnAuthError: o.OnAuthError, Keep: o.Keep,
+	}
 }
 
 // LocalFiles implements agent.Session: the local files an unmount would

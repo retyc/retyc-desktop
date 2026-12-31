@@ -765,7 +765,7 @@ func settingsFields(defaultSpool string) []FieldSpec {
 		{
 			mountOnly: true,
 			Key:       "mount.drain_timeout", Section: "files", Kind: KindDuration,
-			Label: "Attente des envois au démontage", Hint: "0 : ne pas attendre (les envois en cours sont perdus).",
+			Label: "Attente des envois au démontage", Hint: "0 : ne pas attendre. Un fichier non envoyé est gardé sur ce poste.",
 		},
 		{
 			mountOnly: true,

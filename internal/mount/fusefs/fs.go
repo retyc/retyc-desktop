@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/retyc/retyc-cli/core/vfs"
+
+	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 // Options configures an FS.
@@ -57,6 +59,11 @@ type Options struct {
 	// found no identity: the key or the login may have changed (spec
 	// § 8.3). It must return quickly. nil ignores them.
 	OnAuthError func()
+	// Keep keeps on this machine a file that could not be sent at its last
+	// close or at Shutdown, and tells what became of it: unless it is
+	// unsent.Saved, the spool is left as it is. nil keeps nothing, and the
+	// changes are lost.
+	Keep func(unsent.File) unsent.Outcome
 }
 
 // Open flags, as the glue translates them from those of its FUSE layer.
@@ -79,7 +86,7 @@ const NoHandle = ^uint64(0)
 // stat structure of its FUSE layer.
 type Stat struct {
 	Dir bool
-	// Perm is the permission bits (0o755 for a folder, 0o644 for a file).
+	// Perm is the permission bits (dirPerm for a folder, filePerm for a file).
 	Perm uint32
 	Size int64
 	// Mtime is the modification time; Birthtime the creation time, Mtime

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/retyc/retyc-cli/core/vfs"
 )
@@ -56,6 +57,10 @@ type openSpool struct {
 	// reference on it, dropped when it is unlinked or renamed to a name
 	// that is not local.
 	local bool
+	// missing is what writes that failed did not store (see noteWrite), and
+	// writeErr the error of the last of them.
+	missing  []span
+	writeErr error
 	// closing: the last reference is gone and the spool is being sent and
 	// closed (or Shutdown took it). done is closed once that is over.
 	closing bool
@@ -209,7 +214,7 @@ func (f *FS) truncateJoined(sp *openSpool, truncate bool) error {
 	if !truncate {
 		return nil
 	}
-	if err := sp.spool.Truncate(0); err != nil {
+	if err := f.truncateSpool(sp, 0); err != nil {
 		_ = f.dropRef(f.ctx, sp)
 
 		return fmt.Errorf("truncate: %w", err)
@@ -250,13 +255,17 @@ func (f *FS) forget(sp *openSpool) {
 }
 
 // send flushes the spool when it is dirty (an unlinked spool never is). A
-// local file is never sent.
+// local file is never sent, nor one a failed write left incomplete: the
+// version at the API is worth more.
 func (f *FS) send(ctx context.Context, sp *openSpool) error {
 	f.mu.Lock()
-	local := sp.local
+	local, incomplete, writeErr := sp.local, len(sp.missing) > 0, sp.writeErr
 	f.mu.Unlock()
 	if local || !sp.spool.Dirty() {
 		return nil
+	}
+	if incomplete {
+		return fmt.Errorf("part of the file could not be written: %w", writeErr)
 	}
 	if _, err := sp.spool.Flush(ctx); err != nil {
 		return fmt.Errorf("flush: %w", err)
@@ -265,17 +274,26 @@ func (f *FS) send(ctx context.Context, sp *openSpool) error {
 	return nil
 }
 
-// sendAndClose sends what sp holds and closes it. A failure is logged with
-// IDs and an errno name only.
+// sendAndClose sends what sp holds and closes it. A file that could not be
+// sent is kept on this machine (Options.Keep). A failure is logged with IDs
+// and an errno name only.
 func (f *FS) sendAndClose(ctx context.Context, sp *openSpool, when string) error {
-	defer func() { _ = sp.spool.Close() }()
 	err := f.send(ctx, sp)
-	if err == nil {
+	if err == nil || !sp.spool.Dirty() {
+		// Not dirty after a failure: a flush that ran beside sent it.
+		_ = sp.spool.Close()
+
 		return nil
 	}
 	node, _ := sp.spool.Node()
-	f.logf("a file could not be sent at %s, its changes are lost: dataroom %s, node %q: %s",
-		when, sp.drID, node.ID, f.errno(err))
+	if f.opts.Keep == nil {
+		_ = sp.spool.Close()
+		f.logf("a file could not be sent at %s, its changes are lost: dataroom %s, node %s: %s",
+			when, sp.drID, node.ID, f.errno(err))
+	} else {
+		out := f.keep(sp)
+		f.logf("a file could not be sent at %s, %s: dataroom %s, node %s: %s", when, out, sp.drID, node.ID, f.errno(err))
+	}
 
 	return fmt.Errorf("%w: %s", errUploadLost, f.errno(err))
 }
@@ -343,7 +361,8 @@ func (f *FS) busyLocked() int {
 // Shutdown ends the filesystem: no new spool is opened from its start; the
 // files still open are sent (their spools, dirty or pending) and closed,
 // within ctx; the releases already sending are waited for, within ctx; then
-// the requests still in flight are cancelled. Every handle is gone: a FUSE
+// the requests still in flight are cancelled, and what they could not send is
+// kept on this machine before Shutdown returns. Every handle is gone: a FUSE
 // layer that still calls with one gets EBADF. It returns errUploadLost,
 // with the errno name, when a file could not be sent, or the error of ctx
 // when the uploads did not end in time.
@@ -359,16 +378,27 @@ func (f *FS) Shutdown(ctx context.Context) error {
 		}
 		f.forget(sp)
 	}
+	var late []*openSpool
 	for _, sp := range theirs {
 		select {
 		case <-sp.done:
 		case <-ctx.Done():
+			late = append(late, sp)
 			if first == nil {
 				first = fmt.Errorf("waiting for the uploads of the files closed: %w", ctx.Err())
 			}
 		}
 	}
 	f.cancel()
+	// The process may end once this returns.
+	giveUp := time.After(keepTimeout)
+	for _, sp := range late {
+		select {
+		case <-sp.done:
+		case <-giveUp:
+			return first
+		}
+	}
 
 	return first
 }

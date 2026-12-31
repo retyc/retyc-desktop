@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 // Erase removes what the agent keeps for the user, for the uninstaller: the
 // sealed secrets, the decrypted files being written, the data of the window,
 // the logs and the state. The settings stay (config.yaml, which holds no
-// secret), for an installation to come. spoolDir is the spool directory of the
+// secret), for an installation to come, and so do the files that could not be
+// sent (Paths.Unsent), which are the user's. spoolDir is the spool directory of the
 // settings, "" for the default one: it may hold other files, so only the ones
 // of the agent go.
 //
@@ -18,11 +21,19 @@ import (
 // left.
 func (p Paths) Erase(spoolDir string) error {
 	var errs []error
-	// The secrets first: the rest may be held by a process about to end.
-	for _, path := range []string{
-		p.Vault(), p.Spool(), p.WebView(), p.Logs(), p.State(),
-		p.LegacyConfig(), p.LegacyConfig() + ".old",
-	} {
+	paths := []string{
+		// The secrets first: the rest may be held by a process about to end.
+		p.Vault(), p.WebView(), p.Logs(), p.State(), p.LegacyConfig(), p.LegacyConfig() + ".old",
+	}
+	for _, dir := range []string{p.Spool(), spoolDir} {
+		if dir != "" {
+			unsent.Recover(p.Unsent(), dir)
+		}
+	}
+	if !unsent.HoldsSpools(p.Spool()) { // otherwise the only copy of a file
+		paths = append(paths, p.Spool())
+	}
+	for _, path := range paths {
 		if err := os.RemoveAll(path); err != nil {
 			errs = append(errs, fmt.Errorf("removing %s: %w", filepath.Base(path), pathless(err)))
 		}
