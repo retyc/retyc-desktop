@@ -91,8 +91,9 @@ type Vault struct {
 	// take the TPM seconds to fail.
 	fellBack bool
 
-	logMu sync.Mutex // protects logTo
-	logTo func(format string, args ...any)
+	bindMu sync.Mutex // protects what follows; never held for long
+	bind   binding
+	logTo  func(format string, args ...any)
 }
 
 // New returns the vault of dir, sealed by s. The directory is created at the
@@ -103,15 +104,15 @@ func New(dir string, s Sealer) *Vault {
 
 // SetLogf sets what receives the messages of the vault, which hold no secret.
 func (v *Vault) SetLogf(logf func(format string, args ...any)) {
-	v.logMu.Lock()
-	defer v.logMu.Unlock()
+	v.bindMu.Lock()
+	defer v.bindMu.Unlock()
 	v.logTo = logf
 }
 
 func (v *Vault) logf(format string, args ...any) {
-	v.logMu.Lock()
+	v.bindMu.Lock()
 	logf := v.logTo
-	v.logMu.Unlock()
+	v.bindMu.Unlock()
 	logf(format, args...)
 }
 
@@ -139,20 +140,6 @@ type envelope struct {
 	Sealer  string `json:"sealer"`
 	Data    []byte `json:"data"`
 }
-
-// LoadToken returns the login token; an error wrapping os.ErrNotExist when
-// there is none.
-func (v *Vault) LoadToken() (*oauth2.Token, error) {
-	var tok oauth2.Token
-	if err := v.load(tokenFile, &tok); err != nil {
-		return nil, err
-	}
-
-	return &tok, nil
-}
-
-// SaveToken replaces the login token.
-func (v *Vault) SaveToken(tok *oauth2.Token) error { return v.save(tokenFile, tok) }
 
 // DeleteToken removes the login token; none is no error.
 func (v *Vault) DeleteToken() error { return v.remove(tokenFile) }

@@ -36,6 +36,7 @@ import (
 	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
@@ -146,6 +147,7 @@ func New(cfg Config) *Backend {
 		apiURL: strings.TrimRight(cfg.APIURL, "/"),
 	}
 	cfg.Vault.SetLogf(logf)
+	b.bindTokens()
 	auth.SetTokenStore(vault.TokenStore{V: cfg.Vault})
 	service.SetIdentityCache(b.cache)
 
@@ -166,6 +168,31 @@ func (b *Backend) SetAPIURL(u string) {
 	defer b.mu.Unlock()
 	b.apiURL = strings.TrimRight(u, "/")
 	b.oidc, b.webURL = nil, ""
+	b.bindTokens()
+}
+
+// bindTokens makes the vault give the stored login to b.apiURL only. A login of
+// a version that did not record its API is taken for one of the production API,
+// which may be sent it whatever it is for; for any other API, nothing tells that
+// the settings did not change since, and the user signs in again. b.mu is held,
+// or b is new.
+func (b *Backend) bindTokens() {
+	origin := apiOrigin(b.apiURL)
+	b.cfg.Vault.BindTokens(origin, origin == apiOrigin(buildinfo.ProdAPIBaseURL))
+}
+
+// apiOrigin returns the origin of raw: scheme, host and port, in one spelling.
+func apiOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw // no URL of the settings; it still equals itself only
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port()
+	if port == "" {
+		port = map[string]string{"https": "443", "http": "80"}[scheme]
+	}
+
+	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
 // SetOnSuspect sets the function called when the mount meets an
@@ -237,6 +264,7 @@ func (b *Backend) oidcConfig(ctx context.Context) (config.OIDCConfig, error) {
 		cfg.Scopes = append(slices.Clone(cfg.Scopes), OfflineScope)
 	}
 	b.oidc = cfg
+	b.cfg.Vault.SetIssuer(cfg.Issuer)
 
 	return *cfg, nil
 }
@@ -344,13 +372,17 @@ func (b *Backend) StartLogin(ctx context.Context) (agent.Login, error) {
 
 // RevokeStored implements agent.Backend.
 func (b *Backend) RevokeStored(ctx context.Context) error {
-	tok, err := auth.Tokens().Load()
-	if err != nil || tok.RefreshToken == "" {
-		return nil //nolint:nilerr // nothing readable to revoke
+	if _, err := auth.Tokens().Load(); err != nil {
+		return nil //nolint:nilerr // nothing readable to revoke, no request
 	}
 	oidc, err := b.oidcConfig(ctx)
 	if err != nil {
 		return err
+	}
+	// Read again: the vault now knows the identity provider it may go to.
+	tok, err := auth.Tokens().Load()
+	if err != nil || tok.RefreshToken == "" {
+		return nil //nolint:nilerr // nothing to revoke
 	}
 	if err := auth.Revoke(ctx, oidc, tok.RefreshToken, b.http); err != nil {
 		return fmt.Errorf("revoke: %w", classify(err))
