@@ -3,14 +3,16 @@ BINARY   := retyc-desktop
 # A tag name is input of anyone who can push one. VERSION is never expanded
 # again ($(value), :=), for "$(shell ...)" would run, and only the characters of
 # a version are accepted, for the recipes give it to the shell.
-ifeq ($(origin VERSION),undefined)
-VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+# An empty one, as an unrelated variable of the environment may be, is none.
+VERSION_FROM := $(origin VERSION)
+ifeq ($(value VERSION),)
+override VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 endif
 # Without the leading "v", as goreleaser's {{ .Version }}: v1.2.3 -> 1.2.3,
 # also when VERSION is given on the command line.
 override VERSION := $(patsubst v%,%,$(value VERSION))
 ifneq ($(shell case '$(subst ','\'',$(VERSION))' in (''|[!0-9A-Za-z]*|*[!0-9A-Za-z.+-]*) echo bad;; esac),)
-$(error VERSION must be letters, digits, ".", "+" and "-", starting with a letter or a digit)
+$(error VERSION, from the $(VERSION_FROM), must be letters, digits, ".", "+" and "-", starting with a letter or a digit: correct it, or unset it to use the one of git)
 endif
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 # The Windows agent: no cgo, GUI subsystem (no console window), Wails in

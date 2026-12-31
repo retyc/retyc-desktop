@@ -44,15 +44,26 @@ func TestMakefileVersion(t *testing.T) {
 		"1'; touch " + marker + "; '",
 		"1 2",
 		"-x",
-		"",
 	} {
 		for _, fromEnv := range []bool{false, true} {
-			if out, err := run(version, fromEnv); err == nil {
+			out, err := run(version, fromEnv)
+			if err == nil {
 				t.Errorf("VERSION %q (environment: %t) accepted:\n%s", version, fromEnv, out)
+			}
+			from := map[bool]string{false: "from the command line", true: "from the environment"}[fromEnv]
+			if !strings.Contains(out, from) || !strings.Contains(out, "unset it") {
+				t.Errorf("VERSION %q (environment: %t): the refusal does not tell what to do:\n%s", version, fromEnv, out)
 			}
 			if _, err := os.Stat(marker); err == nil {
 				t.Fatalf("VERSION %q (environment: %t) ran a command", version, fromEnv)
 			}
+		}
+	}
+
+	// Empty is unset: git describe, or "dev".
+	for _, fromEnv := range []bool{false, true} {
+		if out, err := run("", fromEnv); err != nil || strings.Contains(out, `make-macos-app.sh ""`) {
+			t.Errorf("an empty VERSION (environment: %t): %v\n%s", fromEnv, err, out)
 		}
 	}
 
