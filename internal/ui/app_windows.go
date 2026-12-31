@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/retyc/retyc-desktop/internal/autostart"
+	"github.com/retyc/retyc-desktop/internal/handover"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
@@ -53,6 +54,16 @@ func (a *App) platformOptions(o *application.Options) {
 		OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
 			// Wails holds its window messages back until this returns: it must
 			// not wait for the main thread.
+			if len(d.Args) > handover.MaxArgs {
+				a.cfg.Logf("ui: a launch with too many arguments is ignored")
+
+				return
+			}
+			// Paths of the network (\\server\share) are taken as the others:
+			// Explorer gives them here when the user sends a file of a share,
+			// and nothing tells them from the ones another process of the
+			// session would forge. Such a process is outside the threat model
+			// (spec § 8.3), and can reach that server by itself.
 			options, paths, send := transfer.SplitArgs(d.Args, d.WorkingDir)
 			switch {
 			case send:
@@ -67,9 +78,13 @@ func (a *App) platformOptions(o *application.Options) {
 // bounded returns size as it is: the taskbar leaves room for every screen.
 func (a *App) bounded(size windowSize) windowSize { return size }
 
-// listenPlatform has nothing to add: the other launches come through the single
-// instance of Wails.
-func (a *App) listenPlatform() {}
+// listenPlatform checks what the other launches give, which comes through the
+// single instance of Wails.
+func (a *App) listenPlatform() {
+	if err := handover.GuardMessages(UniqueID); err != nil {
+		a.cfg.Logf("ui: the messages of other launches are not checked: %v", err)
+	}
+}
 
 // platformStarted runs once Wails has started. It does not block.
 func (a *App) platformStarted() {
