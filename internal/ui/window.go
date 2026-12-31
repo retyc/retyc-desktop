@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || darwin
 
 package ui
 
@@ -10,25 +10,25 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// windowIdle is how long the window stays loaded once hidden. Its WebView2
-// takes several times the memory of the agent: it is only worth keeping for a
-// user about to come back.
+// windowIdle is how long the window stays loaded once hidden. Its web view
+// (the WebView2 on Windows) takes several times the memory of the agent: it is
+// only worth keeping for a user about to come back.
 const windowIdle = 5 * time.Minute
 
-// window is a native window with its WebView2. It is made when the window is
+// window is a native window with its web view. It is made when the window is
 // first shown, and closed once hidden for windowIdle; the next Show makes
 // another one.
 type window struct {
 	*application.WebviewWindow
-	// webReady is set once the WebView2 exists: Focus dereferences it, and
-	// the window may be shown before.
+	// webReady is set once the page runs: on Windows, Focus dereferences the
+	// WebView2, and the window may be shown before it exists.
 	webReady atomic.Bool
 	// released lets the window close for good, instead of being hidden.
 	released atomic.Bool
 }
 
-// newWindow creates the window, shown, at size. It handles messages until the
-// WebView2 exists. Main thread.
+// newWindow creates the window, shown, at size. On Windows, it handles messages
+// until the WebView2 exists. Main thread.
 func (a *App) newWindow(size windowSize) *window {
 	w := &window{}
 	w.WebviewWindow = a.app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -45,7 +45,7 @@ func (a *App) newWindow(size windowSize) *window {
 		// Files dropped on the transfer screen (data-file-drop-target).
 		EnableFileDrop: true,
 	})
-	// Focus needs the WebView2, which may come after the first Show. That Show
+	// Focus needs the web view, which may come after the first Show. That Show
 	// may even have come before the native window: Wails then takes the window
 	// for shown and never shows it, so it is shown again here.
 	w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
@@ -60,8 +60,8 @@ func (a *App) newWindow(size windowSize) *window {
 	w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		a.cfg.Transfers.Add(e.Context().DroppedFiles())
 	})
-	// Closing the window hides it: the agent keeps running in the
-	// notification area.
+	// Closing the window hides it: the agent keeps running behind its tray
+	// icon.
 	w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if w.released.Load() {
 			return
@@ -135,7 +135,8 @@ func (a *App) createWindow() {
 	w := a.newWindow(size)
 	a.making.Store(false)
 	failed := a.failed.Load()
-	// A window closed before its WebView2 exists is gone, without an event.
+	// On Windows, a window closed before its WebView2 exists is gone, without
+	// an event.
 	if gone := w.NativeWindow() == nil; failed || gone {
 		a.discard(w)
 		w = nil
@@ -184,7 +185,7 @@ func (a *App) releaseLater() {
 }
 
 // releaseWindow closes the window for good when it is still hidden, which ends
-// the processes of its WebView2. Main thread.
+// the processes of its web view. Main thread.
 func (a *App) releaseWindow() {
 	keep := KeepsPage(a.cfg.Transfers.Snapshot())
 	a.mu.Lock()

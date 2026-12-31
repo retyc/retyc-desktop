@@ -57,9 +57,9 @@ var (
 	procPostMessageW             = user32.NewProc("PostMessageW")
 )
 
-// win32State is what the interceptor remembers. The interceptor runs on
+// platformState is what the interceptor remembers. The interceptor runs on
 // the main thread; the mutex is for the rest.
-type win32State struct {
+type platformState struct {
 	mu            sync.Mutex
 	lastKeySelect time.Time
 	loggedKeys    bool
@@ -116,10 +116,10 @@ func (a *App) intercept(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintp
 // logKeyboard logs the first use of the icon from the keyboard, for the
 // diagnosis of the tray on a new Windows.
 func (a *App) logKeyboard(event uint32) {
-	a.win32.mu.Lock()
-	first := !a.win32.loggedKeys
-	a.win32.loggedKeys = true
-	a.win32.mu.Unlock()
+	a.platform.mu.Lock()
+	first := !a.platform.loggedKeys
+	a.platform.loggedKeys = true
+	a.platform.mu.Unlock()
 	if first {
 		a.cfg.Logf("ui: tray icon used from the keyboard (0x%x)", event)
 	}
@@ -128,13 +128,13 @@ func (a *App) logKeyboard(event uint32) {
 // firstKeySelect reports whether a NIN_KEYSELECT is a new key press, not the
 // second copy the shell sends.
 func (a *App) firstKeySelect() bool {
-	a.win32.mu.Lock()
-	defer a.win32.mu.Unlock()
+	a.platform.mu.Lock()
+	defer a.platform.mu.Unlock()
 	now := time.Now()
-	if now.Sub(a.win32.lastKeySelect) < keySelectGap {
+	if now.Sub(a.platform.lastKeySelect) < keySelectGap {
 		return false
 	}
-	a.win32.lastKeySelect = now
+	a.platform.lastKeySelect = now
 
 	return true
 }
@@ -202,9 +202,9 @@ func (a *App) querySession(hwnd uintptr) {
 		}
 		text = ShutdownReasonSending
 	}
-	a.win32.mu.Lock()
-	defer a.win32.mu.Unlock()
-	if a.win32.blockHwnd != 0 {
+	a.platform.mu.Lock()
+	defer a.platform.mu.Unlock()
+	if a.platform.blockHwnd != 0 {
 		return
 	}
 	reason, err := windows.UTF16PtrFromString(text)
@@ -212,7 +212,7 @@ func (a *App) querySession(hwnd uintptr) {
 		return
 	}
 	if r, _, _ := procShutdownBlockReasonCre.Call(hwnd, uintptr(unsafe.Pointer(reason))); r != 0 { //nolint:gosec // G103
-		a.win32.blockHwnd = hwnd
+		a.platform.blockHwnd = hwnd
 	}
 }
 
@@ -220,14 +220,14 @@ func (a *App) querySession(hwnd uintptr) {
 // open are sent and the drive unmounted, within endSessionTimeout; when the
 // end was cancelled, the reason is withdrawn and the agent runs on.
 func (a *App) endSession(ending bool) {
-	a.win32.mu.Lock()
-	hwnd := a.win32.blockHwnd
-	a.win32.blockHwnd = 0
-	already := a.win32.ended
+	a.platform.mu.Lock()
+	hwnd := a.platform.blockHwnd
+	a.platform.blockHwnd = 0
+	already := a.platform.ended
 	if ending {
-		a.win32.ended = true
+		a.platform.ended = true
 	}
-	a.win32.mu.Unlock()
+	a.platform.mu.Unlock()
 	defer func() {
 		if hwnd != 0 {
 			_, _, err := procShutdownBlockReasonDes.Call(hwnd)

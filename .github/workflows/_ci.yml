@@ -23,12 +23,13 @@ jobs:
       - name: Verify dependencies
         run: go mod verify && go mod tidy -diff
 
-      # The agent has files of its own on each system.
+      # The agent has files of its own on each system. Without cgo, Wails needs
+      # the tag purego on macOS.
       - name: Vet
         run: |
           go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
-          GOOS=darwin GOARCH=arm64 go vet ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet -tags=purego ./...
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -42,6 +43,9 @@ jobs:
       - name: golangci-lint (Windows)
         run: GOOS=windows golangci-lint run ./...
 
+      - name: golangci-lint (macOS)
+        run: CGO_ENABLED=0 GOOS=darwin golangci-lint run --build-tags=purego ./...
+
       - name: Test
         run: go test -race -coverprofile=coverage.out ./...
 
@@ -49,18 +53,25 @@ jobs:
         run: go tool cover -func=coverage.out | tail -1
 
       # Installed rather than `go run`, which would build it for Windows in the
-      # second scan.
+      # other scans.
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
           GOOS=windows govulncheck ./...
+          CGO_ENABLED=0 GOOS=darwin govulncheck -tags=purego ./...
 
       # Without cgo, as in the release.
       - name: Build (Windows)
         run: |
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -tags=production ./...
+          done
+
+      - name: Build (macOS)
+        run: |
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -tags=production,purego ./...
           done
 
   # DPAPI, the named objects of the session, the Mark of the Web: what only

@@ -12,8 +12,8 @@ import (
 	"github.com/retyc/retyc-desktop/internal/mount"
 )
 
-// platformMounter has no mount to offer outside Windows yet: FUSE-T and the
-// Linux driver come with lots 4 and 5.
+// platformMounter has no mount to offer outside Windows: macOS has no drive
+// (spec § 15), the Linux driver comes with lot 5.
 func platformMounter(*vfs.FS, MountOptions) mount.Mounter {
 	return unsupported{}
 }

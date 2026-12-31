@@ -10,7 +10,7 @@ LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
 WINDOWS_FLAGS := CGO_ENABLED=0 GOOS=windows GOARCH=amd64
 WINDOWS_BUILD := -tags production -trimpath -ldflags "-s -w $(LDFLAGS) -H windowsgui"
 
-.PHONY: all build build-windows msi build-windows-debug test test-coverage vet lint lint-fix icons winres clean goreleaser
+.PHONY: all build build-windows msi build-windows-debug test test-coverage vet lint lint-all lint-fix icons winres clean goreleaser
 
 ## Default target
 all: build
@@ -47,15 +47,21 @@ test-coverage:
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage report: coverage.html"
 
-## Run go vet for the host, Windows and macOS
+## Run go vet for the host, Windows and macOS (where Wails needs the tag
+## purego to build without cgo)
 vet:
 	go vet ./...
 	GOOS=windows GOARCH=amd64 go vet ./...
-	GOOS=darwin GOARCH=arm64 go vet ./...
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet -tags purego ./...
 
 ## Run golangci-lint
 lint:
 	golangci-lint run ./...
+
+## Run golangci-lint for the host, Windows and macOS, as the CI does
+lint-all: lint
+	GOOS=windows golangci-lint run ./...
+	CGO_ENABLED=0 GOOS=darwin golangci-lint run --build-tags=purego ./...
 
 ## Run golangci-lint --fix
 lint-fix:

@@ -7,7 +7,7 @@
 // This file and transferview.go, the view model, are the same on every
 // platform and hold every text of the interface (French only for now; spec § 5
 // wants French or English after the language of the system). The glue with
-// Wails is Windows only (app_windows.go).
+// Wails (app.go) is built on Windows and macOS only: Linux comes with lot 5.
 package ui
 
 import (

@@ -1,12 +1,10 @@
-//go:build windows
+//go:build windows || darwin
 
 package ui
 
 import (
 	"errors"
 	"path/filepath"
-
-	"golang.org/x/sys/windows"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -89,8 +87,7 @@ func (b *Bridge) OpenReceived(id string) { b.a.cfg.Received.Open(id) }
 
 // PickFiles asks for files to add to the transfer.
 func (b *Bridge) PickFiles() {
-	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle).
-		AddFilter(PickAllFiles, "*.*"))
+	b.a.pick(anyFile(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle)))
 }
 
 // PickFolders asks for folders to add to the transfer: the dialog of Windows
@@ -108,7 +105,7 @@ func (a *App) pick(d *application.OpenFileDialogStruct) {
 	last := a.pickFolder
 	a.mu.Unlock()
 	d.SetDirectory(transfer.FirstFolder(
-		last, knownFolder(windows.FOLDERID_Documents), knownFolder(windows.FOLDERID_Profile)))
+		last, documentsDir(), homeDir()))
 	paths, err := a.attach(d).PromptForMultipleSelection()
 	if err != nil || len(paths) == 0 {
 		return // cancelled
@@ -131,7 +128,7 @@ func (a *App) downloadTo() {
 	a.mu.Unlock()
 	d := a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(DownloadToTitle)
 	d.SetDirectory(transfer.FirstFolder(
-		last, knownFolder(windows.FOLDERID_Downloads), knownFolder(windows.FOLDERID_Profile)))
+		last, downloadsDir(), homeDir()))
 	dir, err := a.attach(d).PromptForSingleSelection()
 	if err != nil || dir == "" {
 		return // cancelled
@@ -140,17 +137,6 @@ func (a *App) downloadTo() {
 	a.downloadFolder = dir
 	a.mu.Unlock()
 	a.cfg.Received.StartDownload(o.ID, dir)
-}
-
-// knownFolder returns a folder of the user, wherever it was moved (OneDrive),
-// "" when there is none.
-func knownFolder(id *windows.KNOWNFOLDERID) string {
-	dir, err := windows.KnownFolderPath(id, windows.KF_FLAG_DEFAULT)
-	if err != nil {
-		return ""
-	}
-
-	return dir
 }
 
 // CloseSettings leaves the settings screen.
@@ -287,14 +273,4 @@ func (a *App) checkMachine(old, c settings.Config) map[string]string {
 	}
 
 	return errs
-}
-
-// driveInUse reports whether a volume uses the letter of drive ("R:").
-func driveInUse(drive string) bool {
-	used, err := windows.GetLogicalDrives()
-	if err != nil {
-		return false
-	}
-
-	return used&(1<<(drive[0]-'A')) != 0
 }
