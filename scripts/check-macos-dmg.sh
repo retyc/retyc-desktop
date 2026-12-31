@@ -30,6 +30,11 @@ ditto "$tmp/volume/Retyc.app" "$tmp/Retyc.app"
 app=$tmp/Retyc.app
 
 plutil -lint -s "$app/Contents/Info.plist"
+for language in en fr; do
+	for table in InfoPlist ServicesMenu; do
+		plutil -lint -s "$app/Contents/Resources/$language.lproj/$table.strings"
+	done
+done
 codesign --verify --strict --verbose=2 "$app"
 if [ -n "$archs" ]; then
 	[ "$(lipo -archs "$app/Contents/MacOS/retyc-desktop")" = "$archs" ] || fail "not built for $archs"

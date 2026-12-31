@@ -47,7 +47,7 @@ func write(t *testing.T, path, content string) {
 }
 
 func TestKeepNeverOverwrites(t *testing.T) {
-	dir, spool := filepath.Join(t.TempDir(), "Non envoyés"), t.TempDir()
+	dir, spool := filepath.Join(t.TempDir(), "Unsent"), t.TempDir()
 	s := New(dir, nil)
 	if s.State().Files {
 		t.Fatal("files in a missing folder")
@@ -80,18 +80,18 @@ func TestKeepNeverOverwrites(t *testing.T) {
 func TestLocalName(t *testing.T) {
 	for in, want := range map[string]string{
 		"rapport.pdf": "rapport.pdf", "../../etc/hosts": ".._.._etc_hosts", `C:\x`: "C__x", "a\x00b\n.txt": "a_b_.txt",
-		"..": "Fichier", "": "Fichier", "nul.txt": "_nul.txt", "end. .": "end", ".profile": ".profile",
+		"..": "File", "": "File", "nul.txt": "_nul.txt", "end. .": "end", ".profile": ".profile",
 		"\u202egpj.exe": "_gpj.exe", "\xff.txt": "_.txt", ".retyc-x.part": "_.retyc-x.part",
 	} {
 		if got := localName(in, false); got != want {
 			t.Errorf("localName(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := localName("plan.docx", true); got != "plan (incomplet).docx" {
+	if got := localName("plan.docx", true); got != "plan (incomplete).docx" {
 		t.Errorf("incomplete = %q", got)
 	}
 	long := localName(strings.Repeat("é", 300)+".docx", true)
-	if len(long) > 200 || !strings.HasSuffix(long, "é (incomplet).docx") {
+	if len(long) > 200 || !strings.HasSuffix(long, "é (incomplete).docx") {
 		t.Errorf("long name = %q (%d bytes)", long, len(long))
 	}
 }
@@ -137,7 +137,7 @@ func TestFailedCopyHoldsTheSpool(t *testing.T) {
 	next.Recover(spool, "")
 	next.Flush()
 	got := contents(t, dir)
-	if len(got) != 1 || got["secret-name (incomplet).docx"] != "0123456789" {
+	if len(got) != 1 || got["secret-name (incomplete).docx"] != "0123456789" {
 		t.Fatalf("recovered = %v", got)
 	}
 	if left := contents(t, spool); len(left) != 2 || left["mine.txt"] != "mine" || HoldsSpools(spool) {
@@ -196,7 +196,7 @@ func TestRecoverDoesNotGuessNames(t *testing.T) {
 	if moved, left := Recover(dir, spool); moved != 2 || left != 0 {
 		t.Fatalf("Recover = %d, %d", moved, left)
 	}
-	if got := contents(t, dir); len(got) != 2 || got["Fichier récupéré"] == "" || got["Fichier récupéré (2)"] == "" {
+	if got := contents(t, dir); len(got) != 2 || got["Recovered file"] == "" || got["Recovered file (2)"] == "" {
 		t.Fatalf("recovered %d files", len(got))
 	}
 }

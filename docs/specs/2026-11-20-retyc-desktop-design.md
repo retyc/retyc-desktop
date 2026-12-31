@@ -153,7 +153,10 @@ Façon d'obtenir le cœur métier :
   icône de notification + petites fenêtres ; Wails est le candidat, à valider par un
   essai sur les trois OS. Contrainte : pas de runtime à installer séparément par
   l'utilisateur.
-- Langues de l'interface **[proposé]** : français et anglais, selon la langue de l'OS.
+- Langues de l'interface **[décidé, 2026-12-31]** : français quand la première langue
+  préférée de l'OS est le français (langue d'affichage de Windows, langues préférées de
+  macOS), anglais sinon. Elle est lue une fois, au démarrage ; aucun réglage ne la choisit.
+  Les noms écrits sur le disque sont en anglais dans les deux cas.
 
 ## 6. Découpage en lots
 
@@ -375,8 +378,8 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   `retycfs`).
 - **Fichiers non envoyés [décidé, 2026-12-31]** : un fichier qui n'a pas pu être envoyé à
   sa fermeture ou au démontage est gardé en clair, sous son nom, dans
-  `%LOCALAPPDATA%\Retyc\Non envoyés`. Une notification, sans nom de fichier, prévient
-  l'utilisateur ; la fenêtre propose d'ouvrir le dossier. Pas de nouvel essai
+  `%LOCALAPPDATA%\Retyc\Unsent`, nom fixe quelle que soit la langue. Une notification,
+  sans nom de fichier, prévient l'utilisateur ; la fenêtre propose d'ouvrir le dossier. Pas de nouvel essai
   automatique. Ni la déconnexion ni la désinstallation n'effacent ce dossier. Si la copie
   échoue, le fichier reste dans le dossier tampon, protégé de la purge ; le démarrage
   suivant le déplace, y compris depuis un dossier tampon que les réglages ne désignent
@@ -384,7 +387,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   été téléchargé n'est pas gardé : si seule la taille du fichier avait changé, la
   notification dit que rien n'a changé sur Retyc.
 - Un fichier dont une écriture a échoué n'est jamais envoyé comme nouvelle version ; il
-  est gardé avec la mention « (incomplet) ». Si l'écriture interrompue devait remplacer
+  est gardé avec la mention « (incomplete) ». Si l'écriture interrompue devait remplacer
   tout le fichier, seuls les octets écrits sont gardés.
 - Les noms que Windows ne peut pas ouvrir (caractères de contrôle, `NUL`, `COM1`,
   `aux.txt`…) ne sont pas présentés sur le lecteur.

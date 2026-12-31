@@ -74,7 +74,7 @@ func TestDescribeScreens(t *testing.T) {
 
 				return v.Title == "Lecteur monté sur R:" && v.Account == "Connecté en tant que alice@example.test" &&
 					strings.Join(ids, ",") == "open-drive,open-retyc,settings,logout,quit" &&
-					v.Hint == txtStaysInTray
+					v.Hint == txtStaysInTray.String()
 			},
 		},
 		{
@@ -137,10 +137,10 @@ func TestTooltipAndMenu(t *testing.T) {
 	if got := Tooltip(mounted); got != "Retyc — Lecteur monté sur R:" {
 		t.Fatalf("Tooltip = %q", got)
 	}
-	if got := ShowLabel(mounted); got != MenuShowStatus {
+	if got := ShowLabel(mounted); got != MenuShowStatus.String() {
 		t.Fatalf("ShowLabel(mounted) = %q", got)
 	}
-	if got := ShowLabel(agent.Status{State: agent.Disconnected}); got != MenuShowLogin {
+	if got := ShowLabel(agent.Status{State: agent.Disconnected}); got != MenuShowLogin.String() {
 		t.Fatalf("ShowLabel = %q", got)
 	}
 	if got := StatusLine(agent.Status{State: agent.Offline, Drive: "R:"}); got != "Hors ligne" {
@@ -229,12 +229,12 @@ func TestMenuEntries(t *testing.T) {
 		return m
 	}
 	m := byID(agent.Status{State: agent.Mounted, Drive: "R:"})
-	if !m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowStatus ||
+	if !m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowStatus.String() ||
 		!m[MenuIDLogout].Enabled || !m[MenuIDSettings].Enabled {
 		t.Fatalf("mounted menu = %+v", m)
 	}
 	m = byID(agent.Status{State: agent.Disconnected})
-	if m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowLogin ||
+	if m[MenuIDOpenDrive].Enabled || m[MenuIDShow].Hidden || m[MenuIDShow].Label != MenuShowLogin.String() ||
 		m[MenuIDLogout].Enabled {
 		t.Fatalf("disconnected menu = %+v", m)
 	}

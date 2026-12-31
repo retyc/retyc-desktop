@@ -422,7 +422,7 @@ func Load(path string) (Config, error) {
 }
 
 // header starts the settings file.
-const header = `# Retyc Desktop settings, edited by « Réglages » in the menu of the icon.
+const header = `# Retyc Desktop settings, edited from the menu of the icon.
 # The keys are those of retyc-cli (doc/configuration.md); desktop is the
 # section of the desktop client. A key left out takes its default.
 `

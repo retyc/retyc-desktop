@@ -36,6 +36,8 @@ fi
 sed "s/@VERSION@/$number/" "$root/packaging/macos/Info.plist" >"$contents/Info.plist"
 printf 'APPL????' >"$contents/PkgInfo"
 cp "$root/internal/ui/icons/app.icns" "$contents/Resources/Retyc.icns"
+# The texts of Info.plist, in each language.
+cp -R "$root/packaging/macos/en.lproj" "$root/packaging/macos/fr.lproj" "$contents/Resources/"
 
 if command -v codesign >/dev/null; then
 	# Notarization wants the hardened runtime and, with a Developer ID, a

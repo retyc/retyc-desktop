@@ -195,12 +195,12 @@ func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 // transfer sent a reason is shown, so that Windows waits for WM_ENDSESSION's
 // unmount, or for the send to be cancelled.
 func (a *App) querySession(hwnd uintptr) {
-	text := ShutdownReason
+	text := ShutdownReason.String()
 	if a.cfg.Agent.Status().Drive == "" {
 		if !a.sending() {
 			return
 		}
-		text = ShutdownReasonSending
+		text = ShutdownReasonSending.String()
 	}
 	a.platform.mu.Lock()
 	defer a.platform.mu.Unlock()

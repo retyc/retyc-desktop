@@ -4,9 +4,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>fr</string>
+	<string>en</string>
+	<!-- The texts below are in English; *.lproj has them in each language. -->
 	<key>CFBundleLocalizations</key>
 	<array>
+		<string>en</string>
 		<string>fr</string>
 	</array>
 	<key>CFBundleExecutable</key>
@@ -44,7 +46,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Envoyer avec Retyc</string>
+				<string>Send with Retyc</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>sendFiles</string>
@@ -61,14 +63,14 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>© Retyc / TripleStack SAS, MIT License</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<string>Retyc reads the files you send from there, and saves those you download there.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<string>Retyc reads the files you send from there, and saves those you download there.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<string>Retyc reads the files you send from there, and saves those you download there.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<string>Retyc reads the files you send from there, and saves those you download there.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Retyc y lit les fichiers que vous envoyez et y enregistre ceux que vous téléchargez.</string>
+	<string>Retyc reads the files you send from there, and saves those you download there.</string>
 </dict>
 </plist>

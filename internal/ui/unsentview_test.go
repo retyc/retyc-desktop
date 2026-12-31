@@ -52,7 +52,7 @@ func TestWithUnsent(t *testing.T) {
 		t.Error("the folder is offered in a question")
 	}
 	v := WithUnsent(Describe(mounted, NoOverlay), NoOverlay, unsent.State{Held: 1})
-	if offers(v) || v.Tone != "warning" || v.Message != txtUnsentHeld {
+	if offers(v) || v.Tone != "warning" || v.Message != txtUnsentHeld.String() {
 		t.Errorf("held files: %+v", v)
 	}
 }

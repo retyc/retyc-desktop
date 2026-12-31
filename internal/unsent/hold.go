@@ -17,7 +17,7 @@ const (
 	recordPrefix = "retyc-keep-"
 	spoolPrefix  = "retyc-spool-"
 	// recoveredName is the name of a spool that two records may be about.
-	recoveredName = "Fichier récupéré"
+	recoveredName = "Recovered file"
 )
 
 // record is the content of a record.

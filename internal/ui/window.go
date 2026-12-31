@@ -84,7 +84,7 @@ func (a *App) drop(paths []string) {
 		a.cfg.Logf("ui: files dropped outside of a transfer are ignored")
 	case len(paths) > MaxDropped:
 		a.cfg.Logf("ui: %d files dropped at once are refused", len(paths))
-		go a.notifier.notify(TooManyDroppedNotice)
+		go a.notifier.notify(TooManyDroppedNotice.String())
 	default:
 		a.cfg.Transfers.Add(paths)
 	}
@@ -165,7 +165,7 @@ func (a *App) createWindow() {
 	if w == nil || !shown {
 		a.hideWindow() // closed meanwhile, or never made
 		if failed {
-			go a.notifier.notify(WindowFailedNotice)
+			go a.notifier.notify(WindowFailedNotice.String())
 		}
 
 		return

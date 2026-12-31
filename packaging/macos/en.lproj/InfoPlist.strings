@@ -1,0 +1,5 @@
+"NSDesktopFolderUsageDescription" = "Retyc reads the files you send from there, and saves those you download there.";
+"NSDocumentsFolderUsageDescription" = "Retyc reads the files you send from there, and saves those you download there.";
+"NSDownloadsFolderUsageDescription" = "Retyc reads the files you send from there, and saves those you download there.";
+"NSNetworkVolumesUsageDescription" = "Retyc reads the files you send from there, and saves those you download there.";
+"NSRemovableVolumesUsageDescription" = "Retyc reads the files you send from there, and saves those you download there.";

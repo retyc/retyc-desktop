@@ -29,6 +29,7 @@ function render(view) {
   if (current && view.seq < current.seq) return;
   const screenChanged = !current || current.screen !== view.screen || current.title !== view.title;
   current = view;
+  document.documentElement.lang = view.lang;
 
   // The settings screen keeps what is being typed: it is drawn once, when
   // it opens.
@@ -91,6 +92,7 @@ function render(view) {
   $("error").hidden = !view.error;
   $("error").textContent = view.error || "";
   passphrase.classList.toggle("invalid", !!view.error);
+  $("reveal").setAttribute("aria-label", view.reveal || "");
   if (view.passphrase) {
     passphrase.disabled = false;
     if (view.error) passphrase.select();

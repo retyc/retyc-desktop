@@ -17,6 +17,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/handover"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/session"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
@@ -38,7 +39,7 @@ func run(l launch) int {
 	}
 	gate, err := newGate(l)
 	if err != nil {
-		fatalBox("Retyc n'a pas pu démarrer.")
+		fatalBox(lang.Say("Retyc n'a pas pu démarrer.", "Retyc could not start."))
 
 		return 1
 	}
@@ -62,11 +63,14 @@ func run(l launch) int {
 // each launch only knows its own.
 func notHandedOver(send bool) string {
 	if send {
-		return "Retyc n'a pas répondu à temps : un ou plusieurs éléments n'ont pas été ajoutés au transfert.\n\n" +
-			"Vérifiez la liste dans la fenêtre de Retyc, puis ajoutez ceux qui manquent."
+		return lang.Say("Retyc n'a pas répondu à temps : un ou plusieurs éléments n'ont pas été ajoutés au transfert.\n\n"+
+			"Vérifiez la liste dans la fenêtre de Retyc, puis ajoutez ceux qui manquent.",
+			"Retyc did not respond in time: one or more items were not added to the transfer.\n\nCheck the "+
+				"list in the Retyc window, then add the missing ones.")
 	}
 
-	return "Retyc est déjà lancé, mais ne répond pas. Réessayez dans un instant."
+	return lang.Say("Retyc est déjà lancé, mais ne répond pas. Réessayez dans un instant.",
+		"Retyc is already running, but is not responding. Try again in a moment.")
 }
 
 // runAgent runs the agent of the session.
@@ -81,7 +85,8 @@ func runAgent(l launch, gate *handover.Gate) int {
 	}
 	paths, err := settings.DefaultPaths()
 	if err != nil {
-		return fail("Retyc ne trouve pas son dossier de données.")
+		return fail(lang.Say("Retyc ne trouve pas son dossier de données.",
+			"Retyc cannot find its data folder."))
 	}
 	logger, closer, err := applog.Open(paths.Logs())
 	if err != nil {
@@ -99,7 +104,8 @@ func runAgent(l launch, gate *handover.Gate) int {
 	case err != nil:
 		logger.Printf("settings: %v", err)
 
-		return fail("L'ancien fichier de configuration de Retyc est invalide :\n" + paths.LegacyConfig() +
+		return fail(lang.Say("L'ancien fichier de configuration de Retyc est invalide :\n",
+			"Retyc's old configuration file is invalid:\n") + paths.LegacyConfig() +
 			"\n\n" + err.Error())
 	}
 	if migrated {
@@ -109,7 +115,8 @@ func runAgent(l launch, gate *handover.Gate) int {
 	if err != nil {
 		logger.Printf("settings: %v", err)
 
-		return fail("Le fichier de configuration de Retyc est invalide :\n" + paths.Config() + "\n\n" + err.Error())
+		return fail(lang.Say("Le fichier de configuration de Retyc est invalide :\n",
+			"Retyc's configuration file is invalid:\n") + paths.Config() + "\n\n" + err.Error())
 	}
 	if cfg.API.BaseURL != buildinfo.ProdAPIBaseURL {
 		logger.Printf("settings: API %s", cfg.API.BaseURL)
@@ -125,14 +132,16 @@ func runAgent(l launch, gate *handover.Gate) int {
 	if err := api.InitTLSRoots(); err != nil {
 		logger.Printf("TLS roots: %v", err)
 
-		return fail("Retyc n'a pas pu charger les autorités de certification du système.")
+		return fail(lang.Say("Retyc n'a pas pu charger les autorités de certification du système.",
+			"Retyc could not load the system's certificate authorities."))
 	}
 
 	sealer, err := vault.DefaultSealer()
 	if err != nil {
 		logger.Printf("vault: %v", err)
 
-		return fail("Retyc n'a pas pu ouvrir son coffre sur ce poste.")
+		return fail(lang.Say("Retyc n'a pas pu ouvrir son coffre sur ce poste.",
+			"Retyc could not open its vault on this computer."))
 	}
 	drives := settings.NewDrives(paths.State())
 	kept := unsent.New(paths.Unsent(), logger.Printf)
@@ -223,7 +232,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 	if err != nil {
 		logger.Printf("interface: %v", err)
 
-		return fail("Retyc s'est arrêté à cause d'une erreur.")
+		return fail(lang.Say("Retyc s'est arrêté à cause d'une erreur.", "Retyc stopped because of an error."))
 	}
 	logger.Printf("retyc-desktop stopped")
 

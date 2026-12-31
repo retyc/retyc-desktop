@@ -197,7 +197,7 @@ func (a *App) openFolder(dir string) {
 
 // anyFile makes the picker d take every file.
 func anyFile(d *application.OpenFileDialogStruct) *application.OpenFileDialogStruct {
-	return d.AddFilter(PickAllFiles, "*.*")
+	return d.AddFilter(PickAllFiles.String(), "*.*")
 }
 
 // documentsDir returns the documents of the user, "" when there are none.

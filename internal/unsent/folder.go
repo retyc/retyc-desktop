@@ -26,8 +26,9 @@ const (
 	// maxCopies bounds the search of a free name.
 	maxCopies = 10000
 
-	incompleteSuffix = " (incomplet)"
-	defaultName      = "Fichier"
+	// These names are on the disk: they are the same in every language.
+	incompleteSuffix = " (incomplete)"
+	defaultName      = "File"
 
 	partPrefix, partSuffix = ".retyc-", ".part"
 )

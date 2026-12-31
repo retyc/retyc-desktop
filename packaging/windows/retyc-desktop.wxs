@@ -12,16 +12,16 @@
   Never change UpgradeCode: it is what makes a version replace another one.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Retyc Desktop" Manufacturer="TripleStack SAS" Language="1036" Codepage="1252"
+  <Product Id="*" Name="Retyc Desktop" Manufacturer="TripleStack SAS" Language="1033" Codepage="1252"
            Version="$(var.MsiVersion)" UpgradeCode="7D0B3C52-6E0F-4B0C-9C7E-3A5B1F5E8D21">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Languages="1036" SummaryCodepage="1252"
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Languages="1033" SummaryCodepage="1252"
              Description="Retyc Desktop $(var.FullVersion)" Manufacturer="TripleStack SAS"/>
     <MediaTemplate EmbedCab="yes"/>
 
     <!-- The old version goes first, so that a build of the same number
          (1.2.0-rc1, then 1.2.0) replaces the files too. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="Une version plus récente de Retyc Desktop est déjà installée."/>
+                  DowngradeErrorMessage="A newer version of Retyc Desktop is already installed."/>
 
     <Icon Id="retyc.ico" SourceFile="$(var.Icon)"/>
     <Property Id="ARPPRODUCTICON" Value="retyc.ico"/>

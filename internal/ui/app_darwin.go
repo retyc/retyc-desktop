@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
@@ -69,27 +70,28 @@ func (a *App) listenPlatform() {
 func (a *App) shortcuts() *application.Menu {
 	menu := a.app.NewMenu()
 	own := menu.AddSubmenu("Retyc")
-	own.Add(MenuSettings).SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) {
+	own.Add(MenuSettings.String()).SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) {
 		a.menuAction(MenuIDSettings)
 	})
-	own.Add("Masquer Retyc").SetAccelerator("CmdOrCtrl+h").SetRole(application.Hide)
+	own.Add(lang.Say("Masquer Retyc", "Hide Retyc")).SetAccelerator("CmdOrCtrl+h").SetRole(application.Hide)
 	own.AddSeparator()
-	own.Add("Quitter Retyc").SetAccelerator("CmdOrCtrl+q").OnClick(func(*application.Context) {
+	own.Add(lang.Say("Quitter Retyc", "Quit Retyc")).SetAccelerator("CmdOrCtrl+q").OnClick(func(*application.Context) {
 		a.menuAction(MenuIDQuit)
 	})
-	menu.AddSubmenu("Fichier").Add("Fermer la fenêtre").SetAccelerator("CmdOrCtrl+w").
+	menu.AddSubmenu(lang.Say("Fichier", "File")).
+		Add(lang.Say("Fermer la fenêtre", "Close Window")).SetAccelerator("CmdOrCtrl+w").
 		OnClick(func(*application.Context) { application.InvokeAsync(a.hideWindow) })
-	edit := menu.AddSubmenu("Édition")
+	edit := menu.AddSubmenu(lang.Say("Édition", "Edit"))
 	for _, item := range []struct {
 		label, keys string
 		role        application.Role
 	}{
-		{"Annuler", "CmdOrCtrl+z", application.Undo},
-		{"Rétablir", "CmdOrCtrl+Shift+z", application.Redo},
-		{"Couper", "CmdOrCtrl+x", application.Cut},
-		{"Copier", "CmdOrCtrl+c", application.Copy},
-		{"Coller", "CmdOrCtrl+v", application.Paste},
-		{"Tout sélectionner", "CmdOrCtrl+a", application.SelectAll},
+		{lang.Say("Annuler", "Undo"), "CmdOrCtrl+z", application.Undo},
+		{lang.Say("Rétablir", "Redo"), "CmdOrCtrl+Shift+z", application.Redo},
+		{lang.Say("Couper", "Cut"), "CmdOrCtrl+x", application.Cut},
+		{lang.Say("Copier", "Copy"), "CmdOrCtrl+c", application.Copy},
+		{lang.Say("Coller", "Paste"), "CmdOrCtrl+v", application.Paste},
+		{lang.Say("Tout sélectionner", "Select All"), "CmdOrCtrl+a", application.SelectAll},
 	} {
 		edit.Add(item.label).SetAccelerator(item.keys).SetRole(item.role)
 	}

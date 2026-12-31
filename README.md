@@ -113,18 +113,20 @@ yet, so macOS blocks the first opening:
 After an update, macOS asks for this again, and once for the password of the session, to let the new
 version read its key in the keychain: choose "Always Allow".
 
-Retyc lives in the menu bar. "Envoyer avec Retyc" is in the menu of the files and folders of the
+Retyc lives in the menu bar. "Send with Retyc" is in the menu of the files and folders of the
 Finder. The start with the session appears as "open" in System Settings > General > Login Items.
-To remove Retyc: log out from its menu, untick « Ouvrir à la connexion » in its settings, quit, then
+To remove Retyc: log out from its menu, untick "Open at login" in its settings, quit, then
 put it in the Trash. Its files are in `~/Library/Application Support/Retyc`.
+
+The interface is in French when the system is, in English otherwise; there is no setting for it.
 
 ## Command line (Windows)
 
 `retyc-desktop.exe --send <path>...` opens a transfer with these files and
-folders, in the running agent when there is one: it is what « Envoyer avec
-Retyc » runs. `--uninstall` removes that menu item, the
+folders, in the running agent when there is one: it is what "Send with
+Retyc" runs. `--uninstall` removes that menu item, the
 start with the session, the login and the files of the agent but `config.yaml`
-and `Non envoyés`, then exits: the uninstaller runs it.
+and `Unsent`, then exits: the uninstaller runs it.
 
 ## Files of the agent (Windows)
 
@@ -132,12 +134,12 @@ Everything lives in `%LOCALAPPDATA%\Retyc`:
 
 | Path | Content |
 |---|---|
-| `config.yaml` | the settings, edited by « Réglages… » in the menu of the icon |
+| `config.yaml` | the settings, edited by "Settings…" in the menu of the icon |
 | `state.json` | what the agent remembers by itself (the last drive letter, the spool directories it used) |
 | `vault\` | the login token and the unlocked key identity, sealed with a key of the TPM and DPAPI (DPAPI alone without a TPM) |
 | `logs\agent.log` | the log (states and error classes; no secret, no file or dataroom name) |
 | `spool\` | files being written, decrypted while they are sent (default of `mount.spool_dir`) |
-| `Non envoyés\` | files of the drive that could not be sent, in clear; yours to move or delete, nothing removes them |
+| `Unsent\` | files of the drive that could not be sent, in clear; yours to move or delete, nothing removes them |
 | `webview\` | data of the WebView2 of the window |
 
 `config.yaml` uses the key names of retyc-cli (`doc/configuration.md` there),
@@ -164,7 +166,7 @@ mount:
   local_files: [".*.swp", ".*.swx", "*~", "4913"]   # names never sent, any case; ["none"]: no pattern
 desktop:
   autostart: true      # HKCU Run; a "dev" build never touches it
-  explorer_menu: true  # « Envoyer avec Retyc » in Explorer (HKCU); a "dev" build never touches it
+  explorer_menu: true  # "Send with Retyc" in Explorer (HKCU); a "dev" build never touches it
   drive: auto          # or a letter, "R:"
 ```
 

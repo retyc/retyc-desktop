@@ -3,10 +3,14 @@
 // HKCU\Software\Classes. Windows 11 shows it in « Afficher d'autres options ».
 package explorer
 
-import "github.com/retyc/retyc-desktop/internal/transfer"
+import (
+	"github.com/retyc/retyc-desktop/internal/lang"
+	"github.com/retyc/retyc-desktop/internal/transfer"
+)
 
-// Label is the text of the menu item.
-const Label = "Envoyer avec Retyc"
+// Label is the text of the menu item. Enable, run at every start, rewrites it
+// when the language of Windows changed.
+var Label = lang.T("Envoyer avec Retyc", "Send with Retyc")
 
 // The keys of the verb. AllFilesystemObjects covers files and folders in one
 // verb, which a selection of both needs.
@@ -23,7 +27,7 @@ type value struct{ key, name, data string }
 // up to 100 items, over the 15 of the default model.
 func values(exe string) []value {
 	return []value{
-		{verbKey, "", Label},
+		{verbKey, "", Label.String()},
 		{verbKey, "Icon", `"` + exe + `",0`},
 		{verbKey, "MultiSelectModel", "Player"},
 		{commandKey, "", Command(exe)},

@@ -61,7 +61,7 @@ func (b *Bridge) SaveSettings(values map[string]string, confirm bool) SaveResult
 func (b *Bridge) BrowseFolder(current string) string {
 	d := b.a.app.Dialog.OpenFile().
 		CanChooseDirectories(true).CanChooseFiles(false).
-		SetTitle(BrowseTitle)
+		SetTitle(BrowseTitle.String())
 	if current != "" {
 		d.SetDirectory(current)
 	}
@@ -88,13 +88,14 @@ func (b *Bridge) OpenReceived(id string) { b.a.cfg.Received.Open(id) }
 
 // PickFiles asks for files to add to the transfer.
 func (b *Bridge) PickFiles() {
-	b.a.pick(anyFile(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle)))
+	b.a.pick(anyFile(b.a.app.Dialog.OpenFile().CanChooseFiles(true).SetTitle(PickFilesTitle.String())))
 }
 
 // PickFolders asks for folders to add to the transfer: the dialog of Windows
 // does not take both.
 func (b *Bridge) PickFolders() {
-	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(PickFoldersTitle))
+	b.a.pick(b.a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).
+		SetTitle(PickFoldersTitle.String()))
 }
 
 // pick adds what the user chooses in d to the transfer. d opens in the folder
@@ -127,7 +128,7 @@ func (a *App) downloadTo() {
 	a.mu.Lock()
 	last := a.downloadFolder
 	a.mu.Unlock()
-	d := a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(DownloadToTitle)
+	d := a.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).SetTitle(DownloadToTitle.String())
 	d.SetDirectory(transfer.FirstFolder(
 		last, downloadsDir(), homeDir()))
 	dir, err := a.attach(d).PromptForSingleSelection()
@@ -165,10 +166,10 @@ func (a *App) saveSettings(values map[string]string, confirm bool) SaveResult {
 	if err := a.cfg.Settings.Save(c); err != nil {
 		a.cfg.Logf("ui: saving the settings failed")
 		if loggedOut {
-			return SaveResult{Error: txtSaveFailedAfterLogout}
+			return SaveResult{Error: txtSaveFailedAfterLogout.String()}
 		}
 
-		return SaveResult{Error: txtSaveFailed}
+		return SaveResult{Error: txtSaveFailed.String()}
 	}
 
 	return a.applySaved(ch, c)
@@ -190,9 +191,9 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 	if err == nil {
 		switch a.stopSending() {
 		case transfer.AlreadySent:
-			return SaveResult{Error: TransferSentMeanwhile}, false, false
+			return SaveResult{Error: TransferSentMeanwhile.String()}, false, false
 		case transfer.StillStopping:
-			return SaveResult{Error: TransferStillStopping}, false, false
+			return SaveResult{Error: TransferStillStopping.String()}, false, false
 		case transfer.Stopped:
 		}
 		a.stopDownload()
@@ -200,11 +201,11 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 	}
 	switch {
 	case errors.Is(err, agent.ErrLocalFiles):
-		return SaveResult{Error: txtReloginLocal}, false, false
+		return SaveResult{Error: txtReloginLocal.String()}, false, false
 	case errors.Is(err, agent.ErrBusy):
-		return SaveResult{Error: txtReloginBusy}, false, false
+		return SaveResult{Error: txtReloginBusy.String()}, false, false
 	case err != nil:
-		return SaveResult{Error: txtSaveFailed}, false, false
+		return SaveResult{Error: txtSaveFailed.String()}, false, false
 	}
 
 	return SaveResult{}, true, true
@@ -214,7 +215,7 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 func (a *App) confirmRelogin(st agent.Status) string {
 	text := ConfirmReloginText(st, a.cfg.Transfers.Snapshot())
 	if a.cfg.Received.Snapshot().Downloading() {
-		text = txtDownloadLost + " " + text
+		text = txtDownloadLost.String() + " " + text
 	}
 
 	return text
@@ -239,13 +240,13 @@ func (a *App) applySaved(ch Change, c settings.Config) SaveResult {
 			a.cfg.Logf("ui: explorer menu: %v", err)
 		}
 	}
-	res := SaveResult{Saved: true, Notice: txtSaved}
+	res := SaveResult{Saved: true, Notice: txtSaved.String()}
 	switch st := a.cfg.Agent.Status(); {
 	case !ch.Remount || st.Drive == "":
 	case st.State == agent.Offline:
-		res.Notice = txtSavedOffline
+		res.Notice = txtSavedOffline.String()
 	default:
-		res.Notice, res.Remount = txtSavedRemount, true
+		res.Notice, res.Remount = txtSavedRemount.String(), true
 	}
 
 	return res
@@ -266,7 +267,7 @@ func (a *App) checkMachine(old, c settings.Config) map[string]string {
 	}
 	if err := settings.CheckSpoolDir(spool); err != nil {
 		a.cfg.Logf("ui: %v", err)
-		errs["mount.spool_dir"] = txtSpoolUnusable
+		errs["mount.spool_dir"] = txtSpoolUnusable.String()
 	}
 	if fixed, _ := settings.ParseDrive(c.Desktop.Drive); fixed != "" && c.Desktop.Drive != old.Desktop.Drive &&
 		fixed != a.cfg.Agent.Status().Drive && driveInUse(fixed) {

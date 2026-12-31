@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/unsent"
@@ -622,7 +623,7 @@ func (a *App) view() View {
 		v = WithDownload(v, overlay, received.Downloading())
 		v = WithUnsent(v, overlay, kept)
 	}
-	v.Seq = a.viewSeq
+	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
 
 	return v
 }

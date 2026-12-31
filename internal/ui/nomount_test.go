@@ -26,7 +26,7 @@ func TestReadyScreen(t *testing.T) {
 	if got := Tooltip(ready); got != "Retyc — Prêt" {
 		t.Errorf("Tooltip = %q", got)
 	}
-	if got := ShowLabel(ready); got != MenuShowStatus {
+	if got := ShowLabel(ready); got != MenuShowStatus.String() {
 		t.Errorf("ShowLabel = %q", got)
 	}
 	if got := TrayIcon(ready); got != BadgeOK {
@@ -72,7 +72,9 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 	check := func(what string, st agent.Status, texts ...string) {
 		for _, text := range texts {
 			low := strings.ToLower(text)
-			for _, word := range []string{"lecteur", "explorateur", "winfsp", "mont", "passphrase"} {
+			for _, word := range []string{
+				"lecteur", "explorateur", "winfsp", "mont", "passphrase", "drive", "explorer",
+			} {
 				if strings.Contains(low, word) {
 					t.Errorf("%s, %s/%s/%q: %q", what, st.State, st.Activity, st.Problem, text)
 				}

@@ -6,15 +6,16 @@
 //
 // This file and transferview.go, the view model, are the same on every
 // platform and hold the texts of the interface, but the ones that name the
-// system (texts_*.go). They are in French only for now; spec § 5 wants French
-// or English after the language of the system. The glue with Wails (app.go) is
-// built on Windows and macOS only: Linux comes with lot 5.
+// system (texts_*.go). They are in French and in English, after the language of
+// the system (package lang). The glue with Wails (app.go) is built on Windows
+// and macOS only: Linux comes with lot 5.
 package ui
 
 import (
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
@@ -100,6 +101,8 @@ type View struct {
 	Error string `json:"error,omitempty"`
 	// Passphrase shows the passphrase field.
 	Passphrase bool `json:"passphrase"`
+	// Reveal names the button that shows what is typed there.
+	Reveal string `json:"reveal,omitempty"`
 	// Spinner shows that something is running.
 	Spinner bool     `json:"spinner"`
 	Buttons []Button `json:"buttons"`
@@ -119,146 +122,180 @@ type View struct {
 	// Seq orders the views sent to the page: the answer to its first
 	// request may arrive after an event carrying a newer view.
 	Seq uint64 `json:"seq"`
+	// Lang is the language of the texts, for the page to declare.
+	Lang string `json:"lang"`
 }
 
+const appName = "Retyc"
+
 // The texts of the interface.
-const (
-	appName = "Retyc"
-	tagline = "Vos datarooms chiffrées de bout en bout, directement dans l'Explorateur."
+var (
+	tagline = lang.T("Vos datarooms chiffrées de bout en bout, directement dans l'Explorateur.",
+		"Your end-to-end encrypted datarooms, right in File Explorer.")
 	// taglineNoMount is the tagline of an agent without the drive.
-	taglineNoMount = "Vos échanges de fichiers, chiffrés de bout en bout."
+	taglineNoMount = lang.T("Vos échanges de fichiers, chiffrés de bout en bout.",
+		"Your file exchanges, end-to-end encrypted.")
 
 	// txtReady is the title of the status screen without the drive.
-	txtReady = "Prêt"
+	txtReady = lang.T("Prêt", "Ready")
 
-	txtLogin         = "Se connecter"
-	txtCancel        = "Annuler"
-	txtReopenBrowser = "Rouvrir le navigateur"
-	txtUnlock        = "Déverrouiller"
-	txtRetry         = "Réessayer"
-	txtOpenWeb       = "Ouvrir l'application web"
-	txtOpenDrive     = "Ouvrir le lecteur"
-	txtClose         = "Fermer"
-	txtLogout        = "Se déconnecter"
-	txtLogoutForce   = "Forcer la déconnexion"
+	txtLogin         = lang.T("Se connecter", "Log in")
+	txtCancel        = lang.T("Annuler", "Cancel")
+	txtReopenBrowser = lang.T("Rouvrir le navigateur", "Reopen the browser")
+	txtUnlock        = lang.T("Déverrouiller", "Unlock")
+	txtRetry         = lang.T("Réessayer", "Try again")
+	txtOpenWeb       = lang.T("Ouvrir l'application web", "Open the web app")
+	txtOpenDrive     = lang.T("Ouvrir le lecteur", "Open the drive")
+	txtClose         = lang.T("Fermer", "Close")
+	txtLogout        = lang.T("Se déconnecter", "Log out")
+	txtLogoutForce   = lang.T("Forcer la déconnexion", "Force logout")
 )
 
 // The items of the menu of the notification area icon.
-const (
-	MenuOpenDrive = "Ouvrir le lecteur"
+var (
+	MenuOpenDrive = lang.T("Ouvrir le lecteur", "Open the drive")
 	// MenuOpenRetyc opens the web application, which does what the agent
 	// does not (sharing, transfers, administration).
-	MenuOpenRetyc = "Accéder à Retyc"
-	MenuShowLogin = "Se connecter…"
-	MenuShowLock  = "Saisir la passphrase…"
-	MenuShowError = "Afficher le problème…"
+	MenuOpenRetyc = lang.T("Accéder à Retyc", "Open Retyc on the web")
+	MenuShowLogin = lang.T("Se connecter…", "Log in…")
+	MenuShowLock  = lang.T("Saisir la passphrase…", "Enter the passphrase…")
+	MenuShowError = lang.T("Afficher le problème…", "Show the problem…")
 	// MenuShowStatus opens the status screen (drive mounted, or Ready).
-	MenuShowStatus = "Afficher l'état…"
-	MenuLogout     = "Se déconnecter"
-	MenuQuit       = "Quitter"
+	MenuShowStatus = lang.T("Afficher l'état…", "Show the status…")
+	MenuLogout     = lang.T("Se déconnecter", "Log out")
+	MenuQuit       = lang.T("Quitter", "Quit")
 )
 
 // NotifyTitle is the title of the notifications.
 const NotifyTitle = "Retyc"
 
 // WindowFailedNotice tells that the window could not be opened.
-const WindowFailedNotice = "La fenêtre n'a pas pu s'ouvrir. Retyc reste actif : réessayez dans un instant, " +
-	"puis redémarrez l'ordinateur si le problème persiste."
+var WindowFailedNotice = lang.T("La fenêtre n'a pas pu s'ouvrir. Retyc reste actif : réessayez dans un instant, "+
+	"puis redémarrez l'ordinateur si le problème persiste.",
+	"The window could not be opened. Retyc is still running: try again in a moment, then restart the "+
+		"computer if the problem persists.")
 
 // problemTexts explain the problems: a title and a message.
-var problemTexts = map[agent.Problem][2]string{
+var problemTexts = map[agent.Problem][2]lang.Text{
 	agent.ProblemSpool: {
-		"Dossier d'écriture inaccessible",
-		"Le dossier des fichiers en cours d'écriture ne peut pas être créé ou n'accepte pas l'écriture. " +
+		lang.T("Dossier d'écriture inaccessible", "Write folder not accessible"),
+		lang.T("Le dossier des fichiers en cours d'écriture ne peut pas être créé ou n'accepte pas l'écriture. "+
 			"Vérifiez-le dans les Réglages, puis réessayez.",
+			"The folder for files being written cannot be created or is not writable. Check it in the "+
+				"Settings, then try again."),
 	},
 	agent.ProblemVault: {
-		"Coffre inaccessible",
-		"Retyc n'a pas pu lire ses informations de connexion protégées sur ce poste. " +
+		lang.T("Coffre inaccessible", "Vault not accessible"),
+		lang.T("Retyc n'a pas pu lire ses informations de connexion protégées sur ce poste. "+
 			"Rien n'a été effacé. Réessayez ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
+			"Retyc could not read its protected login information on this computer. Nothing was deleted. Try "+
+				"again; if the problem persists, log out then log in again."),
 	},
 	agent.ProblemNoKey: {
-		"Aucune clé de chiffrement",
-		"Votre compte n'a pas encore de clé de chiffrement. Créez-la dans l'application web Retyc, " +
+		lang.T("Aucune clé de chiffrement", "No encryption key"),
+		lang.T("Votre compte n'a pas encore de clé de chiffrement. Créez-la dans l'application web Retyc, "+
 			"puis revenez ici et cliquez sur « Réessayer ».",
+			"Your account does not have an encryption key yet. Create it in the Retyc web app, then come back "+
+				"here and click \"Try again\"."),
 	},
 	agent.ProblemSessionEnded: {
-		"Session terminée",
-		"Votre session Retyc a pris fin. Reconnectez-vous pour retrouver votre lecteur.",
+		lang.T("Session terminée", "Session ended"),
+		lang.T("Votre session Retyc a pris fin. Reconnectez-vous pour retrouver votre lecteur.",
+			"Your Retyc session has ended. Log in again to get your drive back."),
 	},
 	agent.ProblemLoginExpired: {
-		"Connexion expirée",
-		"La connexion n'a pas été validée à temps dans le navigateur. Recommencez.",
+		lang.T("Connexion expirée", "Login expired"),
+		lang.T("La connexion n'a pas été validée à temps dans le navigateur. Recommencez.",
+			"The login was not approved in the browser in time. Start again."),
 	},
 	agent.ProblemLoginDenied: {
-		"Connexion refusée",
-		"La connexion a été refusée dans le navigateur.",
+		lang.T("Connexion refusée", "Login denied"),
+		lang.T("La connexion a été refusée dans le navigateur.", "The login was denied in the browser."),
 	},
 	agent.ProblemLoginFailed: {
-		"Connexion impossible",
-		"La connexion n'a pas abouti. Réessayez dans un instant.",
+		lang.T("Connexion impossible", "Login failed"),
+		lang.T("La connexion n'a pas abouti. Réessayez dans un instant.",
+			"The login did not complete. Try again in a moment."),
 	},
 	agent.ProblemUnreachable: {
-		"Retyc injoignable",
-		"Le service Retyc ne répond pas. Vérifiez votre connexion à Internet ; " +
+		lang.T("Retyc injoignable", "Retyc unreachable"),
+		lang.T("Le service Retyc ne répond pas. Vérifiez votre connexion à Internet ; "+
 			"Retyc réessaie automatiquement.",
+			"The Retyc service is not responding. Check your Internet connection; Retyc tries again "+
+				"automatically."),
 	},
 	agent.ProblemUpgrade: {
-		"Mise à jour requise",
-		"Cette version de Retyc Desktop n'est plus acceptée par le service. " +
+		lang.T("Mise à jour requise", "Update required"),
+		lang.T("Cette version de Retyc Desktop n'est plus acceptée par le service. "+
 			"Installez la dernière version.",
+			"This version of Retyc Desktop is no longer accepted by the service. Install the latest version."),
 	},
 	agent.ProblemDriver: {
-		"WinFsp manquant",
-		"Le composant WinFsp, nécessaire au lecteur Retyc, n'est pas installé sur ce poste. " +
+		lang.T("WinFsp manquant", "WinFsp missing"),
+		lang.T("Le composant WinFsp, nécessaire au lecteur Retyc, n'est pas installé sur ce poste. "+
 			"Réinstallez Retyc Desktop ou demandez à votre administrateur.",
+			"The WinFsp component, which the Retyc drive needs, is not installed on this computer. Reinstall "+
+				"Retyc Desktop or ask your administrator."),
 	},
 	agent.ProblemMount: {
-		"Lecteur non monté",
-		"Le lecteur Retyc n'a pas pu être monté. Réessayez dans un instant.",
+		lang.T("Lecteur non monté", "Drive not mounted"),
+		lang.T("Le lecteur Retyc n'a pas pu être monté. Réessayez dans un instant.",
+			"The Retyc drive could not be mounted. Try again in a moment."),
 	},
 	agent.ProblemKeyChanged: {
-		"Passphrase à saisir de nouveau",
-		"Votre passphrase ou votre clé a changé dans l'application web. Saisissez votre passphrase actuelle.",
+		lang.T("Passphrase à saisir de nouveau", "Passphrase needed again"),
+		lang.T("Votre passphrase ou votre clé a changé dans l'application web. Saisissez votre passphrase actuelle.",
+			"Your passphrase or your key changed in the web app. Enter your current passphrase."),
 	},
 	agent.ProblemFilesOpen: {
-		"Fichiers ouverts",
-		"Retyc doit démonter le lecteur, mais des fichiers y sont encore ouverts " +
+		lang.T("Fichiers ouverts", "Files open"),
+		lang.T("Retyc doit démonter le lecteur, mais des fichiers y sont encore ouverts "+
 			"en écriture. Enregistrez et fermez-les ; Retyc réessaie automatiquement.",
+			"Retyc has to unmount the drive, but files on it are still open for writing. Save and close them; "+
+				"Retyc tries again automatically."),
 	},
 	agent.ProblemWrongPassphrase: {
-		"Passphrase incorrecte",
-		"Cette passphrase ne déverrouille pas votre clé.",
+		lang.T("Passphrase incorrecte", "Incorrect passphrase"),
+		lang.T("Cette passphrase ne déverrouille pas votre clé.",
+			"This passphrase does not unlock your key."),
 	},
 	agent.ProblemUnmount: {
-		"Lecteur non démonté",
-		"Le lecteur Retyc n'a pas pu être démonté : il est peut-être encore présent. " +
+		lang.T("Lecteur non démonté", "Drive not unmounted"),
+		lang.T("Le lecteur Retyc n'a pas pu être démonté : il est peut-être encore présent. "+
 			"Retyc réessaie automatiquement.",
+			"The Retyc drive could not be unmounted: it may still be there. Retyc tries again automatically."),
 	},
 	agent.ProblemRevoke: {
-		"Déconnecté de ce poste seulement",
-		"Votre connexion a été effacée de ce poste, mais le serveur n'a pas pu en être averti : elle peut y " +
+		lang.T("Déconnecté de ce poste seulement", "Logged out of this computer only"),
+		lang.T("Votre connexion a été effacée de ce poste, mais le serveur n'a pas pu en être averti : elle peut y "+
 			"rester valide jusqu'à son expiration. Vous n'avez rien à faire.",
+			"Your login was deleted from this computer, but the server could not be told: it may remain valid "+
+				"there until it expires. You do not need to do anything."),
 	},
 	agent.ProblemForbidden: {
-		"Accès refusé",
-		"Le service Retyc refuse l'accès à votre compte. Contactez votre administrateur, " +
+		lang.T("Accès refusé", "Access denied"),
+		lang.T("Le service Retyc refuse l'accès à votre compte. Contactez votre administrateur, "+
 			"ou déconnectez-vous puis reconnectez-vous.",
+			"The Retyc service denies access to your account. Contact your administrator, or log out then log "+
+				"in again."),
 	},
 }
 
 // problemText explains a problem: a title and a message.
 func problemText(p agent.Problem) (title, message string) {
 	if t, ok := problemTexts[p]; ok {
-		return t[0], t[1]
+		return t[0].String(), t[1].String()
 	}
 
-	return "Un problème est survenu", "Retyc a rencontré une erreur inattendue. Réessayez dans un instant."
+	return lang.Say("Un problème est survenu", "Something went wrong"), lang.Say(
+		"Retyc a rencontré une erreur inattendue. Réessayez dans un instant.",
+		"Retyc ran into an unexpected error. Try again in a moment.")
 }
 
 // txtSessionEndedNoMount is the message of ProblemSessionEnded without the
 // drive, the only problem worded after it that can happen then.
-const txtSessionEndedNoMount = "Votre session Retyc a pris fin. Reconnectez-vous pour continuer."
+var txtSessionEndedNoMount = lang.T("Votre session Retyc a pris fin. Reconnectez-vous pour continuer.",
+	"Your Retyc session has ended. Log in again to continue.")
 
 // Describe returns what the window shows for st and the overlay.
 func Describe(st agent.Status, overlay Overlay) View {
@@ -282,33 +319,34 @@ func Describe(st agent.Status, overlay Overlay) View {
 		return describeLocked(st.Problem)
 	case agent.Mounted:
 		if st.Problem == agent.ProblemFilesOpen {
-			return message("warning", st.Problem, ActOpenDrive, txtOpenDrive)
+			return message("warning", st.Problem, ActOpenDrive, txtOpenDrive.String())
 		}
 
 		return describeMounted(st)
 	case agent.Ready:
 		return describeReady(st)
 	case agent.Offline:
-		v := message("warning", agent.ProblemUnreachable, ActRetry, txtRetry)
-		v.Buttons = append(v.Buttons, Button{ActClose, txtClose, false})
+		v := message("warning", agent.ProblemUnreachable, ActRetry, txtRetry.String())
+		v.Buttons = append(v.Buttons, Button{ActClose, txtClose.String(), false})
 
 		return v
 	case agent.Error:
 		return describeError(st)
 	}
 
-	return message("error", agent.ProblemInternal, ActRetry, txtRetry)
+	return message("error", agent.ProblemInternal, ActRetry, txtRetry.String())
 }
 
 // describeMounted is the status screen: the drive, the account, and the
 // actions of every day.
 func describeMounted(st agent.Status) View {
 	v := View{
-		Screen: "status", Tone: "success", Title: "Lecteur monté sur " + st.Drive,
-		Message: "Vos datarooms sont disponibles dans l'Explorateur, un dossier par dataroom.",
+		Screen: "status", Tone: "success", Title: driveMounted(st.Drive),
+		Message: lang.Say("Vos datarooms sont disponibles dans l'Explorateur, un dossier par dataroom.",
+			"Your datarooms are available in File Explorer, one folder per dataroom."),
 		Buttons: []Button{
-			{ActOpenDrive, txtOpenDrive, true},
-			{ActOpenRetyc, MenuOpenRetyc, false},
+			{ActOpenDrive, txtOpenDrive.String(), true},
+			{ActOpenRetyc, MenuOpenRetyc.String(), false},
 		},
 	}
 	statusCommon(&v, st)
@@ -319,11 +357,11 @@ func describeMounted(st agent.Status) View {
 // statusCommon adds what both status screens have: the account, the gear of
 // the settings, and the ways out at the bottom.
 func statusCommon(v *View, st agent.Status) {
-	v.Hint = txtStaysInTray
-	v.Gear = &Button{ActSettings, txtSettings, false}
-	v.Footer = []Button{{ActLogout, txtLogout, false}, {ActQuit, MenuQuit, false}}
+	v.Hint = txtStaysInTray.String()
+	v.Gear = &Button{ActSettings, txtSettings.String(), false}
+	v.Footer = []Button{{ActLogout, txtLogout.String(), false}, {ActQuit, MenuQuit.String(), false}}
 	if st.Account != "" {
-		v.Account = "Connecté en tant que " + st.Account
+		v.Account = lang.Say("Connecté en tant que "+st.Account, "Logged in as "+st.Account)
 	}
 }
 
@@ -331,12 +369,13 @@ func statusCommon(v *View, st agent.Status) {
 // the actions of every day.
 func describeReady(st agent.Status) View {
 	v := View{
-		Screen: "status", Tone: "success", Title: txtReady,
-		Message: "Vous êtes connecté à Retyc sur ce poste.",
+		Screen: "status", Tone: "success", Title: txtReady.String(),
+		Message: lang.Say("Vous êtes connecté à Retyc sur ce poste.",
+			"You are logged in to Retyc on this computer."),
 		Buttons: []Button{
-			{ActTransfer, MenuNewTransfer, true},
-			{ActTransfers, txtTransfers, false},
-			{ActOpenRetyc, MenuOpenRetyc, false},
+			{ActTransfer, MenuNewTransfer.String(), true},
+			{ActTransfers, txtTransfers.String(), false},
+			{ActOpenRetyc, MenuOpenRetyc.String(), false},
 		},
 	}
 	statusCommon(&v, st)
@@ -347,9 +386,10 @@ func describeReady(st agent.Status) View {
 // describeLogoutNoMount asks whether to log out, without the drive.
 func describeLogoutNoMount() View {
 	return View{
-		Screen: "message", Tone: "warning", Title: "Se déconnecter ?",
-		Message: "Pour utiliser de nouveau Retyc sur ce poste, il faudra vous reconnecter.",
-		Buttons: []Button{{ActLogoutConfirm, txtLogout, true}, {ActLogoutCancel, txtCancel, false}},
+		Screen: "message", Tone: "warning", Title: lang.Say("Se déconnecter ?", "Log out?"),
+		Message: lang.Say("Pour utiliser de nouveau Retyc sur ce poste, il faudra vous reconnecter.",
+			"To use Retyc on this computer again, you will have to log in again."),
+		Buttons: []Button{{ActLogoutConfirm, txtLogout.String(), true}, {ActLogoutCancel, txtCancel.String(), false}},
 	}
 }
 
@@ -362,10 +402,13 @@ const OverlayLocal Overlay = 1 << 8
 // is the action that goes on anyway.
 func describeLocal(force, forceLabel string) View {
 	return View{
-		Screen: "message", Tone: "warning", Title: "Fichiers gardés sur ce poste",
-		Message: "Des fichiers gardés sur ce poste (réglage « Fichiers gardés sur ce poste ») n'ont jamais été " +
+		Screen: "message", Tone: "warning", Title: lang.Say("Fichiers gardés sur ce poste",
+			"Files kept on this computer"),
+		Message: lang.Say("Des fichiers gardés sur ce poste (réglage « Fichiers gardés sur ce poste ») n'ont jamais été "+
 			"envoyés : ils seront perdus au démontage du lecteur.",
-		Buttons: []Button{{ActCancel, txtCancel, true}, {force, forceLabel, false}},
+			"Files kept on this computer (the \"Files kept on this computer\" setting) were never sent: they "+
+				"will be lost when the drive is unmounted."),
+		Buttons: []Button{{ActCancel, txtCancel.String(), true}, {force, forceLabel, false}},
 	}
 }
 
@@ -374,30 +417,34 @@ func describeOverlay(overlay Overlay) (View, bool) {
 	if overlay&OverlayLocal != 0 {
 		switch overlay &^ OverlayLocal {
 		case BusyLogout:
-			return describeLocal(ActLogoutForce, "Se déconnecter quand même"), true
+			return describeLocal(ActLogoutForce, lang.Say("Se déconnecter quand même", "Log out anyway")), true
 		case BusyRemount:
-			return describeLocal(ActRemountForce, "Remonter quand même"), true
+			return describeLocal(ActRemountForce, lang.Say("Remonter quand même", "Remount anyway")), true
 		case BusyQuit:
-			return describeLocal(ActQuitForce, "Quitter quand même"), true
+			return describeLocal(ActQuitForce, lang.Say("Quitter quand même", "Quit anyway")), true
 		}
 	}
 	switch overlay {
 	case ConfirmLogout:
 		return View{
-			Screen: "message", Tone: "warning", Title: "Se déconnecter ?",
-			Message: "Le lecteur Retyc sera retiré de ce poste. Pour le retrouver, il faudra vous reconnecter " +
+			Screen: "message", Tone: "warning", Title: lang.Say("Se déconnecter ?", "Log out?"),
+			Message: lang.Say("Le lecteur Retyc sera retiré de ce poste. Pour le retrouver, il faudra vous reconnecter "+
 				"et saisir de nouveau la passphrase de votre clé.",
-			Buttons: []Button{{ActLogoutConfirm, txtLogout, true}, {ActLogoutCancel, txtCancel, false}},
+				"The Retyc drive will be removed from this computer. To get it back, you will have to log in "+
+					"again and re-enter your key's passphrase."),
+			Buttons: []Button{{ActLogoutConfirm, txtLogout.String(), true}, {ActLogoutCancel, txtCancel.String(), false}},
 		}, true
 	case BusyLogout:
 		return View{
-			Screen: "message", Tone: "warning", Title: "Des fichiers sont ouverts",
-			Message: "Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, " +
+			Screen: "message", Tone: "warning", Title: lang.Say("Des fichiers sont ouverts", "Files are open"),
+			Message: lang.Say("Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, "+
 				"puis réessayez. Si vous forcez la déconnexion, leur contenu actuel est envoyé avant le démontage.",
+				"Files on the Retyc drive are still open for writing. Save and close them, then try again. If you "+
+					"force the logout, their current content is sent before the drive is unmounted."),
 			Buttons: []Button{
-				{ActLogoutConfirm, txtRetry, true},
-				{ActLogoutForce, txtLogoutForce, false},
-				{ActLogoutCancel, txtCancel, false},
+				{ActLogoutConfirm, txtRetry.String(), true},
+				{ActLogoutForce, txtLogoutForce.String(), false},
+				{ActLogoutCancel, txtCancel.String(), false},
 			},
 		}, true
 	case NoOverlay, SettingsOverlay, BusyRemount, BusyQuit:
@@ -411,11 +458,17 @@ func describeActivity(st agent.Status) (View, bool) {
 	switch st.Activity {
 	case agent.WaitingLogin:
 		v := View{
-			Screen: "waiting", Spinner: true, Title: "En attente de validation dans le navigateur…",
-			Message: "Identifiez-vous dans la page qui vient de s'ouvrir. Vérifiez que le code affiché " +
+			Screen: "waiting", Spinner: true, Title: lang.Say("En attente de validation dans le navigateur…",
+				"Waiting for approval in the browser…"),
+			Message: lang.Say("Identifiez-vous dans la page qui vient de s'ouvrir. Vérifiez que le code affiché "+
 				"correspond à celui-ci :",
-			Buttons: []Button{{ActReopenBrowser, txtReopenBrowser, false}, {ActCancelLogin, txtCancel, false}},
-			Hint:    "Cette fenêtre continue toute seule une fois la connexion validée.",
+				"Log in on the page that just opened. Check that the code shown there matches this one:"),
+			Buttons: []Button{
+				{ActReopenBrowser, txtReopenBrowser.String(), false},
+				{ActCancelLogin, txtCancel.String(), false},
+			},
+			Hint: lang.Say("Cette fenêtre continue toute seule une fois la connexion validée.",
+				"This window continues by itself once the login is approved."),
 		}
 		if st.Login != nil {
 			v.Code = st.Login.UserCode
@@ -423,13 +476,13 @@ func describeActivity(st agent.Status) (View, bool) {
 
 		return v, true
 	case agent.Starting:
-		return busy("Connexion à Retyc…"), true
+		return busy(lang.Say("Connexion à Retyc…", "Connecting to Retyc…")), true
 	case agent.Unlocking:
-		return busy("Déverrouillage de votre clé…"), true
+		return busy(lang.Say("Déverrouillage de votre clé…", "Unlocking your key…")), true
 	case agent.Mounting:
-		return busy("Montage du lecteur Retyc…"), true
+		return busy(lang.Say("Montage du lecteur Retyc…", "Mounting the Retyc drive…")), true
 	case agent.Unmounting:
-		return busy("Démontage du lecteur…"), true
+		return busy(lang.Say("Démontage du lecteur…", "Unmounting the drive…")), true
 	case agent.Idle:
 	}
 
@@ -449,17 +502,17 @@ func message(tone string, problem agent.Problem, action, label string) View {
 
 func describeDisconnected(st agent.Status) View {
 	v := View{
-		Screen: "welcome", Title: "Bienvenue sur Retyc", Message: tagline,
-		Buttons: []Button{{ActLogin, txtLogin, true}},
-		Hint:    "La connexion se fait dans votre navigateur.",
+		Screen: "welcome", Title: lang.Say("Bienvenue sur Retyc", "Welcome to Retyc"), Message: tagline.String(),
+		Buttons: []Button{{ActLogin, txtLogin.String(), true}},
+		Hint:    lang.Say("La connexion se fait dans votre navigateur.", "You log in from your browser."),
 	}
 	if st.NoMount {
-		v.Message = taglineNoMount
+		v.Message = taglineNoMount.String()
 	}
 	if st.Problem != agent.NoProblem {
 		title, msg := problemText(st.Problem)
 		if st.NoMount && st.Problem == agent.ProblemSessionEnded {
-			msg = txtSessionEndedNoMount
+			msg = txtSessionEndedNoMount.String()
 		}
 		v.Tone, v.Title, v.Message = "warning", title, msg
 	}
@@ -469,18 +522,24 @@ func describeDisconnected(st agent.Status) View {
 
 func describeLocked(p agent.Problem) View {
 	v := View{
-		Screen: "passphrase", Title: "Saisissez la passphrase de votre clé",
-		Message: "Elle déverrouille votre clé de chiffrement sur ce poste. " +
+		Screen: "passphrase", Title: lang.Say("Saisissez la passphrase de votre clé",
+			"Enter your key's passphrase"),
+		Message: lang.Say("Elle déverrouille votre clé de chiffrement sur ce poste. "+
 			"Elle n'est demandée qu'une fois et n'est jamais enregistrée.",
+			"It unlocks your encryption key on this computer. It is asked for only once and is never saved."),
 		Passphrase: true,
-		Buttons:    []Button{{ActUnlock, txtUnlock, true}},
-		Hint:       "C'est la passphrase choisie à la création de votre clé dans l'application web.",
+		Reveal:     lang.Say("Afficher la passphrase", "Show the passphrase"),
+		Buttons:    []Button{{ActUnlock, txtUnlock.String(), true}},
+		Hint: lang.Say("C'est la passphrase choisie à la création de votre clé dans l'application web.",
+			"This is the passphrase you chose when you created your key in the web app."),
 	}
 	switch p {
 	case agent.ProblemWrongPassphrase:
-		v.Error = "Passphrase incorrecte. Vérifiez la saisie et réessayez."
+		v.Error = lang.Say("Passphrase incorrecte. Vérifiez la saisie et réessayez.",
+			"Incorrect passphrase. Check what you typed and try again.")
 	case agent.ProblemUnreachable:
-		v.Error = "Retyc ne répond pas. Vérifiez votre connexion à Internet et réessayez."
+		v.Error = lang.Say("Retyc ne répond pas. Vérifiez votre connexion à Internet et réessayez.",
+			"Retyc is not responding. Check your Internet connection and try again.")
 	case agent.ProblemKeyChanged:
 		_, v.Message = problemText(p)
 	default:
@@ -492,23 +551,23 @@ func describeLocked(p agent.Problem) View {
 func describeError(st agent.Status) View {
 	switch st.Problem {
 	case agent.ProblemNoKey:
-		v := message("warning", st.Problem, ActRetry, txtRetry)
+		v := message("warning", st.Problem, ActRetry, txtRetry.String())
 		if st.WebURL != "" {
-			v.Buttons = []Button{{ActOpenWeb, txtOpenWeb, true}, {ActRetry, txtRetry, false}}
+			v.Buttons = []Button{{ActOpenWeb, txtOpenWeb.String(), true}, {ActRetry, txtRetry.String(), false}}
 		}
 
 		return v
 	case agent.ProblemUpgrade:
-		v := message("error", st.Problem, ActClose, txtClose)
+		v := message("error", st.Problem, ActClose, txtClose.String())
 
 		return v
 	case agent.ProblemForbidden:
-		v := message("error", st.Problem, ActRetry, txtRetry)
-		v.Buttons = append(v.Buttons, Button{ActLogout, txtLogout, false})
+		v := message("error", st.Problem, ActRetry, txtRetry.String())
+		v.Buttons = append(v.Buttons, Button{ActLogout, txtLogout.String(), false})
 
 		return v
 	default:
-		return message("error", st.Problem, ActRetry, txtRetry)
+		return message("error", st.Problem, ActRetry, txtRetry.String())
 	}
 }
 
@@ -562,32 +621,32 @@ func TrayIcon(st agent.Status) TrayBadge {
 func StatusLine(st agent.Status) string {
 	switch st.Activity {
 	case agent.WaitingLogin:
-		return "Connexion en cours"
+		return lang.Say("Connexion en cours", "Logging in")
 	case agent.Starting:
-		return "Démarrage"
+		return lang.Say("Démarrage", "Starting")
 	case agent.Unlocking:
-		return "Déverrouillage"
+		return lang.Say("Déverrouillage", "Unlocking")
 	case agent.Mounting:
-		return "Montage du lecteur"
+		return lang.Say("Montage du lecteur", "Mounting the drive")
 	case agent.Unmounting:
-		return "Démontage du lecteur"
+		return lang.Say("Démontage du lecteur", "Unmounting the drive")
 	case agent.Idle:
 	}
 	switch st.State {
 	case agent.Mounted:
 		if st.Problem == agent.ProblemFilesOpen {
-			return "Fermez les fichiers ouverts"
+			return lang.Say("Fermez les fichiers ouverts", "Close the open files")
 		}
 
-		return "Lecteur monté sur " + st.Drive
+		return driveMounted(st.Drive)
 	case agent.Ready:
-		return txtReady
+		return txtReady.String()
 	case agent.Offline:
-		return "Hors ligne"
+		return lang.Say("Hors ligne", "Offline")
 	case agent.Locked:
-		return "Passphrase requise"
+		return lang.Say("Passphrase requise", "Passphrase required")
 	case agent.Disconnected:
-		return "Déconnecté"
+		return lang.Say("Déconnecté", "Logged out")
 	case agent.Error:
 		title, _ := problemText(st.Problem)
 
@@ -597,15 +656,20 @@ func StatusLine(st agent.Status) string {
 	return ""
 }
 
+// driveMounted says where the drive is.
+func driveMounted(drive string) string {
+	return lang.Say("Lecteur monté sur "+drive, "Drive mounted as "+drive)
+}
+
 // MountedNotice is the notification of a drive mounted after the user
 // logged in or unlocked.
 func MountedNotice(drive string) string {
-	return "Lecteur Retyc monté sur " + drive
+	return lang.Say("Lecteur Retyc monté sur "+drive, "Retyc drive mounted as "+drive)
 }
 
 // ReadyNotice is the notification of an agent Ready, without the drive,
 // after the user logged in.
-const ReadyNotice = "Retyc est prêt"
+var ReadyNotice = lang.T("Retyc est prêt", "Retyc is ready")
 
 // AttentionNotice is the notification of a state that needs the user, when
 // the window opens without being asked (key changed, session ended).
@@ -619,13 +683,13 @@ func AttentionNotice(st agent.Status) string {
 func ShowLabel(st agent.Status) string {
 	switch {
 	case st.State == agent.Ready, st.State == agent.Mounted && st.Problem != agent.ProblemFilesOpen:
-		return MenuShowStatus
+		return MenuShowStatus.String()
 	case st.State == agent.Disconnected:
-		return MenuShowLogin
+		return MenuShowLogin.String()
 	case st.State == agent.Locked:
-		return MenuShowLock
+		return MenuShowLock.String()
 	default:
-		return MenuShowError
+		return MenuShowError.String()
 	}
 }
 
@@ -668,181 +732,227 @@ const (
 )
 
 // MenuSettings is the menu item of the settings.
-const MenuSettings = "Réglages…"
+var MenuSettings = lang.T("Réglages…", "Settings…")
 
 // txtSettings is the title of the settings screen, and the name of the gear.
-const txtSettings = "Réglages"
+var txtSettings = lang.T("Réglages", "Settings")
 
 func settingsLabels() FormLabels {
 	return FormLabels{
-		Title: txtSettings, Save: "Enregistrer", Cancel: "Annuler", Defaults: "Valeurs par défaut",
-		Browse: "Parcourir…", AddPattern: "Ajouter un motif", Remove: "Retirer",
-		OpenLogs: "Ouvrir le dossier des journaux", Remount: "Remonter le lecteur maintenant",
-		Later: "Plus tard", ConfirmRelogin: txtConfirmRelogBt,
-		DriveAuto: "Automatique (première libre à partir de R:)", Default: "Par défaut : ",
+		Title:          txtSettings.String(),
+		Save:           lang.Say("Enregistrer", "Save"),
+		Cancel:         lang.Say("Annuler", "Cancel"),
+		Defaults:       lang.Say("Valeurs par défaut", "Default values"),
+		Browse:         lang.Say("Parcourir…", "Browse…"),
+		AddPattern:     lang.Say("Ajouter un motif", "Add a pattern"),
+		Remove:         lang.Say("Retirer", "Remove"),
+		OpenLogs:       lang.Say("Ouvrir le dossier des journaux", "Open the log folder"),
+		Remount:        lang.Say("Remonter le lecteur maintenant", "Remount the drive now"),
+		Later:          lang.Say("Plus tard", "Later"),
+		ConfirmRelogin: txtConfirmRelogBt.String(),
+		DriveAuto: lang.Say("Automatique (première libre à partir de R:)",
+			"Automatic (first free letter starting at R:)"),
+		Default: lang.Say("Par défaut : ", "Default: "),
 	}
 }
 
 func settingsSections() []SectionSpec {
 	return []SectionSpec{
-		{ID: "general", Title: "Général"},
-		{ID: "network", Title: "Réseau et performances"},
-		{ID: "cache", Title: "Cache"},
-		{ID: "files", Title: "Fichiers"},
-		{ID: "advanced", Title: "Avancé", Collapsed: true},
+		{ID: "general", Title: lang.Say("Général", "General")},
+		{ID: "network", Title: lang.Say("Réseau et performances", "Network and performance")},
+		{ID: "cache", Title: lang.Say("Cache", "Cache")},
+		{ID: "files", Title: lang.Say("Fichiers", "Files")},
+		{ID: "advanced", Title: lang.Say("Avancé", "Advanced"), Collapsed: true},
 	}
 }
 
 func settingsFields(defaultSpool string) []FieldSpec {
-	conc := "Requêtes simultanées, de 1 à 32."
+	conc := lang.Say("Requêtes simultanées, de 1 à 32.", "Simultaneous requests, from 1 to 32.")
 
 	return []FieldSpec{
-		{Key: "desktop.autostart", Section: "general", Kind: KindBool, Label: txtAutostart},
+		{
+			Key: "desktop.autostart", Section: "general", Kind: KindBool,
+			Label: txtAutostart.String(),
+		},
 		{
 			windowsOnly: true,
 			Key:         "desktop.explorer_menu", Section: "general", Kind: KindBool,
-			Label: "« Envoyer avec Retyc » dans le menu de l'Explorateur",
-			Hint:  "Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher d'autres options ».",
+			Label: lang.Say("« Envoyer avec Retyc » dans le menu de l'Explorateur",
+				"\"Send with Retyc\" in the File Explorer menu"),
+			Hint: lang.Say("Clic droit sur des fichiers ou des dossiers ; sous Windows 11, dans « Afficher d'autres options ».",
+				"Right-click files or folders; on Windows 11, under \"Show more options\"."),
 		},
 		{
 			mountOnly: true,
-			Key:       "desktop.drive", Section: "general", Kind: KindDrive, Label: "Lettre du lecteur",
-			Hint: "En automatique, Retyc reprend la lettre utilisée la dernière fois quand elle est libre.",
+			Key:       "desktop.drive", Section: "general", Kind: KindDrive,
+			Label: lang.Say("Lettre du lecteur", "Drive letter"),
+			Hint: lang.Say("En automatique, Retyc reprend la lettre utilisée la dernière fois quand elle est libre.",
+				"When automatic, Retyc reuses the last letter if it is free."),
 		},
 		{
 			mountOnly: true,
-			Key:       "mount.read_only", Section: "general", Kind: KindBool, Label: "Lecteur en lecture seule",
-			Hint: "Aucune modification n'est possible depuis le lecteur.",
+			Key:       "mount.read_only", Section: "general", Kind: KindBool,
+			Label: lang.Say("Lecteur en lecture seule", "Read-only drive"),
+			Hint: lang.Say("Aucune modification n'est possible depuis le lecteur.",
+				"Nothing can be changed from the drive."),
 		},
 		{
 			// Lists datarooms, which only the drive does.
 			mountOnly: true,
-			Key:       "api.concurrency.list", Section: "network", Kind: KindNumber, Label: "Listes de dossiers en parallèle",
-			Hint: conc, Min: 1, Max: settings.MaxConcurrency,
-		},
-		{
-			Key: "api.concurrency.upload", Section: "network", Kind: KindNumber, Label: "Envois en parallèle (par fichier)",
-			Hint: conc, Min: 1, Max: settings.MaxConcurrency,
-		},
-		{
-			Key: "api.concurrency.download", Section: "network", Kind: KindNumber,
-			Label: "Téléchargements en parallèle (par fichier)",
-			Hint:  conc + " Chaque téléchargement garde jusqu'au double en mémoire (blocs de 8 Mo).",
+			Key:       "api.concurrency.list", Section: "network", Kind: KindNumber,
+			Label: lang.Say("Listes de dossiers en parallèle", "Parallel folder listings"),
+			Hint:  conc,
 			Min:   1, Max: settings.MaxConcurrency,
 		},
 		{
+			Key: "api.concurrency.upload", Section: "network", Kind: KindNumber,
+			Label: lang.Say("Envois en parallèle (par fichier)", "Parallel uploads (per file)"),
+			Hint:  conc,
+			Min:   1, Max: settings.MaxConcurrency,
+		},
+		{
+			Key: "api.concurrency.download", Section: "network", Kind: KindNumber,
+			Label: lang.Say("Téléchargements en parallèle (par fichier)", "Parallel downloads (per file)"),
+			Hint: conc + lang.Say(" Chaque téléchargement garde jusqu'au double en mémoire (blocs de 8 Mo).",
+				" Each download keeps up to twice that many blocks in memory (8 MB each)."),
+			Min: 1, Max: settings.MaxConcurrency,
+		},
+		{
 			Key: "api.retry.max_wait", Section: "network", Kind: KindDuration,
-			Label: "Attente maximale quand le service limite le débit", Hint: "De 1s à 10m.",
+			Label: lang.Say("Attente maximale quand le service limite le débit",
+				"Longest wait when the service limits the rate"),
+			Hint: lang.Say("De 1s à 10m.", "From 1s to 10m."),
 		},
 		{
 			Key: "api.retry.max_attempts", Section: "network", Kind: KindNumber,
-			Label: "Tentatives quand le service limite le débit", Hint: "De 1 à 100.", Min: 1, Max: settings.MaxRetryAttempt,
+			Label: lang.Say("Tentatives quand le service limite le débit",
+				"Attempts when the service limits the rate"),
+			Hint: lang.Say("De 1 à 100.", "From 1 to 100."),
+			Min:  1, Max: settings.MaxRetryAttempt,
 		},
 		{
 			// A parameter of the dataroom uploads only: a transfer has none.
 			mountOnly: true,
 			Key:       "api.unsafe_write", Section: "network", Kind: KindBool,
-			Label: "Envoi rapide (confirmation avant stockage)",
-			Warning: "Plus rapide sur les petits fichiers, mais un échec de stockage côté serveur n'est jamais " +
+			Label: lang.Say("Envoi rapide (confirmation avant stockage)",
+				"Fast upload (confirmed before storage)"),
+			Warning: lang.Say("Plus rapide sur les petits fichiers, mais un échec de stockage côté serveur n'est jamais "+
 				"signalé : le fichier peut devenir illisible. À éviter pour des documents importants.",
+				"Faster for small files, but a storage failure on the server is never reported: the file may "+
+					"become unreadable. Avoid it for important documents."),
 		},
 		{
 			mountOnly: true,
-			Key:       "cache.ttl", Section: "cache", Kind: KindDuration, Label: "Durée de validité d'un dossier listé",
-			Hint: "Au moins 1s. Plus long : moins de requêtes, changements vus plus tard.",
+			Key:       "cache.ttl", Section: "cache", Kind: KindDuration,
+			Label: lang.Say("Durée de validité d'un dossier listé", "How long a folder listing stays valid"),
+			Hint: lang.Say("Au moins 1s. Plus long : moins de requêtes, changements vus plus tard.",
+				"At least 1s. Longer: fewer requests, changes seen later."),
 		},
 		{
 			mountOnly: true,
 			Key:       "cache.max_stale", Section: "cache", Kind: KindDuration,
-			Label: "Liste expirée encore affichée pendant sa mise à jour",
-			Hint:  "0 pour désactiver (un dossier ouvert montre toujours l'état du service).",
+			Label: lang.Say("Liste expirée encore affichée pendant sa mise à jour",
+				"Expired listing still shown while it is refreshed"),
+			Hint: lang.Say("0 pour désactiver (un dossier ouvert montre toujours l'état du service).",
+				"0 to turn it off (an open folder always shows the state of the service)."),
 		},
 		{
 			mountOnly: true,
 			Key:       "cache.negative_ttl", Section: "cache", Kind: KindDuration,
-			Label: "Mémoire des noms introuvables", Hint: "0 pour désactiver.",
+			Label: lang.Say("Mémoire des noms introuvables", "How long missing names are remembered"),
+			Hint:  lang.Say("0 pour désactiver.", "0 to turn it off."),
 		},
 		{
 			mountOnly: true,
-			Key:       "mount.spool_dir", Section: "files", Kind: KindPath, Label: "Dossier des fichiers en cours d'écriture",
-			Hint: "Les fichiers y sont déchiffrés le temps de leur envoi.", Placeholder: defaultSpool,
+			Key:       "mount.spool_dir", Section: "files", Kind: KindPath,
+			Label: lang.Say("Dossier des fichiers en cours d'écriture", "Folder for files being written"),
+			Hint: lang.Say("Les fichiers y sont déchiffrés le temps de leur envoi.",
+				"Files are decrypted there while they are being sent."),
+			Placeholder: defaultSpool,
 		},
 		{
 			mountOnly: true,
 			Key:       "mount.drain_timeout", Section: "files", Kind: KindDuration,
-			Label: "Attente des envois au démontage", Hint: "0 : ne pas attendre. Un fichier non envoyé est gardé sur ce poste.",
+			Label: lang.Say("Attente des envois au démontage", "Wait for uploads when unmounting"),
+			Hint: lang.Say("0 : ne pas attendre. Un fichier non envoyé est gardé sur ce poste.",
+				"0: do not wait. A file that was not sent is kept on this computer."),
 		},
 		{
 			mountOnly: true,
-			Key:       "mount.local_files", Section: "files", Kind: KindList, Label: "Fichiers gardés sur ce poste",
-			Hint: "Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par exemple *.swp. " +
+			Key:       "mount.local_files", Section: "files", Kind: KindList,
+			Label: lang.Say("Fichiers gardés sur ce poste", "Files kept on this computer"),
+			Hint: lang.Say("Motifs de noms jamais envoyés (fichiers d'échange des éditeurs), par exemple *.swp. "+
 				"Ils sont perdus au démontage. « none » seul : aucun motif.",
+				"Patterns of names never sent (swap files of editors), for example *.swp. These files are lost "+
+					"when the drive is unmounted. \"none\" alone: no pattern."),
 		},
 		{
-			Key: "api.base_url", Section: "advanced", Kind: KindURL, Label: "Adresse du service Retyc",
-			Hint: "Changer de service vous déconnecte : il faudra vous reconnecter et saisir de nouveau votre passphrase.",
+			Key: "api.base_url", Section: "advanced", Kind: KindURL,
+			Label: lang.Say("Adresse du service Retyc", "Retyc service address"),
+			Hint: lang.Say(
+				"Changer de service vous déconnecte : il faudra vous reconnecter et saisir de nouveau votre passphrase.",
+				"Changing the service logs you out: you will have to log in again and re-enter your passphrase."),
 		},
 	}
 }
 
 // hintAPINoMount is the hint of api.base_url without the drive.
-const hintAPINoMount = "Changer de service vous déconnecte : il faudra vous reconnecter."
+var hintAPINoMount = lang.T("Changer de service vous déconnecte : il faudra vous reconnecter.",
+	"Changing the service logs you out: you will have to log in again.")
 
 // fieldErrorText words a setting that is not valid.
 func fieldErrorText(e settings.FieldError) string {
 	switch e.Kind {
 	case settings.ErrRange:
-		return "Un nombre entre " + e.Min + " et " + e.Max + "."
+		return lang.Say("Un nombre entre "+e.Min+" et "+e.Max+".", "A number between "+e.Min+" and "+e.Max+".")
 	case settings.ErrNotNumber:
-		return "Un nombre entier."
+		return lang.Say("Un nombre entier.", "A whole number.")
 	case settings.ErrDurationMin:
-		return "Une durée d'au moins " + e.Min + " (par exemple 30s, 5m)."
+		return lang.Say("Une durée d'au moins "+e.Min+" (par exemple 30s, 5m).",
+			"A duration of at least "+e.Min+" (for example 30s, 5m).")
 	case settings.ErrDurationZero:
-		return "0 pour désactiver, ou une durée d'au moins " + e.Min + "."
+		return lang.Say("0 pour désactiver, ou une durée d'au moins "+e.Min+".",
+			"0 to turn it off, or a duration of at least "+e.Min+".")
 	case settings.ErrDurationSpan:
-		return "Une durée entre " + e.Min + " et " + e.Max + "."
+		return lang.Say("Une durée entre "+e.Min+" et "+e.Max+".", "A duration between "+e.Min+" and "+e.Max+".")
 	case settings.ErrNotDuration:
-		return "Une durée avec son unité : 30s, 5m, 1h."
+		return lang.Say("Une durée avec son unité : 30s, 5m, 1h.", "A duration with its unit: 30s, 5m, 1h.")
 	case settings.ErrURL:
-		return "Une adresse https:// (http:// seulement pour localhost)."
+		return lang.Say("Une adresse https:// (http:// seulement pour localhost).",
+			"An https:// address (http:// only for localhost).")
 	case settings.ErrPatternBroad:
-		return "« " + e.Value + " » correspond à des documents ordinaires : leur contenu ne serait jamais envoyé."
+		return quote(e.Value) + lang.Say(" correspond à des documents ordinaires : leur contenu ne serait jamais envoyé.",
+			" matches ordinary documents: their content would never be sent.")
 	case settings.ErrPattern:
-		return "« " + e.Value + " » n'est pas un motif de nom de fichier (sans / ni \\)."
+		return quote(e.Value) + lang.Say(" n'est pas un motif de nom de fichier (sans / ni \\).",
+			" is not a file name pattern (no / or \\).")
 	case settings.ErrDrive:
-		return "Automatique, ou une lettre de D: à Z:."
+		return lang.Say("Automatique, ou une lettre de D: à Z:.", "Automatic, or a letter from D: to Z:.")
 	case settings.ErrPath:
-		return "Un chemin complet, par exemple D:\\Retyc\\envois."
+		return lang.Say("Un chemin complet, par exemple D:\\Retyc\\envois.",
+			"A full path, for example D:\\Retyc\\uploads.")
 	}
 
-	return "Valeur invalide."
+	return lang.Say("Valeur invalide.", "Invalid value.")
 }
 
-// Texts of the outcome of a save.
-const (
-	txtSaved          = "Réglages enregistrés."
-	txtSavedRemount   = "Réglages enregistrés. Certains s'appliquent au prochain montage du lecteur."
-	txtConfirmRelogin = "Changer l'adresse du service vous déconnecte de Retyc : le lecteur sera retiré, " +
-		"puis il faudra vous reconnecter et saisir de nouveau votre passphrase. Continuer ?"
-	txtConfirmReloginNoMount = "Changer l'adresse du service vous déconnecte de Retyc : " +
-		"il faudra vous reconnecter. Continuer ?"
-	txtSaveFailed    = "Les réglages n'ont pas pu être enregistrés."
-	txtSpoolUnusable = "Ce dossier ne peut pas être créé, ou n'accepte pas l'écriture."
-	txtSavedOffline  = "Réglages enregistrés. Ceux du montage s'appliqueront quand Retyc sera de nouveau en ligne " +
-		"et le lecteur remonté."
-	txtSaveFailedAfterLogout = "Vous avez été déconnecté, mais les réglages n'ont pas pu être enregistrés : " +
-		"l'adresse du service n'a pas changé. Réessayez d'enregistrer."
-	txtReloginLocal = "Des fichiers gardés sur ce poste seraient perdus. Déconnectez-vous d'abord depuis le menu " +
-		"de l'icône, puis changez l'adresse du service."
-	txtReloginBusy    = "Des fichiers du lecteur sont encore ouverts en écriture. Fermez-les, puis enregistrez de nouveau."
-	txtConfirmRelogBt = "Changer de service"
+// The texts of a change of API (texts_save.go has the ones of a save).
+var (
+	txtConfirmRelogin = lang.T("Changer l'adresse du service vous déconnecte de Retyc : le lecteur sera retiré, "+
+		"puis il faudra vous reconnecter et saisir de nouveau votre passphrase. Continuer ?",
+		"Changing the service address logs you out of Retyc: the drive will be removed, then you "+
+			"will have to log in again and re-enter your passphrase. Continue?")
+	txtConfirmReloginNoMount = lang.T("Changer l'adresse du service vous déconnecte de Retyc : "+
+		"il faudra vous reconnecter. Continuer ?",
+		"Changing the service address logs you out of Retyc: you will have to log in again. Continue?")
+	txtConfirmRelogBt = lang.T("Changer de service", "Change service")
 )
 
 // ConfirmReloginText asks to confirm a change of API, which logs out.
 func ConfirmReloginText(st agent.Status, tr transfer.Snapshot) string {
-	text := strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmRelogin)
+	text := strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmRelogin.String())
 	if st.NoMount {
-		text = strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmReloginNoMount)
+		text = strings.TrimSpace(logoutLoss(tr) + " " + txtConfirmReloginNoMount.String())
 	}
 
 	return text
@@ -853,23 +963,31 @@ func ConfirmReloginText(st agent.Status, tr transfer.Snapshot) string {
 func describeSettingsOverlay(overlay Overlay) (View, bool) {
 	switch overlay {
 	case SettingsOverlay:
-		return View{Screen: "settings", Title: txtSettings}, true
+		return View{Screen: "settings", Title: txtSettings.String()}, true
 	case BusyRemount:
 		return View{
-			Screen: "message", Tone: "warning", Title: "Des fichiers sont ouverts",
-			Message: "Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, " +
+			Screen: "message", Tone: "warning", Title: lang.Say("Des fichiers sont ouverts", "Files are open"),
+			Message: lang.Say("Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, "+
 				"puis réessayez. Si vous forcez, leur contenu actuel est envoyé avant le démontage.",
+				"Files on the Retyc drive are still open for writing. Save and close them, then try again. If you "+
+					"force it, their current content is sent before the drive is unmounted."),
 			Buttons: []Button{
-				{ActRemount, txtRetry, true}, {ActRemountForce, "Forcer le remontage", false}, {ActCancel, txtCancel, false},
+				{ActRemount, txtRetry.String(), true},
+				{ActRemountForce, lang.Say("Forcer le remontage", "Force remount"), false},
+				{ActCancel, txtCancel.String(), false},
 			},
 		}, true
 	case BusyQuit:
 		return View{
-			Screen: "message", Tone: "warning", Title: "Des fichiers sont ouverts",
-			Message: "Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, " +
+			Screen: "message", Tone: "warning", Title: lang.Say("Des fichiers sont ouverts", "Files are open"),
+			Message: lang.Say("Des fichiers du lecteur Retyc sont encore ouverts en écriture. Enregistrez et fermez-les, "+
 				"puis réessayez. Si vous quittez quand même, leur contenu actuel est envoyé avant le démontage.",
+				"Files on the Retyc drive are still open for writing. Save and close them, then try again. If you "+
+					"quit anyway, their current content is sent before the drive is unmounted."),
 			Buttons: []Button{
-				{ActQuitRetry, txtRetry, true}, {ActQuitForce, "Quitter quand même", false}, {ActCancel, txtCancel, false},
+				{ActQuitRetry, txtRetry.String(), true},
+				{ActQuitForce, lang.Say("Quitter quand même", "Quit anyway"), false},
+				{ActCancel, txtCancel.String(), false},
 			},
 		}, true
 	}
@@ -881,11 +999,12 @@ func describeSettingsOverlay(overlay Overlay) (View, bool) {
 const ActOpenLogs = "open-logs"
 
 // BrowseTitle is the title of the folder picker of the spool directory.
-const BrowseTitle = "Dossier des fichiers en cours d'écriture"
+var BrowseTitle = lang.T("Dossier des fichiers en cours d'écriture", "Folder for files being written")
 
 // ShutdownReason is what Windows shows while the agent holds the end of
 // the session to send the files still open.
-const ShutdownReason = "Retyc envoie les fichiers encore ouverts sur le lecteur…"
+var ShutdownReason = lang.T("Retyc envoie les fichiers encore ouverts sur le lecteur…",
+	"Retyc is sending the files still open on the drive…")
 
 // WindowState is where the window stands, for ReactTo.
 type WindowState struct {
@@ -917,7 +1036,7 @@ func ReactTo(before, st agent.Status, w WindowState) Reaction {
 		}
 	case st.State == agent.Ready && st.Activity == agent.Idle:
 		if w.Started && !w.Shown && before.State == agent.Disconnected {
-			return Reaction{Notice: ReadyNotice}
+			return Reaction{Notice: ReadyNotice.String()}
 		}
 	case w.Started && NeedsWindow(before, st):
 		r := Reaction{Show: true}
@@ -960,19 +1079,23 @@ func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 		{ID: MenuIDStatus, Label: StatusLine(st)},
 		{Separator: true},
 		{ID: MenuIDTransfer, Label: TransferLabel(tr), Enabled: true},
-		{ID: MenuIDReceived, Label: MenuReceived, Enabled: true},
-		{ID: MenuIDSent, Label: MenuSent, Enabled: true},
-		{ID: MenuIDOpenDrive, Label: MenuOpenDrive, Enabled: st.Drive != "", Hidden: st.NoMount},
-		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc, Enabled: true},
+		{ID: MenuIDReceived, Label: MenuReceived.String(), Enabled: true},
+		{ID: MenuIDSent, Label: MenuSent.String(), Enabled: true},
+		{ID: MenuIDOpenDrive, Label: MenuOpenDrive.String(), Enabled: st.Drive != "", Hidden: st.NoMount},
+		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc.String(), Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},
-		{ID: MenuIDSettings, Label: MenuSettings, Enabled: true},
-		{ID: MenuIDLogout, Label: MenuLogout, Enabled: st.State != agent.Disconnected || st.Activity == agent.WaitingLogin},
+		{ID: MenuIDSettings, Label: MenuSettings.String(), Enabled: true},
+		{
+			ID: MenuIDLogout, Label: MenuLogout.String(),
+			Enabled: st.State != agent.Disconnected || st.Activity == agent.WaitingLogin,
+		},
 		{Separator: true},
-		{ID: MenuIDQuit, Label: MenuQuit, Enabled: true},
+		{ID: MenuIDQuit, Label: MenuQuit.String(), Enabled: true},
 	}
 }
 
 // DriveTaken says that a fixed drive letter is used on this machine.
 func DriveTaken(drive string) string {
-	return "La lettre " + drive + " est déjà utilisée sur ce poste."
+	return lang.Say("La lettre "+drive+" est déjà utilisée sur ce poste.",
+		"The letter "+drive+" is already in use on this computer.")
 }

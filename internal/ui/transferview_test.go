@@ -146,10 +146,10 @@ func TestTransferChangesTheOtherScreens(t *testing.T) {
 		tr    transfer.Snapshot
 		label string
 	}{
-		{transfer.Snapshot{}, MenuNewTransfer},
-		{draft, menuResumeTransfer},
-		{sending, menuSendingTransfer},
-		{sent, menuSentTransfer},
+		{transfer.Snapshot{}, MenuNewTransfer.String()},
+		{draft, menuResumeTransfer.String()},
+		{sending, menuSendingTransfer.String()},
+		{sent, menuSentTransfer.String()},
 	} {
 		v := DescribeWindow(readyStatus, NoOverlay, tt.tr, NothingCopied)
 		if b := v.Buttons[0]; b.ID != ActTransfer || !b.Primary || b.Label != tt.label {
@@ -222,7 +222,7 @@ func TestCancelledSendStillStopping(t *testing.T) {
 
 func TestTransferNotice(t *testing.T) {
 	for e, want := range map[transfer.Event]string{
-		transfer.Succeeded: TransferSentNotice, transfer.Failed: TransferFailedNotice,
+		transfer.Succeeded: TransferSentNotice.String(), transfer.Failed: TransferFailedNotice.String(),
 		transfer.Changed: "", transfer.Progressed: "",
 	} {
 		if got := TransferNotice(e, false); got != want {

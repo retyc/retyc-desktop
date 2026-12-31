@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
@@ -50,18 +51,20 @@ const (
 const MenuIDTransfer = "transfer"
 
 // The labels of the action that opens the transfer.
-const (
-	MenuNewTransfer     = "Nouveau transfert…"
-	menuResumeTransfer  = "Reprendre le transfert…"
-	menuSendingTransfer = "Transfert en cours…"
-	menuSentTransfer    = "Voir le transfert envoyé…"
+var (
+	MenuNewTransfer     = lang.T("Nouveau transfert…", "New transfer…")
+	menuResumeTransfer  = lang.T("Reprendre le transfert…", "Resume the transfer…")
+	menuSendingTransfer = lang.T("Transfert en cours…", "Transfer in progress…")
+	menuSentTransfer    = lang.T("Voir le transfert envoyé…", "View the sent transfer…")
 )
 
 // Notifications of the end of a send. They name neither file nor recipient:
 // Windows keeps them.
-const (
-	TransferSentNotice   = "Votre transfert est envoyé. Ouvrez Retyc pour copier son lien."
-	TransferFailedNotice = "Votre transfert n'a pas pu être envoyé. Ouvrez Retyc pour en savoir plus."
+var (
+	TransferSentNotice = lang.T("Votre transfert est envoyé. Ouvrez Retyc pour copier son lien.",
+		"Your transfer has been sent. Open Retyc to copy its link.")
+	TransferFailedNotice = lang.T("Votre transfert n'a pas pu être envoyé. Ouvrez Retyc pour en savoir plus.",
+		"Your transfer could not be sent. Open Retyc to find out more.")
 )
 
 // MaxDropped bounds the files and folders dropped at once, the content of a
@@ -70,30 +73,36 @@ const MaxDropped = 50_000
 
 // TooManyDroppedNotice says that a drop over MaxDropped was refused as a whole:
 // a transfer without some of its files would mislead.
-const TooManyDroppedNotice = "Trop d'éléments déposés à la fois : aucun n'a été ajouté. Déposez plutôt leur dossier."
+var TooManyDroppedNotice = lang.T(
+	"Trop d'éléments déposés à la fois : aucun n'a été ajouté. Déposez plutôt leur dossier.",
+	"Too many items dropped at once: none were added. Drop their folder instead.")
 
 // ShutdownReasonSending is what Windows shows while the agent holds the end
 // of the session to cancel a send cleanly.
-const ShutdownReasonSending = "Un transfert Retyc est en cours d'envoi…"
+var ShutdownReasonSending = lang.T("Un transfert Retyc est en cours d'envoi…",
+	"A Retyc transfer is being sent…")
 
 // The titles of the pickers.
-const (
-	PickFilesTitle   = "Fichiers à envoyer"
-	PickFoldersTitle = "Dossiers à envoyer"
+var (
+	PickFilesTitle   = lang.T("Fichiers à envoyer", "Files to send")
+	PickFoldersTitle = lang.T("Dossiers à envoyer", "Folders to send")
 	// PickAllFiles is the only filter of the picker of files.
-	PickAllFiles = "Tous les fichiers (*.*)"
+	PickAllFiles = lang.T("Tous les fichiers (*.*)", "All files (*.*)")
 )
 
 // TransferSentMeanwhile is the answer to a change of API when the transfer was
 // sent before it could be cancelled.
-const TransferSentMeanwhile = "Le transfert vient d'être envoyé : copiez son lien, puis enregistrez à nouveau."
+var TransferSentMeanwhile = lang.T("Le transfert vient d'être envoyé : copiez son lien, puis enregistrez à nouveau.",
+	"The transfer has just been sent: copy its link, then save again.")
 
 // TransferStillStopping is the answer to a change of API while a cancelled
 // send is still being deleted from the server.
-const TransferStillStopping = "L'annulation du transfert en cours n'est pas terminée. " +
-	"Attendez un instant, puis enregistrez à nouveau."
+var TransferStillStopping = lang.T("L'annulation du transfert en cours n'est pas terminée. "+
+	"Attendez un instant, puis enregistrez à nouveau.",
+	"The current transfer is still being cancelled. Wait a moment, then save again.")
 
-const txtTooLarge = "Les fichiers dépassent la taille maximale d'un transfert"
+var txtTooLarge = lang.T("Les fichiers dépassent la taille maximale d'un transfert",
+	"The files exceed the maximum size of a transfer")
 
 // maxShownSkipped bounds the list of the items left out.
 const maxShownSkipped = 8
@@ -179,16 +188,25 @@ type TransferLabels struct {
 }
 
 func transferLabels() TransferLabels {
-	return TransferLabels{ //nolint:gosec // G101: texts, not credentials
-		Drop:   "Déposez ici des fichiers ou des dossiers",
-		Adding: "Lecture des fichiers…", AddFiles: "Ajouter des fichiers…", AddFolders: "Ajouter des dossiers…",
-		Remove: "Retirer", Skipped: "Éléments laissés de côté :",
-		Recipients: "Destinataires (facultatif)",
-		RecipientsHint: "Jusqu'à " + strconv.Itoa(transfer.MaxRecipients) + " adresses e-mail, séparées par des virgules. " +
-			"Sans destinataire, vous partagez vous-même le lien.",
-		TitleHint: "Le titre n'est pas chiffré, contrairement au message et aux fichiers.",
-		Title:     "Titre (facultatif)", Message: "Message (facultatif)", Expiration: "Expiration",
-		Link: "Lien", Passphrase: "Passphrase du transfert",
+	return TransferLabels{
+		Drop:       lang.Say("Déposez ici des fichiers ou des dossiers", "Drop files or folders here"),
+		Adding:     lang.Say("Lecture des fichiers…", "Reading the files…"),
+		AddFiles:   lang.Say("Ajouter des fichiers…", "Add files…"),
+		AddFolders: lang.Say("Ajouter des dossiers…", "Add folders…"),
+		Remove:     lang.Say("Retirer", "Remove"),
+		Skipped:    lang.Say("Éléments laissés de côté :", "Items left out:"),
+		Recipients: lang.Say("Destinataires (facultatif)", "Recipients (optional)"),
+		RecipientsHint: lang.Say("Jusqu'à ", "Up to ") + strconv.Itoa(transfer.MaxRecipients) +
+			lang.Say(" adresses e-mail, séparées par des virgules. "+
+				"Sans destinataire, vous partagez vous-même le lien.",
+				" email addresses, separated by commas. Without recipients, you share the link yourself."),
+		TitleHint: lang.Say("Le titre n'est pas chiffré, contrairement au message et aux fichiers.",
+			"The title is not encrypted, unlike the message and the files."),
+		Title:      lang.Say("Titre (facultatif)", "Title (optional)"),
+		Message:    lang.Say("Message (facultatif)", "Message (optional)"),
+		Expiration: lang.Say("Expiration", "Expiration"),
+		Link:       lang.Say("Lien", "Link"),
+		Passphrase: lang.Say("Passphrase du transfert", "Transfer passphrase"),
 	}
 }
 
@@ -237,20 +255,31 @@ func describeQuit(tr transfer.Snapshot) View {
 	v := View{Screen: "message", Tone: "warning"}
 	switch {
 	case hasPassphrase(tr):
-		v.Title = "Votre transfert est envoyé"
-		v.Message = "Sa passphrase ne sera plus affichée une fois Retyc fermé. Copiez-la avant de quitter."
-		v.Buttons = []Button{{ActCancel, "Voir le transfert", true}, {ActQuitSent, "Quitter quand même", false}}
-	case tr.Phase == transfer.Sending:
-		v.Title = "Un transfert est en cours"
-		v.Message = "Si vous quittez Retyc maintenant, l'envoi est annulé et rien n'est transmis."
-		v.Buttons = []Button{{ActCancel, "Continuer l'envoi", true}, {ActQuitSending, "Quitter quand même", false}}
-	default:
-		v.Title = "Quitter Retyc ?"
-		v.Message = "L'envoi du transfert est terminé."
-		if tr.Phase == transfer.Editing {
-			v.Message = "Le transfert n'a pas été envoyé."
+		v.Title = lang.Say("Votre transfert est envoyé", "Your transfer has been sent")
+		v.Message = lang.Say("Sa passphrase ne sera plus affichée une fois Retyc fermé. Copiez-la avant de quitter.",
+			"Its passphrase will no longer be shown once Retyc is closed. Copy it before you quit.")
+		v.Buttons = []Button{
+			{ActCancel, lang.Say("Voir le transfert", "View the transfer"), true},
+			{ActQuitSent, lang.Say("Quitter quand même", "Quit anyway"), false},
 		}
-		v.Buttons = []Button{{ActCancel, "Voir le transfert", true}, {ActQuitSent, "Quitter", false}}
+	case tr.Phase == transfer.Sending:
+		v.Title = lang.Say("Un transfert est en cours", "A transfer is in progress")
+		v.Message = lang.Say("Si vous quittez Retyc maintenant, l'envoi est annulé et rien n'est transmis.",
+			"If you quit Retyc now, the transfer is cancelled and nothing is delivered.")
+		v.Buttons = []Button{
+			{ActCancel, lang.Say("Continuer l'envoi", "Keep sending"), true},
+			{ActQuitSending, lang.Say("Quitter quand même", "Quit anyway"), false},
+		}
+	default:
+		v.Title = lang.Say("Quitter Retyc ?", "Quit Retyc?")
+		v.Message = lang.Say("L'envoi du transfert est terminé.", "The transfer has finished sending.")
+		if tr.Phase == transfer.Editing {
+			v.Message = lang.Say("Le transfert n'a pas été envoyé.", "The transfer was not sent.")
+		}
+		v.Buttons = []Button{
+			{ActCancel, lang.Say("Voir le transfert", "View the transfer"), true},
+			{ActQuitSent, lang.Say("Quitter", "Quit"), false},
+		}
 	}
 
 	return v
@@ -260,29 +289,34 @@ func describeQuit(tr transfer.Snapshot) View {
 // not kept: the question says so.
 func describeConfirmQuit(st agent.Status, tr transfer.Snapshot) View {
 	v := View{
-		Screen: "message", Tone: "warning", Title: "Quitter Retyc ?",
-		Message: "Le lecteur Retyc sera retiré de ce poste jusqu'au prochain lancement de Retyc.",
-		Buttons: []Button{{ActQuitConfirm, MenuQuit, true}, {ActCancel, txtCancel, false}},
+		Screen: "message", Tone: "warning", Title: lang.Say("Quitter Retyc ?", "Quit Retyc?"),
+		Message: lang.Say("Le lecteur Retyc sera retiré de ce poste jusqu'au prochain lancement de Retyc.",
+			"The Retyc drive will be removed from this computer until Retyc is next started."),
+		Buttons: []Button{{ActQuitConfirm, MenuQuit.String(), true}, {ActCancel, txtCancel.String(), false}},
 	}
 	if st.NoMount {
-		v.Message = "Pour envoyer ou recevoir des transferts depuis ce poste, il faudra relancer Retyc."
+		v.Message = lang.Say("Pour envoyer ou recevoir des transferts depuis ce poste, il faudra relancer Retyc.",
+			"To send or receive transfers from this computer, you will have to start Retyc again.")
 	}
 	if tr.Phase == transfer.Editing && tr.Active() {
-		v.Message += " Le transfert en préparation ne sera pas gardé."
+		v.Message += lang.Say(" Le transfert en préparation ne sera pas gardé.",
+			" The transfer you are preparing will not be kept.")
 	}
 
 	return v
 }
 
 // txtTransfers is the label of « Mes transferts », and its title.
-const txtTransfers = "Mes transferts"
+var txtTransfers = lang.T("Mes transferts", "My transfers")
 
 // describeTransfers is the choice between the received and the sent transfers.
 func describeTransfers() View {
 	return View{
-		Screen: "menu", Title: txtTransfers,
+		Screen: "menu", Title: txtTransfers.String(),
 		Buttons: []Button{
-			{ActReceived, MenuReceived, false}, {ActSent, MenuSent, false}, {ActCancel, txtBack, false},
+			{ActReceived, MenuReceived.String(), false},
+			{ActSent, MenuSent.String(), false},
+			{ActCancel, txtBack.String(), false},
 		},
 	}
 }
@@ -310,10 +344,13 @@ func OverlayAfter(overlay, before Overlay) Overlay {
 // describeUncleaned says that the deletion of a cancelled send goes on.
 func describeUncleaned(action, label string) View {
 	return View{
-		Screen: "message", Tone: "warning", Title: "L'annulation n'est pas terminée",
-		Message: "Le service Retyc n'a pas encore confirmé la suppression des fichiers déjà envoyés. " +
+		Screen: "message", Tone: "warning", Title: lang.Say("L'annulation n'est pas terminée",
+			"Cancellation not finished"),
+		Message: lang.Say("Le service Retyc n'a pas encore confirmé la suppression des fichiers déjà envoyés. "+
 			"Si vous n'attendez pas, ils peuvent y rester quelques heures avant d'être supprimés.",
-		Buttons: []Button{{ActCancel, "Attendre", true}, {action, label, false}},
+			"The Retyc service has not yet confirmed the deletion of the files already sent. If you do not "+
+				"wait, they may stay there for a few hours before they are deleted."),
+		Buttons: []Button{{ActCancel, lang.Say("Attendre", "Wait"), true}, {action, label, false}},
 	}
 }
 
@@ -328,16 +365,18 @@ func DescribeWindow(st agent.Status, overlay Overlay, tr transfer.Snapshot, copi
 		}
 		v := Describe(st, NoOverlay)
 		if tr.Active() && st.State == agent.Disconnected && st.Activity == agent.Idle {
-			v.Hint = "Vos fichiers sont gardés : le transfert reprend une fois la connexion faite."
+			v.Hint = lang.Say("Vos fichiers sont gardés : le transfert reprend une fois la connexion faite.",
+				"Your files are kept: the transfer resumes once you are logged in.")
 		}
 
 		return v
 	case ConfirmQuitTransfer:
 		return describeQuit(tr)
 	case QuitUncleaned:
-		return describeUncleaned(ActQuitUncleaned, "Quitter sans attendre")
+		return describeUncleaned(ActQuitUncleaned, lang.Say("Quitter sans attendre", "Quit without waiting"))
 	case LogoutUncleaned:
-		return describeUncleaned(ActLogoutUncleaned, "Se déconnecter sans attendre")
+		return describeUncleaned(ActLogoutUncleaned, lang.Say("Se déconnecter sans attendre",
+			"Log out without waiting"))
 	}
 
 	return describeAround(st, overlay, tr)
@@ -370,10 +409,12 @@ func describeAround(st agent.Status, overlay Overlay, tr transfer.Snapshot) View
 func logoutLoss(tr transfer.Snapshot) string {
 	switch tr.Phase {
 	case transfer.Sending:
-		return " Le transfert en cours d'envoi sera annulé."
+		return lang.Say(" Le transfert en cours d'envoi sera annulé.",
+			" The transfer being sent will be cancelled.")
 	case transfer.Sent:
 		if hasPassphrase(tr) {
-			return " La passphrase du dernier transfert ne sera plus affichée : copiez-la d'abord si besoin."
+			return lang.Say(" La passphrase du dernier transfert ne sera plus affichée : copiez-la d'abord si besoin.",
+				" The passphrase of the last transfer will no longer be shown: copy it first if you need it.")
 		}
 	case transfer.Editing:
 	}
@@ -385,14 +426,14 @@ func logoutLoss(tr transfer.Snapshot) string {
 func TransferLabel(tr transfer.Snapshot) string {
 	switch {
 	case tr.Phase == transfer.Sending:
-		return menuSendingTransfer
+		return menuSendingTransfer.String()
 	case tr.Phase == transfer.Sent:
-		return menuSentTransfer
+		return menuSentTransfer.String()
 	case tr.Active():
-		return menuResumeTransfer
+		return menuResumeTransfer.String()
 	}
 
-	return MenuNewTransfer
+	return MenuNewTransfer.String()
 }
 
 // ReactToTransfer reports whether the window opens on the draft when the
@@ -407,18 +448,22 @@ func TransferNotice(e transfer.Event, onScreen bool) string {
 	switch {
 	case onScreen:
 	case e == transfer.Succeeded:
-		return TransferSentNotice
+		return TransferSentNotice.String()
 	case e == transfer.Failed:
-		return TransferFailedNotice
+		return TransferFailedNotice.String()
 	}
 
 	return ""
 }
 
 func describeTransfer(tr transfer.Snapshot, copied Copied) View {
-	t := &TransferView{Draft: tr.Draft, Labels: transferLabels(), Skipped: []string{}, Expirations: []Option{}}
+	t := &TransferView{
+		Draft: tr.Draft, Labels: transferLabels(),
+		Skipped: []string{}, Expirations: []Option{},
+	}
 	if tr.Waiting > 0 {
-		t.Waiting = count(tr.Waiting, "élément attend", "éléments attendent") + " le transfert suivant."
+		t.Waiting = lang.N("élément attend", "éléments attendent", "item is waiting", "items are waiting").Count(tr.Waiting) +
+			lang.Say(" le transfert suivant.", " for the next transfer.")
 	}
 	v := View{Screen: "transfer", Transfer: t}
 	switch tr.Phase {
@@ -435,7 +480,7 @@ func describeTransfer(tr transfer.Snapshot, copied Copied) View {
 
 func describeDraft(v *View, tr transfer.Snapshot) {
 	t := v.Transfer
-	v.Title = "Nouveau transfert"
+	v.Title = lang.Say("Nouveau transfert", "New transfer")
 	t.Step, t.Adding = StepForm, tr.Adding
 	files := 0
 	t.Items = make([]TransferItem, len(tr.Items))
@@ -443,16 +488,17 @@ func describeDraft(v *View, tr transfer.Snapshot) {
 		files += it.Files
 		detail := formatSize(it.Size)
 		if it.Dir {
-			detail = "Dossier, " + count(it.Files, "fichier", "fichiers") + ", " + detail
+			detail = lang.Say("Dossier, ", "Folder, ") + nounFile.Count(it.Files) + ", " + detail
 		}
 		t.Items[i] = TransferItem{ID: it.ID, Name: it.Name, Detail: detail}
 	}
 	if files > 0 {
-		t.Summary = count(files, "fichier", "fichiers") + ", " + formatSize(tr.Size())
+		t.Summary = nounFile.Count(files) + ", " + formatSize(tr.Size())
 	}
 	for i, s := range tr.Skipped {
 		if i == maxShownSkipped {
-			t.Skipped = append(t.Skipped, "et "+count(len(tr.Skipped)-i, "autre", "autres"))
+			t.Skipped = append(t.Skipped, lang.Say("et ", "and ")+
+				lang.N("autre", "autres", "more", "more").Count(len(tr.Skipped)-i))
 
 			break
 		}
@@ -466,33 +512,38 @@ func describeDraft(v *View, tr transfer.Snapshot) {
 	if tr.Failure != nil {
 		t.ErrorField, t.Error = failureText(*tr.Failure)
 	}
-	v.Buttons = []Button{{ActTransferSend, "Envoyer", true}, {ActTransferReset, txtCancel, false}}
+	v.Buttons = []Button{
+		{ActTransferSend, lang.Say("Envoyer", "Send"), true},
+		{ActTransferReset, txtCancel.String(), false},
+	}
 }
 
 func describeSending(v *View, tr transfer.Snapshot) {
 	t := v.Transfer
 	t.Step = StepSending
-	v.Title = "Envoi en cours…"
-	v.Message = "Les fichiers sont chiffrés sur ce poste avant leur envoi."
+	v.Title = lang.Say("Envoi en cours…", "Sending…")
+	v.Message = lang.Say("Les fichiers sont chiffrés sur ce poste avant leur envoi.",
+		"The files are encrypted on this computer before they are sent.")
 	switch {
 	case tr.Cancelling:
-		v.Title, v.Message, v.Spinner = "Annulation de l'envoi…", "", true
+		v.Title, v.Message, v.Spinner = lang.Say("Annulation de l'envoi…", "Cancelling…"), "", true
 
 		return
 	case tr.TotalBytes == 0:
-		t.Progress = "Préparation…"
+		t.Progress = lang.Say("Préparation…", "Preparing…")
 	default:
 		t.Percent = int(float64(tr.SentBytes) / float64(tr.TotalBytes) * 100)
-		t.Progress = formatSize(tr.SentBytes) + " sur " + formatSize(tr.TotalBytes)
+		t.Progress = formatSize(tr.SentBytes) + lang.Say(" sur ", " of ") + formatSize(tr.TotalBytes)
 	}
-	v.Buttons = []Button{{ActTransferCancel, "Annuler l'envoi", false}}
-	v.Hint = "Vous pouvez fermer cette fenêtre : l'envoi continue, une notification vous préviendra à la fin."
+	v.Buttons = []Button{{ActTransferCancel, lang.Say("Annuler l'envoi", "Cancel sending"), false}}
+	v.Hint = lang.Say("Vous pouvez fermer cette fenêtre : l'envoi continue, une notification vous préviendra à la fin.",
+		"You can close this window: sending continues, and a notification will tell you when it is done.")
 }
 
 func describeSent(v *View, tr transfer.Snapshot, copied Copied) {
 	t := v.Transfer
 	t.Step = StepSent
-	v.Tone, v.Title = "success", "Transfert envoyé"
+	v.Tone, v.Title = "success", lang.Say("Transfert envoyé", "Transfer sent")
 	r := transfer.Result{}
 	if tr.Result != nil {
 		r = *tr.Result
@@ -500,32 +551,52 @@ func describeSent(v *View, tr transfer.Snapshot, copied Copied) {
 	t.Link, t.Passphrase = r.Link, r.Passphrase
 	switch {
 	case r.Recipients > 0:
-		v.Message = "Retyc prévient " + pick(r.Recipients == 1, "votre destinataire", "vos destinataires") +
-			" par e-mail."
+		v.Message = lang.Say("Retyc prévient ", "Retyc is notifying ") +
+			pick(r.Recipients == 1, lang.Say("votre destinataire", "your recipient"),
+				lang.Say("vos destinataires", "your recipients")) +
+			lang.Say(" par e-mail.", " by email.")
 	default:
-		v.Message = "Partagez le lien avec les personnes de votre choix."
+		v.Message = lang.Say("Partagez le lien avec les personnes de votre choix.",
+			"Share the link with anyone you choose.")
 	}
 	switch {
 	case r.Passphrase != "" && r.Recipients > 0:
-		t.Advice = "Une passphrase est nécessaire pour ouvrir ce transfert. L'e-mail de Retyc ne la contient pas : " +
-			"donnez-la à vos destinataires par un autre canal (téléphone, messagerie). " +
-			"Elle ne sera plus affichée ensuite."
+		t.Advice = lang.Say("Une passphrase est nécessaire pour ouvrir ce transfert. L'e-mail de Retyc ne la contient pas : "+
+			"donnez-la à vos destinataires par un autre canal (téléphone, messagerie). "+
+			"Elle ne sera plus affichée ensuite.",
+			"A passphrase is needed to open this transfer. The email from Retyc does not contain it: give it "+
+				"to your recipients through another channel (phone, messaging). It will not be shown again.")
 	case r.Passphrase != "":
-		t.Advice = "Donnez la passphrase par un autre canal que le lien (téléphone, messagerie). " +
-			"Elle ne sera plus affichée ensuite."
+		t.Advice = lang.Say("Donnez la passphrase par un autre canal que le lien (téléphone, messagerie). "+
+			"Elle ne sera plus affichée ensuite.",
+			"Give the passphrase through a different channel than the link (phone, messaging). It will not be "+
+				"shown again.")
 	}
 	if r.Link != "" {
-		v.Buttons = append(v.Buttons, Button{ActCopyLink, pick(copied == LinkCopied, "Lien copié", "Copier le lien"), true})
+		v.Buttons = append(v.Buttons, Button{
+			ActCopyLink,
+			pick(copied == LinkCopied, lang.Say("Lien copié", "Link copied"), lang.Say("Copier le lien", "Copy the link")),
+			true,
+		})
 	} else {
-		v.Message += " Le lien n'a pas pu être récupéré : il est dans l'application web, avec vos transferts envoyés."
-		v.Buttons = append(v.Buttons, Button{ActOpenRetyc, MenuOpenRetyc, true})
+		v.Message += lang.Say(
+			" Le lien n'a pas pu être récupéré : il est dans l'application web, avec vos transferts envoyés.",
+			" The link could not be retrieved: it is in the web app, with your sent transfers.")
+		v.Buttons = append(v.Buttons, Button{ActOpenRetyc, MenuOpenRetyc.String(), true})
 	}
 	if r.Passphrase != "" {
 		v.Buttons = append(v.Buttons, Button{
-			ActCopyPassphrase, pick(copied == PassphraseCopied, "Passphrase copiée", "Copier la passphrase"), true,
+			ActCopyPassphrase,
+			pick(copied == PassphraseCopied, lang.Say("Passphrase copiée", "Passphrase copied"),
+				lang.Say("Copier la passphrase", "Copy the passphrase")),
+			true,
 		})
 	}
-	v.Buttons = append(v.Buttons, Button{ActTransferReset, pick(tr.Waiting > 0, "Transfert suivant", "Terminer"), false})
+	v.Buttons = append(v.Buttons, Button{
+		ActTransferReset,
+		pick(tr.Waiting > 0, lang.Say("Transfert suivant", "Next transfer"), lang.Say("Terminer", "Done")),
+		false,
+	})
 }
 
 func pick(cond bool, yes, no string) string {
@@ -536,58 +607,62 @@ func pick(cond bool, yes, no string) string {
 	return no
 }
 
-// count is n followed by one or many, as French counts (0 is singular).
-func count(n int, one, many string) string {
-	return strconv.Itoa(n) + " " + pick(n < 2, one, many)
-}
+// quote puts s, a name, between quotation marks.
+func quote(s string) string { return lang.Say("« "+s+" »", "\""+s+"\"") }
 
-// formatSize writes a size as Explorer does in French (1 Ko is 1024 bytes).
+var nounFile = lang.N("fichier", "fichiers", "file", "files")
+
+// formatSize writes a size as Explorer does (1 KB is 1024 bytes).
 func formatSize(n int64) string {
-	units := []string{"Ko", "Mo", "Go", "To"}
+	units := []lang.Text{lang.T("Ko", "KB"), lang.T("Mo", "MB"), lang.T("Go", "GB"), lang.T("To", "TB")}
 	if n < 1024 {
-		return count(int(n), "octet", "octets")
+		return lang.N("octet", "octets", "byte", "bytes").Count(int(n))
 	}
 	v, unit := float64(n)/1024, 0
 	for v >= 1024 && unit < len(units)-1 {
 		v /= 1024
 		unit++
 	}
-	s := strconv.FormatFloat(v, 'f', 1, 64)
+	s := strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0")
+	if lang.Current() == lang.French {
+		s = strings.Replace(s, ".", ",", 1)
+	}
 
-	return strings.Replace(strings.TrimSuffix(s, ".0"), ".", ",", 1) + " " + units[unit]
+	return s + " " + units[unit].String()
 }
 
 func expirationText(secs int) string {
 	const hour, day = 3600, 86400
 	switch {
 	case secs == 0:
-		return "Sans expiration"
+		return lang.Say("Sans expiration", "No expiration")
 	case secs%day == 0:
-		return count(secs/day, "jour", "jours")
+		return lang.N("jour", "jours", "day", "days").Count(secs / day)
 	case secs%hour == 0:
-		return count(secs/hour, "heure", "heures")
+		return lang.N("heure", "heures", "hour", "hours").Count(secs / hour)
 	}
 
-	return count(secs/60, "minute", "minutes")
+	return lang.N("minute", "minutes", "minute", "minutes").Count(secs / 60)
 }
 
 func skippedText(r transfer.Reason) string {
 	switch r {
 	case transfer.SkipUnreadable:
-		return "illisible, ou ouvert par une autre application"
+		return lang.Say("illisible, ou ouvert par une autre application",
+			"unreadable, or open in another application")
 	case transfer.SkipLink:
-		return "lien vers un autre emplacement"
+		return lang.Say("lien vers un autre emplacement", "link to another location")
 	case transfer.SkipSpecial:
-		return "ni un fichier ni un dossier"
+		return lang.Say("ni un fichier ni un dossier", "neither a file nor a folder")
 	case transfer.SkipName:
-		return "nom non pris en charge"
+		return lang.Say("nom non pris en charge", "unsupported name")
 	case transfer.SkipEmpty:
-		return "dossier vide"
+		return lang.Say("dossier vide", "empty folder")
 	case transfer.SkipRoot:
-		return "un disque entier ne peut pas être envoyé"
+		return lang.Say("un disque entier ne peut pas être envoyé", "a whole disk cannot be sent")
 	}
 
-	return "non pris en charge"
+	return lang.Say("non pris en charge", "not supported")
 }
 
 // The fields a failure may be about.
@@ -599,73 +674,105 @@ const (
 
 // failureTexts are the texts of the problems of a transfer that need no
 // detail: the field at fault, and the message.
-var failureTexts = map[transfer.Problem][2]string{
-	transfer.ProblemEmpty:  {"", "Ajoutez au moins un fichier."},
-	transfer.ProblemAdding: {"", "Les fichiers sont encore en cours de lecture. Réessayez dans un instant."},
+var failureTexts = map[transfer.Problem]struct {
+	field string
+	text  lang.Text
+}{
+	transfer.ProblemEmpty: {"", lang.T("Ajoutez au moins un fichier.", "Add at least one file.")},
+	transfer.ProblemAdding: {"", lang.T("Les fichiers sont encore en cours de lecture. Réessayez dans un instant.",
+		"The files are still being read. Try again in a moment.")},
 	transfer.ProblemTooManyExternals: {
-		fieldRecipients, "Trop de destinataires sans compte Retyc : 3 au plus.",
+		fieldRecipients, lang.T("Trop de destinataires sans compte Retyc : 3 au plus.",
+			"Too many recipients without a Retyc account: 3 at most."),
 	},
 	transfer.ProblemRecipientKind: {
-		fieldRecipients, "Un des destinataires est un compte technique, qui ne reçoit pas de transferts.",
+		fieldRecipients, lang.T("Un des destinataires est un compte technique, qui ne reçoit pas de transferts.",
+			"One of the recipients is a technical account, which does not receive transfers."),
 	},
 	transfer.ProblemRecipientRefused: {
-		fieldRecipients, "Les règles de votre organisation n'autorisent pas un des destinataires.",
+		fieldRecipients, lang.T("Les règles de votre organisation n'autorisent pas un des destinataires.",
+			"The rules of your organization do not allow one of the recipients."),
 	},
 	transfer.ProblemAccountRequired: {
-		fieldRecipients, "Votre organisation n'autorise que les destinataires qui ont un compte Retyc et une clé de " +
+		fieldRecipients, lang.T("Votre organisation n'autorise que les destinataires qui ont un compte Retyc et une clé de "+
 			"chiffrement. Indiquez au moins un destinataire, et vérifiez que tous en ont un.",
+			"Your organization only allows recipients who have a Retyc account and an encryption key. Enter "+
+				"at least one recipient, and check that all of them have both."),
 	},
-	transfer.ProblemExpiration: {fieldExpiration, "Votre offre ou votre organisation n'autorise pas cette expiration."},
+	transfer.ProblemExpiration: {fieldExpiration, lang.T(
+		"Votre offre ou votre organisation n'autorise pas cette expiration.",
+		"Your plan or your organization does not allow this expiration.")},
 	transfer.ProblemTooSlow: {
-		"", "L'envoi a duré trop longtemps : Retyc abandonne un transfert incomplet au bout de 4 heures. " +
+		"", lang.T("L'envoi a duré trop longtemps : Retyc abandonne un transfert incomplet au bout de 4 heures. "+
 			"Envoyez moins de fichiers à la fois.",
+			"Sending took too long: Retyc drops an incomplete transfer after 4 hours. Send fewer files at a time."),
 	},
-	transfer.ProblemStorage:   {"", "Votre espace de stockage Retyc est insuffisant pour ce transfert."},
-	transfer.ProblemNotInPlan: {"", "Votre offre ne permet pas d'envoyer de transferts."},
-	transfer.ProblemQuota:     {"", "Vous avez atteint le nombre de transferts de votre offre."},
+	transfer.ProblemStorage: {"", lang.T("Votre espace de stockage Retyc est insuffisant pour ce transfert.",
+		"You do not have enough Retyc storage space for this transfer.")},
+	transfer.ProblemNotInPlan: {"", lang.T("Votre offre ne permet pas d'envoyer de transferts.",
+		"Your plan does not include sending transfers.")},
+	transfer.ProblemQuota: {"", lang.T("Vous avez atteint le nombre de transferts de votre offre.",
+		"You have reached your plan's limit on the number of transfers.")},
 	transfer.ProblemNoKey: {
-		"", "Votre compte n'a pas de clé de chiffrement. Créez-la dans l'application web, puis réessayez.",
+		"", lang.T("Votre compte n'a pas de clé de chiffrement. Créez-la dans l'application web, puis réessayez.",
+			"Your account has no encryption key. Create it in the web app, then try again."),
 	},
-	transfer.ProblemSession:     {"", "Votre session Retyc a pris fin. Reconnectez-vous, puis renvoyez le transfert."},
-	transfer.ProblemForbidden:   {"", "Le service Retyc refuse l'accès à votre compte. Contactez votre administrateur."},
-	transfer.ProblemUpgrade:     {"", "Cette version de Retyc Desktop n'est plus acceptée. Installez la nouvelle."},
-	transfer.ProblemUnreachable: {"", "Le service Retyc ne répond pas. Vérifiez votre connexion à Internet et réessayez."},
-	transfer.ProblemRefused:     {"", "Le service Retyc a refusé ce transfert. Vérifiez les informations saisies."},
+	transfer.ProblemSession: {"", lang.T("Votre session Retyc a pris fin. Reconnectez-vous, puis renvoyez le transfert.",
+		"Your Retyc session has ended. Log in again, then resend the transfer.")},
+	transfer.ProblemForbidden: {"", lang.T(
+		"Le service Retyc refuse l'accès à votre compte. Contactez votre administrateur.",
+		"The Retyc service denies access to your account. Contact your administrator.")},
+	transfer.ProblemUpgrade: {"", lang.T("Cette version de Retyc Desktop n'est plus acceptée. Installez la nouvelle.",
+		"This version of Retyc Desktop is no longer accepted. Install the new one.")},
+	transfer.ProblemUnreachable: {"", lang.T(
+		"Le service Retyc ne répond pas. Vérifiez votre connexion à Internet et réessayez.",
+		"The Retyc service is not responding. Check your Internet connection and try again.")},
+	transfer.ProblemRefused: {"", lang.T("Le service Retyc a refusé ce transfert. Vérifiez les informations saisies.",
+		"The Retyc service rejected this transfer. Check what you entered.")},
 }
 
 // failureText explains a failure: the field at fault, "" for the whole, and
 // the message.
 func failureText(f transfer.Failure) (field, text string) {
 	if t, ok := failureTexts[f.Problem]; ok {
-		return t[0], t[1]
+		return t.field, t.text.String()
 	}
 	limit := strconv.FormatInt(f.Max, 10)
 	switch f.Problem {
 	case transfer.ProblemRecipient:
-		return fieldRecipients, "« " + f.Name + " » n'est pas une adresse e-mail."
+		return fieldRecipients, quote(f.Name) + lang.Say(" n'est pas une adresse e-mail.",
+			" is not an email address.")
 	case transfer.ProblemTooManyRecipients:
-		return fieldRecipients, "Pas plus de " + limit + " destinataires."
+		return fieldRecipients, lang.Say("Pas plus de ", "No more than ") + limit +
+			lang.Say(" destinataires.", " recipients.")
 	case transfer.ProblemTitle:
-		return fieldTitle, "Pas plus de " + limit + " caractères."
+		return fieldTitle, lang.Say("Pas plus de ", "No more than ") + limit + lang.Say(" caractères.", " characters.")
 	case transfer.ProblemTooLarge:
 		if f.Max > 0 {
-			return "", txtTooLarge + " (" + formatSize(f.Max) + ")."
+			return "", txtTooLarge.String() + " (" + formatSize(f.Max) + ")."
 		}
 
-		return "", txtTooLarge + "."
+		return "", txtTooLarge.String() + "."
 	case transfer.ProblemFile:
 		if f.Name == "" {
-			return "", "Un fichier ne peut plus être lu. Vérifiez vos fichiers, puis réessayez."
+			return "", lang.Say("Un fichier ne peut plus être lu. Vérifiez vos fichiers, puis réessayez.",
+				"A file can no longer be read. Check your files, then try again.")
 		}
 
-		return "", "« " + f.Name + " » ne peut plus être lu. Retirez-le ou vérifiez-le, puis réessayez."
+		return "", quote(f.Name) + lang.Say(" ne peut plus être lu. Retirez-le ou vérifiez-le, puis réessayez.",
+			" can no longer be read. Remove it or check it, then try again.")
 	case transfer.ProblemFileReplaced:
-		return "", "« " + f.Name + " » a été remplacé depuis son ajout (réenregistré, par exemple). " +
-			"Retirez-le, ajoutez-le de nouveau, puis réessayez."
+		return "", quote(f.Name) + lang.Say(" a été remplacé depuis son ajout (réenregistré, par exemple). "+
+			"Retirez-le, ajoutez-le de nouveau, puis réessayez.",
+			" was replaced after you added it (saved again, for example). Remove it, add it again, then try "+
+				"again.")
 	case transfer.ProblemFileChanged:
-		return "", "« " + f.Name + " » a changé pendant l'envoi. Fermez-le dans les autres applications, puis réessayez."
+		return "", quote(f.Name) + lang.Say(
+			" a changé pendant l'envoi. Fermez-le dans les autres applications, puis réessayez.",
+			" changed while it was being sent. Close it in other applications, then try again.")
 	default:
-		return "", "L'envoi a échoué. Réessayez dans un instant."
+		return "", lang.Say("L'envoi a échoué. Réessayez dans un instant.",
+			"Sending failed. Try again in a moment.")
 	}
 }
 

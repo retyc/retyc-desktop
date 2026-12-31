@@ -85,7 +85,7 @@ linters:
     rules:
       # They hold the French texts of the interface, which `make lint-fix`
       # would "correct" into English words (transferts, attendent, abandonne).
-      - path: '^(internal/ui/.*|main_agent)\.go$'
+      - path: '^(internal/(ui|lang|explorer)/.*|main_agent)\.go$'
         linters:
           - misspell
 

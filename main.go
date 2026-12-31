@@ -18,10 +18,12 @@ import (
 
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
 func main() {
+	lang.Set(lang.System())
 	dir, err := os.Getwd()
 	if err != nil {
 		dir = "" // only a relative path needs it

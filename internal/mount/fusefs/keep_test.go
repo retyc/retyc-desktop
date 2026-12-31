@@ -227,7 +227,7 @@ func TestFailedWriteIsNotSent(t *testing.T) {
 	if data, _ := w.api.content(w.projects, "", "Readme.md"); string(data) != "hello" {
 		t.Fatalf("a partial version was sent: %q", data)
 	}
-	if got := kept(); len(got) != 1 || got["Readme (incomplet).md"] != "01234567" {
+	if got := kept(); len(got) != 1 || got["Readme (incomplete).md"] != "01234567" {
 		t.Fatalf("kept = %v", got)
 	}
 }
@@ -377,7 +377,7 @@ func TestVersionNotDownloadedIsNotKept(t *testing.T) {
 			return map[string]string{"big.bin": string(w.big[:5000])}
 		}},
 		"replaced, cut short": {cut, unsent.Saved, func(*world) map[string]string {
-			return map[string]string{"big (incomplet).bin": strings.Repeat("n", 1000)}
+			return map[string]string{"big (incomplete).bin": strings.Repeat("n", 1000)}
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

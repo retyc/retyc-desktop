@@ -242,7 +242,7 @@ func NewSettingsForm(c settings.Config, defaultSpool string) SettingsForm {
 func (f SettingsForm) WithoutMount() SettingsForm {
 	return f.keep(func(field *FieldSpec) bool {
 		if field.Key == "api.base_url" {
-			field.Hint = hintAPINoMount
+			field.Hint = hintAPINoMount.String()
 		}
 
 		return !field.mountOnly

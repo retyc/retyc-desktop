@@ -189,14 +189,14 @@ func TestLeavingDuringADownload(t *testing.T) {
 		}
 	}
 	for e, want := range map[transfer.Event]string{
-		transfer.Succeeded: DownloadedNotice, transfer.Failed: DownloadFailedNotice, transfer.Changed: "",
+		transfer.Succeeded: DownloadedNotice.String(), transfer.Failed: DownloadFailedNotice.String(), transfer.Changed: "",
 	} {
 		if DownloadNotice(e, false) != want || DownloadNotice(e, true) != "" {
 			t.Errorf("notice of %d", e)
 		}
 	}
-	if DownloadNotice(transfer.Interrupted, false) != DownloadLostNotice ||
-		DownloadNotice(transfer.Interrupted, true) != DownloadLostNotice {
+	if DownloadNotice(transfer.Interrupted, false) != DownloadLostNotice.String() ||
+		DownloadNotice(transfer.Interrupted, true) != DownloadLostNotice.String() {
 		t.Error("the end of the session is not told")
 	}
 }
