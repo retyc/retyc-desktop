@@ -33,6 +33,8 @@ type source struct {
 	file
 
 	name string
+	// open is the path given to the core (hold).
+	open string
 }
 
 // failed is a Failure as an error of the send. Its text is the problem only.
@@ -48,10 +50,11 @@ func fail(f Failure) error { return &failed{f} }
 func send(
 	ctx context.Context, s Session, sources []source, r request, total func(int64), progress func(int),
 ) (*Result, error) {
-	size, failure := restat(sources)
+	size, release, failure := hold(sources)
 	if failure != nil {
 		return nil, fail(*failure)
 	}
+	defer release()
 	total(size)
 	client := s.TransferClient()
 	generate, others, err := prepare(ctx, s, client, size, r)
@@ -63,7 +66,7 @@ func send(
 		Sources: make([]service.TransferSource, len(sources)),
 	}
 	for i, src := range sources {
-		p.Sources[i] = service.TransferSource{Path: src.path, Name: src.name}
+		p.Sources[i] = service.TransferSource{Path: src.open, Name: src.name}
 	}
 	if generate {
 		p.Passphrase = newPassphrase()
@@ -124,22 +127,6 @@ func prepare(
 	return len(others) == 0, others, nil
 }
 
-// restat reads the size of the files again: they may have changed since they
-// were added.
-func restat(sources []source) (int64, *Failure) {
-	var size int64
-	for i := range sources {
-		info, err := os.Stat(sources[i].path)
-		if err != nil || info.IsDir() {
-			return 0, &Failure{Problem: ProblemFile, Name: sources[i].name}
-		}
-		sources[i].size, sources[i].mod = info.Size(), info.ModTime()
-		size += info.Size()
-	}
-
-	return size, nil
-}
-
 // sendError turns err into a *failed, or into the error of ctx when it ended.
 func sendError(ctx context.Context, err error, sources []source) error {
 	if ctx.Err() != nil {
@@ -152,7 +139,7 @@ func sendError(ctx context.Context, err error, sources []source) error {
 	switch f.Problem {
 	case ProblemFile:
 		if pe, ok := errors.AsType[*fs.PathError](err); ok {
-			i := slices.IndexFunc(sources, func(s source) bool { return s.path == pe.Path })
+			i := slices.IndexFunc(sources, func(s source) bool { return s.open == pe.Path })
 			if i >= 0 {
 				f.Name = sources[i].name
 			}
@@ -168,7 +155,7 @@ func sendError(ctx context.Context, err error, sources []source) error {
 	return fail(f)
 }
 
-// changed returns the name of the first file that changed since restat, ""
+// changed returns the name of the first file that changed since hold, ""
 // when none did.
 func changed(sources []source) string {
 	for _, s := range sources {

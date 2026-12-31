@@ -314,6 +314,8 @@ func (r *Receiver) readOpened(n int, id string) {
 		o.Problem = ProblemNotActive
 	case info.Details.SessionPrivateKeyEnc == nil:
 		o.Problem = ProblemKeyMismatch // nothing in it is for the key of the user
+	case !listable(receivedFiles(info.Files)):
+		o.Problem = ProblemContent
 	default:
 		o.Loaded, o.Message, o.Files = true, cleanText(info.Message), receivedFiles(info.Files)
 		o.MessageUnreadable = info.MessageUnreadable
@@ -443,6 +445,12 @@ func receiveProblem(err error) Problem {
 			return c.problem
 		}
 	}
+	if errors.Is(err, errContent) {
+		return ProblemContent
+	}
+	if errors.Is(err, errFolder) {
+		return ProblemWrite
+	}
 	if errors.Is(err, errNoSpace) || isDiskFull(err) {
 		return ProblemDiskFull
 	}
@@ -476,15 +484,18 @@ func (r *Receiver) StartDownload(id, parent string) {
 	run := &downloading{account: r.account, cancel: cancel, done: make(chan struct{})}
 	d := &Download{ID: o.ID, Title: o.Title, Files: len(o.Files), TotalBytes: o.Size()}
 	r.run, r.download = run, d
+	files := slices.Clone(o.Files)
 	r.mu.Unlock()
 	r.notify()
-	go r.runDownload(ctx, run, d, s, parent)
+	go r.runDownload(ctx, run, d, files, s, parent)
 }
 
-func (r *Receiver) runDownload(ctx context.Context, run *downloading, d *Download, s Receiving, parent string) {
+func (r *Receiver) runDownload(
+	ctx context.Context, run *downloading, d *Download, files []ReceivedFile, s Receiving, parent string,
+) {
 	defer run.cancel()
 	r.opts.Logf("received transfers: downloading %d files", d.Files)
-	err := r.fetchFiles(ctx, run, d, s, parent)
+	err := r.fetchFiles(ctx, run, d, files, s, parent)
 
 	event := Changed
 	r.mu.Lock()
@@ -533,7 +544,7 @@ func (r *Receiver) runDownload(ctx context.Context, run *downloading, d *Downloa
 
 // fetchFiles creates the folder of the download d and writes the files there.
 func (r *Receiver) fetchFiles(
-	ctx context.Context, run *downloading, d *Download, s Receiving, parent string,
+	ctx context.Context, run *downloading, d *Download, listed []ReceivedFile, s Receiving, parent string,
 ) error {
 	if s == nil {
 		return agent.ErrOffline
@@ -555,7 +566,7 @@ func (r *Receiver) fetchFiles(
 		return err
 	}
 	in := newIntake(dir, r.mark)
-	err = s.DownloadTransfer(ctx, d.ID, dir, func(_ string, n int, _ int64) { r.progress(run, d, int64(n)) }, in.add)
+	err = r.write(ctx, run, d, listed, s, dir, in)
 	files, unmarked := in.settle()
 	if unmarked > 0 {
 		r.opts.Logf("received transfers: %d files could not be marked as downloaded", unmarked)
@@ -566,6 +577,47 @@ func (r *Receiver) fetchFiles(
 		d.Folder = dir
 	}
 	r.mu.Unlock()
+
+	return err
+}
+
+// write downloads the files of d in dir, held to those listed.
+func (r *Receiver) write(
+	ctx context.Context, run *downloading, d *Download, listed []ReceivedFile, s Receiving, dir string, in *intake,
+) error {
+	// Kept open while the core writes: on Windows the folder can then not be
+	// renamed nor replaced by a link.
+	pin, err := os.Open(dir) //nolint:gosec // G304: the folder just created
+	if err != nil {
+		return err
+	}
+	defer pin.Close() //nolint:errcheck // only read
+	folder, err := pin.Stat()
+	if err != nil {
+		return err
+	}
+	guarded, cancel := context.WithCancel(ctx)
+	defer cancel()
+	g := newGuard(dir, folder, listed, cancel)
+	g.checkFolder()
+	if g.err != nil {
+		return g.err
+	}
+	err = s.DownloadTransfer(guarded, d.ID, dir,
+		func(name string, n int, size int64) {
+			g.progress(name, n, size)
+			r.progress(run, d, int64(n))
+		},
+		func(name string) {
+			g.complete(name)
+			in.add(name)
+		})
+	switch {
+	case g.err != nil:
+		return g.err
+	case err == nil && g.missing():
+		return errContent
+	}
 
 	return err
 }

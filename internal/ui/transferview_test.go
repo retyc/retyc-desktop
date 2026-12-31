@@ -244,7 +244,8 @@ func TestEveryTransferProblemIsExplained(t *testing.T) {
 		transfer.ProblemAccountRequired, transfer.ProblemTitle, transfer.ProblemExpiration, transfer.ProblemTooLarge,
 		transfer.ProblemTooSlow, transfer.ProblemStorage, transfer.ProblemNotInPlan, transfer.ProblemQuota,
 		transfer.ProblemFile,
-		transfer.ProblemFileChanged, transfer.ProblemNoKey, transfer.ProblemSession, transfer.ProblemForbidden,
+		transfer.ProblemFileChanged, transfer.ProblemFileReplaced, transfer.ProblemNoKey,
+		transfer.ProblemSession, transfer.ProblemForbidden,
 		transfer.ProblemUpgrade, transfer.ProblemUnreachable, transfer.ProblemRefused,
 	} {
 		if _, text := failureText(transfer.Failure{Problem: p, Name: "n", Max: 5}); text == "" || text == unknown {

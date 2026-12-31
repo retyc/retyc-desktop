@@ -64,6 +64,8 @@ const (
 	ProblemKeyMismatch Problem = "key-mismatch"
 	// ProblemDiskFull: the files do not fit on the disk.
 	ProblemDiskFull Problem = "disk-full"
+	// ProblemContent: the files of a received transfer are not those listed.
+	ProblemContent Problem = "content"
 	// ProblemWrite: the folder cannot be created or written.
 	ProblemWrite Problem = "write"
 	// ProblemName: a file cannot be written because of its name.
@@ -72,6 +74,9 @@ const (
 	ProblemFile Problem = "file"
 	// ProblemFileChanged: a file changed while it was sent (Failure.Name).
 	ProblemFileChanged Problem = "file-changed"
+	// ProblemFileReplaced: the path of a file names another one than the one
+	// added (Failure.Name).
+	ProblemFileReplaced Problem = "file-replaced"
 	// ProblemNoKey: the account has no active key.
 	ProblemNoKey Problem = "no-key"
 	// ProblemSession: the user is not logged in, or not any more.

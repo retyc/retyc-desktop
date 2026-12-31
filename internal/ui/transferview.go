@@ -659,6 +659,9 @@ func failureText(f transfer.Failure) (field, text string) {
 		}
 
 		return "", "« " + f.Name + " » ne peut plus être lu. Retirez-le ou vérifiez-le, puis réessayez."
+	case transfer.ProblemFileReplaced:
+		return "", "« " + f.Name + " » a été remplacé depuis son ajout (réenregistré, par exemple). " +
+			"Retirez-le, ajoutez-le de nouveau, puis réessayez."
 	case transfer.ProblemFileChanged:
 		return "", "« " + f.Name + " » a changé pendant l'envoi. Fermez-le dans les autres applications, puis réessayez."
 	default:

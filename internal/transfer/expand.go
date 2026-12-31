@@ -46,6 +46,8 @@ type file struct {
 	rel  string
 	size int64
 	mod  time.Time
+	// info is the file as added: only that one is sent.
+	info fs.FileInfo
 }
 
 // found is a file or folder given by the user, with the files it holds.
@@ -129,12 +131,13 @@ func (w *walker) visit(path, shown, rel string, info fs.FileInfo) {
 	case mode&(fs.ModeType&^fs.ModeIrregular) != 0:
 		w.skip(shown, SkipSpecial)
 	default:
-		if !readable(path) {
+		added, ok := identify(path)
+		if !ok {
 			w.skip(shown, SkipUnreadable)
 
 			return
 		}
-		w.files = append(w.files, file{path: path, rel: rel, size: info.Size(), mod: info.ModTime()})
+		w.files = append(w.files, file{path: path, rel: rel, size: info.Size(), mod: info.ModTime(), info: added})
 	}
 }
 
@@ -174,16 +177,17 @@ func isJunction(path string, mode fs.FileMode) bool {
 	return err != nil || target.IsDir()
 }
 
-// readable reports whether the file can be opened: a refusal is told before
-// the send rather than in the middle of it.
-func readable(path string) bool {
-	f, err := os.Open(path) //nolint:gosec // G304: a file the user chose to send
+// identify opens the file, so that a refusal is told before the send rather
+// than in the middle of it, and returns what identifies it. Read from the
+// handle: Windows would otherwise look it up by name only at the comparison.
+func identify(path string) (fs.FileInfo, bool) {
+	f, info, err := openFile(path)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	_ = f.Close()
 
-	return true
+	return info, true
 }
 
 // validName reports whether name can be a segment of a name in a transfer

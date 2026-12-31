@@ -123,7 +123,7 @@ func newReceiveEnv(t *testing.T) *receiveEnv {
 		info: &service.TransferInfoResult{
 			Details: &api.TransferDetails{Status: "active", SessionPrivateKeyEnc: &sealed}, Message: "a\tb\r\n\u202ec\n",
 			Files: []service.TransferFileInfo{
-				{Name: "(encrypted)", Size: 5}, {Name: "placeholder", Size: 5, NameUnreadable: true},
+				{Name: "s3cret.txt", Size: 5}, {Name: "placeholder", Size: 5, NameUnreadable: true},
 			},
 			MessageUnreadable: true,
 		},
@@ -246,7 +246,7 @@ func TestReceivedListAndOpen(t *testing.T) {
 		t.Errorf("listed = %+v", o.Listed)
 	}
 	if o.Message != "a    b\n_c" || !o.Loaded || o.NeedKey || o.Size() != 10 ||
-		o.Files[0].Name != "(encrypted)" || o.Files[0].Unreadable || !o.MessageUnreadable ||
+		o.Files[0].Name != "s3cret.txt" || o.Files[0].Unreadable || !o.MessageUnreadable ||
 		!o.Files[1].Unreadable || o.Files[1].Name != "" {
 		t.Errorf("opened = %+v", o)
 	}
