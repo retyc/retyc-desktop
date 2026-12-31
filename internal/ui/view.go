@@ -236,9 +236,9 @@ var problemTexts = map[agent.Problem][2]string{
 			"Retyc réessaie automatiquement.",
 	},
 	agent.ProblemRevoke: {
-		"Session peut-être encore active",
-		"Vous êtes déconnecté de ce poste, mais le serveur n'a pas pu fermer la session, qui peut rester " +
-			"valide. Fermez-la depuis l'application web Retyc.",
+		"Déconnecté de ce poste seulement",
+		"Votre connexion a été effacée de ce poste, mais le serveur n'a pas pu en être averti : elle peut y " +
+			"rester valide jusqu'à son expiration. Vous n'avez rien à faire.",
 	},
 	agent.ProblemForbidden: {
 		"Accès refusé",
