@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -34,7 +35,7 @@ func TestWrittenAs(t *testing.T) {
 		{"a.txt", "sub/a.txt", false},
 		{"one/a", "two/a", false},
 	} {
-		if got := writtenAs(c.listed, c.local); got != c.want {
+		if got := slices.Contains(writtenKeys(c.local), key(nameParts(c.listed))); got != c.want {
 			t.Errorf("writtenAs(%q, %q) = %t", c.listed, c.local, got)
 		}
 	}
