@@ -9,6 +9,8 @@ import (
 
 	"github.com/retyc/retyc-cli/core/api"
 	"github.com/retyc/retyc-cli/core/vfs"
+
+	"github.com/retyc/retyc-desktop/internal/winname"
 )
 
 // kind tells what a path names.
@@ -71,9 +73,15 @@ func splitMount(p string) []string {
 // A name with a slash would be an unreachable entry (the WebDAV adapter skips
 // it too). The characters Windows reserves (\ : * ? " < > |) are not
 // refused: the FUSE layer of WinFsp maps them to the private use area and
-// back.
-func validName(name string) bool {
-	return name != "" && name != "." && name != ".." && !strings.ContainsRune(name, '/')
+// back. No system has a NUL in a name: the FUSE layer would cut the name
+// there, and show another one. See Options.WindowsNames for the rest.
+func (f *FS) validName(name string) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return false
+	}
+
+	return !f.opts.WindowsNames ||
+		!winname.IsDevice(name) && strings.IndexFunc(name, func(r rune) bool { return r < ' ' }) < 0
 }
 
 // resolve resolves the mount path p.
@@ -86,6 +94,12 @@ func (f *FS) resolve(ctx context.Context, p string) (target, error) {
 	comps := splitMount(p)
 	if len(comps) == 0 {
 		return target{kind: kindRoot}, nil
+	}
+	for _, comp := range comps {
+		if !f.validName(comp) {
+			// Not listed, so not there.
+			return target{}, vfs.ErrNotExist
+		}
 	}
 	drID, drName, err := f.dataroom(ctx, comps[0])
 	if err != nil {
@@ -166,7 +180,7 @@ func (f *FS) foldLookup(ctx context.Context, drID, dir, name string) (vfs.Node, 
 		return vfs.Node{}, err
 	}
 	for _, n := range nodes {
-		if n.Type != vfs.TypeSymlink && validName(n.Name) && strings.EqualFold(n.Name, name) {
+		if n.Type != vfs.TypeSymlink && f.validName(n.Name) && strings.EqualFold(n.Name, name) {
 			return n, nil
 		}
 	}
@@ -198,7 +212,7 @@ func (f *FS) dataroom(ctx context.Context, name string) (id, displayName string,
 		return "", "", err
 	}
 	for _, dr := range list {
-		if validName(dr.DisplayName) && strings.EqualFold(dr.DisplayName, name) {
+		if f.validName(dr.DisplayName) && strings.EqualFold(dr.DisplayName, name) {
 			return dr.ID, dr.DisplayName, nil
 		}
 	}
@@ -216,7 +230,7 @@ func (f *FS) resolveParent(ctx context.Context, p string) (target, string, Errno
 		return target{}, "", EACCES
 	}
 	name := comps[len(comps)-1]
-	if !validName(name) {
+	if !f.validName(name) {
 		return target{}, "", EINVAL
 	}
 	parent, err := f.resolve(ctx, "/"+strings.Join(comps[:len(comps)-1], "/"))

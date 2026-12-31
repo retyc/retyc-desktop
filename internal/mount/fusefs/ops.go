@@ -72,7 +72,7 @@ func (f *FS) Readdir(p string, fill func(name string, st *Stat, ofst int64) bool
 	listed := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
 		listed[n.Name] = true
-		if n.Type == vfs.TypeSymlink || !validName(n.Name) {
+		if n.Type == vfs.TypeSymlink || !f.validName(n.Name) {
 			continue
 		}
 		st := nodeStat(n)
@@ -100,7 +100,7 @@ func (f *FS) readRoot(ctx context.Context, fill func(name string, st *Stat, ofst
 		return f.errno(err)
 	}
 	for _, dr := range list {
-		if !validName(dr.DisplayName) {
+		if !f.validName(dr.DisplayName) {
 			continue
 		}
 		st := Stat{Dir: true, Perm: dirPerm}
@@ -413,32 +413,40 @@ func (f *FS) Utimens(p string, tmsp []time.Time) Errno {
 	if len(tmsp) < 2 {
 		return OK
 	}
+	for range maxAttempts {
+		e, err := f.utimens(p, tmsp[1])
+		if !errors.Is(err, errStale) {
+			return e
+		}
+	}
+
+	return EBUSY
+}
+
+// utimens is one attempt of Utimens; errStale asks for another: the spool was
+// closed meanwhile, and the file is at the API, dated there.
+func (f *FS) utimens(p string, mtime time.Time) (Errno, error) {
 	ctx := f.ctx
 	t, err := f.resolve(ctx, p)
 	switch {
 	case err != nil:
-		return f.errno(err)
+		return f.errno(err), nil
 	case t.isDir():
-		return OK
+		return OK, nil
 	}
 	if e := f.writable(ctx, t.drID); e != OK {
-		return e
+		return e, nil
 	}
 	if t.sp == nil {
-		return f.errno(f.tree.SetModTime(ctx, t.drID, t.sub, tmsp[1]))
+		return f.errno(f.tree.SetModTime(ctx, t.drID, t.sub, mtime)), nil
 	}
 	if err := f.pin(t.sp, t.sub); err != nil {
-		// Closed meanwhile: the file is at the API, dated there.
-		if errors.Is(err, errStale) {
-			return f.Utimens(p, tmsp)
-		}
-
-		return f.errno(err)
+		return f.errno(err), err
 	}
-	err = t.sp.spool.SetModTime(ctx, tmsp[1])
+	err = t.sp.spool.SetModTime(ctx, mtime)
 	_ = f.dropRef(ctx, t.sp)
 
-	return f.errno(err)
+	return f.errno(err), nil
 }
 
 // Chmod does nothing: modes are not presented (see filePerm). It succeeds,
@@ -483,7 +491,8 @@ func (f *FS) Statfs(p string, st *Statfs) Errno {
 	if !ok || used < 0 || free < 0 {
 		return OK
 	}
-	st.Blocks = uint64(used+free) / statfsBlockSize
+	// Each fits an int64: their sum may not, but fits a uint64.
+	st.Blocks = (uint64(used) + uint64(free)) / statfsBlockSize
 	st.BlocksFree = uint64(free) / statfsBlockSize
 
 	return OK

@@ -87,6 +87,8 @@ type fakeAPI struct {
 	// unauthorized makes every request refused 401 (a login revoked).
 	unauthorized bool
 	unexpected   []string
+	// used and free are the storage counters.
+	used, free int64
 	// before, when set, sees every request that writes before it is
 	// answered, with mu not held.
 	before func(r *http.Request)
@@ -98,6 +100,7 @@ func newFakeAPI(t testing.TB) *fakeAPI {
 	return &fakeAPI{
 		t: t, datarooms: map[string]*fakeDataroom{}, versions: map[string]fakeVersion{},
 		counts: map[string]int{}, cipher: map[string]string{}, mimes: map[string]string{},
+		used: 3 << 30, free: 7 << 30,
 	}
 }
 
@@ -375,10 +378,11 @@ func (a *fakeAPI) mimeTypes(w http.ResponseWriter, dr *fakeDataroom) {
 func (a *fakeAPI) stats(w http.ResponseWriter) {
 	a.mu.Lock()
 	a.counts["stats"]++
+	used, free := a.used, a.free
 	a.mu.Unlock()
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"files_count": 1, "versions_count": 1, "files_encrypted_size": 1,
-		"storage_used": int64(3 << 30), "storage_free": int64(7 << 30),
+		"storage_used": used, "storage_free": free,
 	})
 }
 

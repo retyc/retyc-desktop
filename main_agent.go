@@ -21,6 +21,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/ui"
+	"github.com/retyc/retyc-desktop/internal/unsent"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -133,7 +134,9 @@ func runAgent(l launch, gate *handover.Gate) int {
 
 		return fail("Retyc n'a pas pu ouvrir son coffre sur ce poste.")
 	}
+	kept := unsent.New(paths.Unsent(), logger.Printf)
 	backend := session.New(session.Config{
+		Unsent:          kept,
 		APIURL:          cfg.API.BaseURL,
 		UserAgent:       buildinfo.UserAgent(),
 		Vault:           vault.New(paths.Vault(), sealer),
@@ -186,6 +189,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Transfers:   transfers,
 		Sent:        sent,
 		Received:    received,
+		Unsent:      kept,
 		Quitting:    gate.SetClosing,
 		Listening:   gate.SetListening,
 		Stopped:     func() { logger.Printf("retyc-desktop stopped") },
@@ -193,9 +197,14 @@ func runAgent(l launch, gate *handover.Gate) int {
 		// is the only agent of the session, nothing of it is mounted, they
 		// go. A second launch never gets here.
 		BeforeStart: func() {
-			purged := settings.PurgeSpool(paths.Spool())
+			spools := []string{paths.Spool()}
 			if dir := store.Get().Mount.SpoolDir; dir != "" {
-				purged += settings.PurgeSpool(settings.PrivateSpoolDir(dir))
+				spools = append(spools, settings.PrivateSpoolDir(dir))
+			}
+			kept.Recover(spools...)
+			purged := 0
+			for _, dir := range spools {
+				purged += settings.PurgeSpool(dir)
 			}
 			if purged > 0 {
 				logger.Printf("spool: %d files left by a previous run removed", purged)

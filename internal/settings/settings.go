@@ -9,6 +9,8 @@
 //	vault\       the login token and the key identity, sealed (package vault)
 //	logs\        the agent's log (no secret, no file or dataroom name)
 //	spool\       the files being written, by default
+//	Non envoyés\ the files of the drive that could not be sent, in clear; the
+//	             user's: neither a logout nor the uninstaller removes it
 //	webview\     the data of the WebView2 of the agent's window
 //	agent.lock   held by the running agent (macOS; package handover)
 //
@@ -67,6 +69,11 @@ func (p Paths) Logs() string { return filepath.Join(p.Root, "logs") }
 
 // Spool is the default directory of the files being written.
 func (p Paths) Spool() string { return filepath.Join(p.Root, "spool") }
+
+// Unsent is the folder of the files of the drive that could not be sent
+// (package unsent). It is beside Spool, on the same volume by default, and
+// neither roams nor synchronizes, as Documents may.
+func (p Paths) Unsent() string { return filepath.Join(p.Root, "Non envoyés") }
 
 // WebView is the user data directory of the WebView2 of the window.
 func (p Paths) WebView() string { return filepath.Join(p.Root, "webview") }

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 // ErrSpoolDir wraps a spool directory that cannot hold the files being
@@ -53,10 +55,11 @@ const spoolPrefix = "retyc-spool-"
 // PurgeSpool removes from dir the spool files a crash left: they hold the
 // decrypted content of files that were being written. dir is a directory of the
 // agent alone, as for CheckSpoolDir; nothing is removed from one of another
-// account or behind a link. Call it before any mount of this agent; it returns
-// how many it removed.
+// account or behind a link, nor while it holds files that could not be sent
+// (unsent.Recover comes first). Call it before any mount of this agent; it
+// returns how many it removed.
 func PurgeSpool(dir string) int {
-	if checkOwnDir(dir) != nil {
+	if checkOwnDir(dir) != nil || unsent.HoldsSpools(dir) {
 		return 0
 	}
 	entries, err := os.ReadDir(dir)

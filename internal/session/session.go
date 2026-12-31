@@ -40,6 +40,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
+	"github.com/retyc/retyc-desktop/internal/unsent"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -68,6 +69,9 @@ type Config struct {
 	// Drives remembers the letter of the last automatic mount; nil
 	// remembers nothing.
 	Drives DriveMemory
+	// Unsent keeps the files of the drive that could not be sent; nil keeps
+	// none.
+	Unsent *unsent.Store
 	// HTTPClient talks to the identity provider and the public login
 	// configuration; nil means NewHTTPClient(UserAgent).
 	HTTPClient *http.Client
@@ -91,6 +95,8 @@ type MountOptions struct {
 	// OnAuthError is called when the mount meets a refusal of the login or
 	// a decryption failure (fusefs.Options.OnAuthError).
 	OnAuthError func()
+	// Keep keeps a file that could not be sent (fusefs.Options.Keep).
+	Keep func(unsent.File) unsent.Outcome
 }
 
 // DriveMemory remembers the letter of the last automatic mount.

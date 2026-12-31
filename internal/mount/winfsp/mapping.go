@@ -76,7 +76,10 @@ type stat struct {
 // the mount is made with uid=-1,gid=-1, which makes every file the mounting
 // user's. now is the time of a folder that has none of its own.
 func (c *fuseConsts) statOf(st *fusefs.Stat, now time.Time) stat {
-	out := stat{mode: c.sIFREG | st.Perm, nlink: 1, size: st.Size, blksize: 4096, blocks: (st.Size + 511) / 512}
+	out := stat{mode: c.sIFREG | st.Perm, nlink: 1, size: st.Size, blksize: 4096, blocks: st.Size / 512}
+	if st.Size%512 > 0 {
+		out.blocks++ // not (size+511)/512, which overflows on an absurd size
+	}
 	if st.Dir {
 		out.mode, out.nlink = c.sIFDIR|st.Perm, 2
 	}

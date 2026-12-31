@@ -19,6 +19,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
+	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 //go:embed frontend
@@ -74,6 +75,8 @@ type Config struct {
 	Sent *transfer.SentList
 	// Received holds the transfers received and their download.
 	Received *transfer.Receiver
+	// Unsent keeps the files of the drive that could not be sent.
+	Unsent *unsent.Store
 	// Send is a launch that sends the files and folders SendPaths, which may
 	// be empty.
 	Send      bool
@@ -211,6 +214,7 @@ func Run(cfg Config) error {
 	cfg.Transfers.Listen(a.onTransfer)
 	cfg.Sent.Listen(a.onSent)
 	cfg.Received.Listen(a.onReceived)
+	cfg.Unsent.Listen(a.tellUnsent, a.onUnsent)
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		cfg.Listening()
 		if cfg.Send {
@@ -587,8 +591,20 @@ func staysLoggedOut(o Overlay) bool {
 	return false
 }
 
+// onUnsent shows that a file could not be sent, or was moved to its folder.
+func (a *App) onUnsent() {
+	if !a.quitting.Load() {
+		application.InvokeAsync(a.refresh)
+	}
+}
+
+// tellUnsent notifies the user of files that could not be sent. It returns
+// once the notification is given: the agent may be quitting.
+func (a *App) tellUnsent(b unsent.Batch) { a.notifier.notify(UnsentNotice(b)) }
+
 // view returns what the window shows now.
 func (a *App) view() View {
+	kept := a.cfg.Unsent.State() // reads a folder: not under mu
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
@@ -604,6 +620,7 @@ func (a *App) view() View {
 	default:
 		v = DescribeWindow(a.last, overlay, a.cfg.Transfers.Snapshot(), a.copied)
 		v = WithDownload(v, overlay, received.Downloading())
+		v = WithUnsent(v, overlay, kept)
 	}
 	v.Seq = a.viewSeq
 
@@ -830,6 +847,7 @@ func (a *App) quitAgent(force bool) {
 		return
 	}
 	a.quitting.Store(true)
+	a.cfg.Unsent.Flush()
 	a.app.Quit()
 }
 
@@ -989,6 +1007,8 @@ func (a *App) overlayAction(id string) {
 		a.closeOverlay()
 	case ActOpenLogs:
 		a.explore(a.cfg.LogsDir)
+	case ActOpenUnsent:
+		a.openFolder(a.cfg.Unsent.Dir())
 	}
 }
 
@@ -1009,6 +1029,7 @@ func (a *App) shutdown() {
 	if err := a.cfg.Agent.Close(ctx); err != nil {
 		a.cfg.Logf("ui: unmount at exit did not complete")
 	}
+	a.cfg.Unsent.Flush()
 }
 
 // notifier wraps the notifications of Wails: their start may fail (on Windows,
