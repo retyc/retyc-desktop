@@ -3,6 +3,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,5 +74,102 @@ func TestEraseSavesTheFilesHeldInAChosenSpoolDir(t *testing.T) {
 	}
 	if _, err := os.Stat(PrivateSpoolDir(chosen)); !os.IsNotExist(err) {
 		t.Fatal("the spool directory of the agent is left")
+	}
+}
+
+// The user with a full disk chooses another spool_dir, then starts again.
+func TestFormerSpoolDirs(t *testing.T) {
+	p := Paths{Root: filepath.Join(t.TempDir(), "Retyc")}
+	former, unplugged := PrivateSpoolDir(t.TempDir()), PrivateSpoolDir(filepath.Join(t.TempDir(), "missing"))
+	if err := os.MkdirAll(p.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := NewDrives(p.State())
+	d.SetLastDrive("S:")
+	for _, dir := range []string{former, unplugged, former} {
+		d.UseSpoolDir(dir)
+	}
+	heldSpool(t, former)
+	if got := p.SpoolDirs(t.TempDir()); !slices.Equal(got, []string{former}) {
+		t.Fatalf("SpoolDirs = %v", got)
+	}
+	d.ForgetSpoolDirs() // still held
+	if got := LoadState(p.State()).SpoolDirs; !slices.Equal(got, []string{former, unplugged}) {
+		t.Fatalf("remembered = %v", got)
+	}
+	unsent.New(p.Unsent(), nil).Recover(p.SpoolDirs("")...)
+	if b, err := os.ReadFile(filepath.Join(p.Unsent(), "plan.txt")); err != nil || string(b) != "plan" {
+		t.Fatalf("recovered %q, %v", b, err)
+	}
+	d.ForgetSpoolDirs()
+	if st := LoadState(p.State()); !slices.Equal(st.SpoolDirs, []string{unplugged}) || st.LastDrive != "S:" {
+		t.Fatalf("state = %+v", st)
+	}
+}
+
+func TestEraseSavesTheFilesOfAFormerSpoolDir(t *testing.T) {
+	p := Paths{Root: filepath.Join(t.TempDir(), "Retyc")}
+	former := PrivateSpoolDir(t.TempDir())
+	if err := os.MkdirAll(p.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	NewDrives(p.State()).UseSpoolDir(former)
+	heldSpool(t, former)
+
+	// No copy can be made: the file stays, and what tells where it is.
+	if err := os.WriteFile(p.Unsent(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Erase(""); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.SpoolDirs(""); !slices.Equal(got, []string{former}) || !unsent.HoldsSpools(former) {
+		t.Fatalf("SpoolDirs = %v", got)
+	}
+
+	if err := os.Remove(p.Unsent()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Erase(""); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(p.Unsent(), "plan.txt")); err != nil || string(b) != "plan" {
+		t.Fatalf("after Erase: %q, %v", b, err)
+	}
+	for _, path := range []string{former, p.State()} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("%s is left", filepath.Base(path))
+		}
+	}
+}
+
+// A directory the agent does not own (here behind a link) is planted with a
+// record and a spool: nothing of it reaches the folder of the user.
+func TestPlantedSpoolDirIsNotRecovered(t *testing.T) {
+	p := Paths{Root: filepath.Join(t.TempDir(), "Retyc")}
+	planted, chosen := t.TempDir(), t.TempDir()
+	spool := heldSpool(t, planted)
+	links := []string{PrivateSpoolDir(chosen), PrivateSpoolDir(t.TempDir()), p.Spool()}
+	if err := os.MkdirAll(p.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range links {
+		if err := os.Symlink(planted, link); err != nil {
+			t.Skip("no symbolic link: ", err)
+		}
+	}
+	NewDrives(p.State()).UseSpoolDir(links[1])
+	if got := p.SpoolDirs(chosen); len(got) != 0 {
+		t.Fatalf("SpoolDirs = %v", got)
+	}
+	if err := p.Erase(chosen); err != nil {
+		t.Fatal(err)
+	}
+	// Neither recovered, nor taken for a file to protect.
+	if _, err := os.Lstat(p.Root); !os.IsNotExist(err) {
+		t.Fatal("something is left of the agent")
+	}
+	if _, err := os.Stat(spool); err != nil {
+		t.Fatal("the planted directory was touched")
 	}
 }

@@ -11,6 +11,10 @@ type State struct {
 	// LastDrive is the letter the drive was last mounted on ("R:"), tried
 	// first when the drive letter is automatic.
 	LastDrive string `json:"last_drive,omitempty"`
+	// SpoolDirs are the directories (PrivateSpoolDir) the drive was mounted
+	// with: a file that could not be sent may wait in one the settings no
+	// longer name.
+	SpoolDirs []string `json:"spool_dirs,omitempty"`
 }
 
 // LoadState reads the state at path; a missing or unreadable file is an

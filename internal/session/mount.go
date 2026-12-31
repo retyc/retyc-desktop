@@ -38,16 +38,9 @@ func (s *Session) Mount(ctx context.Context) (string, error) {
 	c := s.b.cfg.Settings()
 	ApplyLive(c)
 	logf := fusefs.SafeLogf(s.b.logf)
-	spoolDir := c.Mount.SpoolDir
-	if spoolDir == "" {
-		spoolDir = s.b.cfg.DefaultSpoolDir
-	}
-	if spoolDir != "" {
-		// Every write goes through it: a missing or read-only directory
-		// would fail them all.
-		if err := settings.CheckSpoolDir(spoolDir); err != nil {
-			return "", fmt.Errorf("%w: %w", agent.ErrSpool, err)
-		}
+	spoolDir, err := s.b.spoolDir(c)
+	if err != nil {
+		return "", err
 	}
 	opts := fusefs.TreeOptions(vfs.Options{
 		Identity:          s.identity,
@@ -90,6 +83,28 @@ func (s *Session) Mount(ctx context.Context) (string, error) {
 	s.tree, s.mounter = tree, m
 
 	return point, nil
+}
+
+// spoolDir readies the spool directory of a mount. A chosen one is remembered:
+// a file may wait there once the settings name another.
+func (b *Backend) spoolDir(c settings.Config) (string, error) {
+	dir := c.Mount.SpoolDir
+	if dir == "" {
+		dir = b.cfg.DefaultSpoolDir
+	}
+	if dir == "" {
+		return "", nil
+	}
+	// Every write goes through it: a missing or read-only directory would fail
+	// them all.
+	if err := settings.CheckSpoolDir(dir); err != nil {
+		return "", fmt.Errorf("%w: %w", agent.ErrSpool, err)
+	}
+	if c.Mount.SpoolDir != "" && b.cfg.Drives != nil {
+		b.cfg.Drives.UseSpoolDir(dir)
+	}
+
+	return dir, nil
 }
 
 // filesystem returns the options of the filesystem of the mount. It is here,

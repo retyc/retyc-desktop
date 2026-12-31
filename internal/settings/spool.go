@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/unsent"
@@ -19,6 +20,24 @@ var ErrSpoolDir = errors.New("spool directory unusable")
 // (retyc-cli names its spool files as the agent does).
 func PrivateSpoolDir(chosen string) string {
 	return filepath.Join(chosen, "retyc-desktop-spool-"+spoolUser())
+}
+
+// SpoolDirs returns the directories that may hold spools of the agent: the
+// default one, the one in chosen, the spool_dir of the settings ("" for none),
+// and those of former settings. A directory of another account, or a link, is
+// left out: what it holds was not written by the agent.
+func (p Paths) SpoolDirs(chosen string) []string {
+	dirs := []string{p.Spool()}
+	if chosen != "" {
+		dirs = append(dirs, PrivateSpoolDir(chosen))
+	}
+	for _, dir := range LoadState(p.State()).SpoolDirs {
+		if filepath.IsAbs(dir) && dir == PrivateSpoolDir(filepath.Dir(dir)) && !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+
+	return slices.DeleteFunc(dirs, func(dir string) bool { return checkOwnDir(dir) != nil })
 }
 
 // CheckSpoolDir readies dir, a directory of the agent alone (the default one,

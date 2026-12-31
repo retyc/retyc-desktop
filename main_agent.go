@@ -134,6 +134,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 
 		return fail("Retyc n'a pas pu ouvrir son coffre sur ce poste.")
 	}
+	drives := settings.NewDrives(paths.State())
 	kept := unsent.New(paths.Unsent(), logger.Printf)
 	backend := session.New(session.Config{
 		Unsent:          kept,
@@ -143,7 +144,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Logf:            logger.Printf,
 		Settings:        store.Get,
 		DefaultSpoolDir: paths.Spool(),
-		Drives:          settings.NewDrives(paths.State()),
+		Drives:          drives,
 	})
 	session.ApplyLive(cfg)
 	var (
@@ -197,15 +198,13 @@ func runAgent(l launch, gate *handover.Gate) int {
 		// is the only agent of the session, nothing of it is mounted, they
 		// go. A second launch never gets here.
 		BeforeStart: func() {
-			spools := []string{paths.Spool()}
-			if dir := store.Get().Mount.SpoolDir; dir != "" {
-				spools = append(spools, settings.PrivateSpoolDir(dir))
-			}
+			spools := paths.SpoolDirs(store.Get().Mount.SpoolDir)
 			kept.Recover(spools...)
 			purged := 0
 			for _, dir := range spools {
 				purged += settings.PurgeSpool(dir)
 			}
+			drives.ForgetSpoolDirs()
 			if purged > 0 {
 				logger.Printf("spool: %d files left by a previous run removed", purged)
 			}

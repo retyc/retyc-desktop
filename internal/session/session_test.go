@@ -354,6 +354,13 @@ func (m *fakeMounter) State() (mount.State, error) {
 type memDrives struct {
 	mu   sync.Mutex
 	last string
+	dirs []string
+}
+
+func (d *memDrives) UseSpoolDir(dir string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.dirs = append(d.dirs, dir)
 }
 
 func (d *memDrives) LastDrive() string {
@@ -1060,6 +1067,23 @@ func TestMountChecksTheSpoolDir(t *testing.T) {
 	}
 	if fi, err := os.Stat(missing); err != nil || !fi.IsDir() {
 		t.Fatalf("the spool directory was not created: %v", err)
+	}
+	chosen := t.TempDir()
+	e.cfgMu.Lock()
+	e.cfg.Mount.SpoolDir = chosen
+	e.cfgMu.Unlock()
+	if err := s.Unmount(ctx(t), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Unlock(ctx(t), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Mount(ctx(t)); err != nil {
+		t.Fatalf("Mount = %v", err)
+	}
+	// Remembered, for what may wait there once the setting changes.
+	if got := e.drives.dirs; len(got) != 1 || got[0] != settings.PrivateSpoolDir(chosen) {
+		t.Fatalf("spool directories remembered: %v", got)
 	}
 	if err := s.Unmount(ctx(t), false); err != nil {
 		t.Fatal(err)
