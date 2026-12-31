@@ -654,7 +654,8 @@ Réglages Système : le réglage équivalent de l'agent est masqué.
   à chaque mise à jour (constatés). La CI signe et notarise dès que les secrets du README
   sont renseignés.
 - Limite de la signature ad hoc : rien ne distingue Retyc d'une autre application de même
-  identifiant, que LaunchServices pourrait choisir à sa place **[à vérifier]**.
+  identifiant. LaunchServices peut la lancer à sa place à l'ouverture de session, si
+  l'utilisateur l'a déjà ouverte une fois (constaté, 2026-12-31).
 - Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
   les secrets.
 - La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.

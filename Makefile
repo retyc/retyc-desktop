@@ -11,8 +11,13 @@ endif
 # Without the leading "v", as goreleaser's {{ .Version }}: v1.2.3 -> 1.2.3,
 # also when VERSION is given on the command line.
 override VERSION := $(patsubst v%,%,$(value VERSION))
-# Only an explicit "ok" passes: a shell that fails answers nothing.
-ifneq ($(shell LC_ALL=C; case '$(subst ','\'',$(VERSION))' in (''|[!0-9A-Za-z]*|*[!0-9A-Za-z.+-]*) echo bad;; (*) echo ok;; esac),ok)
+# Only an explicit "ok" passes: a shell that fails answers nothing. make 3.81
+# (macOS) drops a newline from what it gives to the shell: looked for apart.
+define NEWLINE
+
+
+endef
+ifneq ($(if $(findstring $(NEWLINE),$(VERSION)),bad)$(shell LC_ALL=C; case '$(subst ','\'',$(VERSION))' in (''|[!0-9A-Za-z]*|*[!0-9A-Za-z.+-]*) echo bad;; (*) echo ok;; esac),ok)
 $(error VERSION, from the $(VERSION_FROM), must be letters, digits, ".", "+" and "-", starting with a letter or a digit: correct it, or unset it to use the one of git)
 endif
 LDFLAGS  := -X $(MODULE)/internal/buildinfo.Version=$(VERSION)
