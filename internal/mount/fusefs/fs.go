@@ -64,6 +64,10 @@ type Options struct {
 	// unsent.Saved, the spool is left as it is. nil keeps nothing, and the
 	// changes are lost.
 	Keep func(unsent.File) unsent.Outcome
+	// WindowsNames leaves out the names Windows cannot open (control
+	// characters, devices such as NUL or COM1) and refuses to create them.
+	// The other systems show them.
+	WindowsNames bool
 }
 
 // Open flags, as the glue translates them from those of its FUSE layer.

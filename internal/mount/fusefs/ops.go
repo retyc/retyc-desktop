@@ -72,7 +72,7 @@ func (f *FS) Readdir(p string, fill func(name string, st *Stat, ofst int64) bool
 	listed := make(map[string]bool, len(nodes))
 	for _, n := range nodes {
 		listed[n.Name] = true
-		if n.Type == vfs.TypeSymlink || !validName(n.Name) {
+		if n.Type == vfs.TypeSymlink || !f.validName(n.Name) {
 			continue
 		}
 		st := nodeStat(n)
@@ -100,7 +100,7 @@ func (f *FS) readRoot(ctx context.Context, fill func(name string, st *Stat, ofst
 		return f.errno(err)
 	}
 	for _, dr := range list {
-		if !validName(dr.DisplayName) {
+		if !f.validName(dr.DisplayName) {
 			continue
 		}
 		st := Stat{Dir: true, Perm: dirPerm}

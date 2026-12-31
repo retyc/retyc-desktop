@@ -35,8 +35,8 @@ var errMountFailed = errors.New("WinFsp could not mount the volume")
 
 // Options configures a Mounter.
 type Options struct {
-	// FS is passed to the filesystem. ReadOnly also marks the volume
-	// read only.
+	// FS is passed to the filesystem, with WindowsNames set. ReadOnly also
+	// marks the volume read only.
 	FS fusefs.Options
 	// VolumeLabel is the name Explorer shows for the drive; empty means
 	// "Retyc".
@@ -220,7 +220,9 @@ func (m *Mounter) mount(ctx context.Context, point string) (string, error) {
 			return "", err
 		}
 	}
-	fs := fusefs.New(m.tree, m.opts.FS)
+	fsOpts := m.opts.FS
+	fsOpts.WindowsNames = true
+	fs := fusefs.New(m.tree, fsOpts)
 	g := &glue{fs: fs, ready: make(chan struct{})}
 	host := fuse.NewFileSystemHost(g)
 	// Windows programs expect names without regard to case: fusefs matches
