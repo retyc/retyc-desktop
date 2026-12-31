@@ -16,14 +16,12 @@ import (
 // prompt.
 type DPAPI struct{}
 
-// DefaultSealer returns the Sealer of the platform: DPAPI on Windows.
-func DefaultSealer() (Sealer, error) { return DPAPI{}, nil }
-
 // Name implements Sealer.
 func (DPAPI) Name() string { return "dpapi-user" }
 
-// entropy binds a sealed blob to the agent and to its purpose: another
-// program of the user calling CryptUnprotectData without it gets nothing.
+// entropy binds a sealed blob to its purpose: the token does not open as the
+// identity. It is no secret, and stops no other program of the user, which can
+// read it here. The vaults that exist depend on its value.
 func entropy(purpose string) []byte {
 	return []byte("retyc-desktop/vault/v1/" + purpose)
 }

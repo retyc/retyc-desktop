@@ -256,6 +256,10 @@ func uninstall() int {
 		// Unreadable settings do not tell which server the login is for.
 		revokeLogin(paths, cfg)
 	}
+	// Erase knows the files, not the key that seals them.
+	if sealer, serr := vault.DefaultSealer(); serr == nil {
+		_ = vault.New(paths.Vault(), sealer).Wipe()
+	}
 	// The WebView2 of an agent that was just closed holds its files a moment.
 	for try := 0; ; try++ {
 		eerr := paths.Erase(cfg.Mount.SpoolDir)
