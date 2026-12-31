@@ -1,6 +1,11 @@
 package settings
 
-import "sync"
+import (
+	"slices"
+	"sync"
+
+	"github.com/retyc/retyc-desktop/internal/unsent"
+)
 
 // Store holds the settings in force and writes them to their file. It is
 // safe for concurrent use: the mount reads it, the « Réglages » screen
@@ -40,8 +45,8 @@ func (s *Store) Save(c Config) error {
 	return nil
 }
 
-// Drives is the memory of the drive letter, in the state file. It
-// implements session.DriveMemory.
+// Drives is the memory of the drive letter and of the spool directories, in
+// the state file. It implements session.DriveMemory.
 type Drives struct {
 	path string
 	mu   sync.Mutex
@@ -69,4 +74,32 @@ func (d *Drives) SetLastDrive(drive string) {
 	}
 	st.LastDrive = drive
 	_ = SaveState(d.path, st)
+}
+
+// UseSpoolDir remembers dir, a PrivateSpoolDir, for Paths.SpoolDirs.
+func (d *Drives) UseSpoolDir(dir string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st := LoadState(d.path)
+	if slices.Contains(st.SpoolDirs, dir) {
+		return
+	}
+	st.SpoolDirs = append(st.SpoolDirs, dir)
+	_ = SaveState(d.path, st)
+}
+
+// ForgetSpoolDirs forgets the directories that hold no file any more, once
+// recovered and purged. One that cannot be read now, on a disk not plugged in,
+// is not forgotten.
+func (d *Drives) ForgetSpoolDirs() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st := LoadState(d.path)
+	n := len(st.SpoolDirs)
+	st.SpoolDirs = slices.DeleteFunc(st.SpoolDirs, func(dir string) bool {
+		return checkOwnDir(dir) == nil && !unsent.HoldsSpools(dir)
+	})
+	if len(st.SpoolDirs) != n {
+		_ = SaveState(d.path, st)
+	}
 }

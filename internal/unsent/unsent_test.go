@@ -126,7 +126,8 @@ func TestFailedCopyHoldsTheSpool(t *testing.T) {
 		t.Fatalf("state = %+v", st)
 	}
 
-	// The next start: the spool the core left, and one of another size.
+	// The next start: the spool the core left, whose content could not be
+	// read for its record, and one of a crash, which may hold nothing true.
 	write(t, filepath.Join(spool, "retyc-spool-1"), "0123456789")
 	write(t, filepath.Join(spool, "retyc-spool-2"), "crash")
 	write(t, filepath.Join(spool, "mine.txt"), "mine")
@@ -136,32 +137,67 @@ func TestFailedCopyHoldsTheSpool(t *testing.T) {
 	next.Recover(spool, "")
 	next.Flush()
 	got := contents(t, dir)
-	if len(got) != 2 || got["secret-name.docx"] != "0123456789" || got["Fichier récupéré"] != "crash" {
+	if len(got) != 1 || got["secret-name (incomplet).docx"] != "0123456789" {
 		t.Fatalf("recovered = %v", got)
 	}
-	if left := contents(t, spool); len(left) != 1 || left["mine.txt"] != "mine" {
+	if left := contents(t, spool); len(left) != 2 || left["mine.txt"] != "mine" || HoldsSpools(spool) {
 		t.Fatalf("left in the spool directory: %v", left)
 	}
-	if told != (Batch{Saved: 2}) {
+	if told != (Batch{Saved: 1}) {
 		t.Fatalf("notice = %+v", told)
 	}
 }
 
-// Two held spools of one size: which is which is not known, so neither takes
-// a name that may be the other's.
-func TestRecoverDoesNotGuessNames(t *testing.T) {
+// The spool of a crash has the size of a held file, and nothing but zeros: its
+// version was never downloaded.
+func TestRecoverTellsAHeldFileFromACrash(t *testing.T) {
 	dir, spool := t.TempDir(), t.TempDir()
-	for i, name := range []string{"a.txt", "b.txt"} {
-		if _, err := hold(spool, file(name, "same")); err != nil {
+	for _, f := range []File{file("a.txt", "aaaa"), file("b.txt", "bbbb")} {
+		if _, err := hold(spool, f); err != nil {
 			t.Fatal(err)
 		}
-		write(t, filepath.Join(spool, fmt.Sprintf("retyc-spool-%d", i)), "same")
+	}
+	for i, content := range []string{"\x00\x00\x00\x00", "bbbb", "aaaa"} {
+		write(t, filepath.Join(spool, fmt.Sprintf("retyc-spool-%d", i)), content)
+	}
+	if moved, left := Recover(dir, spool); moved != 2 || left != 0 {
+		t.Fatalf("Recover = %d, %d", moved, left)
+	}
+	if got := contents(t, dir); len(got) != 2 || got["a.txt"] != "aaaa" || got["b.txt"] != "bbbb" {
+		t.Fatalf("recovered = %q", got)
+	}
+}
+
+func TestNothingToKeep(t *testing.T) {
+	dir, spool := filepath.Join(t.TempDir(), "kept"), t.TempDir()
+	s := New(dir, nil)
+	var told Batch
+	s.Listen(func(b Batch) { told = b }, nil)
+	if out := s.Keeper(spool)(File{Name: "a.txt"}); out != Unchanged {
+		t.Fatalf("keep = %v", out)
+	}
+	s.Flush()
+	if st := s.State(); st != (State{}) || HoldsSpools(spool) || told != (Batch{Unchanged: 1}) {
+		t.Fatalf("state %+v, told %+v", st, told)
+	}
+}
+
+// Two large held spools alike at both ends: which is which is not known, so
+// neither takes a name that may be the other's.
+func TestRecoverDoesNotGuessNames(t *testing.T) {
+	dir, spool := t.TempDir(), t.TempDir()
+	same := strings.Repeat("s", 2*sampleSize+1)
+	for i, name := range []string{"a.txt", "b.txt"} {
+		if _, err := hold(spool, file(name, same)); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(spool, fmt.Sprintf("retyc-spool-%d", i)), same)
 	}
 	if moved, left := Recover(dir, spool); moved != 2 || left != 0 {
 		t.Fatalf("Recover = %d, %d", moved, left)
 	}
 	if got := contents(t, dir); len(got) != 2 || got["Fichier récupéré"] == "" || got["Fichier récupéré (2)"] == "" {
-		t.Fatalf("recovered = %v", got)
+		t.Fatalf("recovered %d files", len(got))
 	}
 }
 

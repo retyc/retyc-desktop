@@ -2,6 +2,8 @@ package fusefs
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path"
 	"time"
 
@@ -22,6 +24,11 @@ type span struct{ from, to int64 }
 func (f *FS) noteWrite(sp *openSpool, off int64, n, size int, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if n > 0 && (err == nil || off > 0) {
+		sp.whole = true // the version came in first, or was replaced
+	} else if off == 0 {
+		sp.stored = max(sp.stored, int64(n))
+	}
 	if len(sp.missing) > 0 && n > 0 {
 		sp.missing = without(sp.missing, span{off, off + int64(n)})
 	}
@@ -52,10 +59,12 @@ func (f *FS) truncateSpool(sp *openSpool, size int64) error {
 	if err := sp.spool.Truncate(size); err != nil {
 		return err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sp.stored = min(sp.stored, size)
 	if size == 0 {
-		f.mu.Lock()
 		sp.missing, sp.writeErr = nil, nil
-		f.mu.Unlock()
+		sp.whole = true
 	}
 
 	return nil
@@ -68,34 +77,55 @@ const keepTimeout = 2 * time.Minute
 const readTimeout = 15 * time.Second
 
 // keep hands the content of sp, whose upload was given up, to Options.Keep, and
-// closes the spool, which deletes its file, only once a copy is safe. It takes
-// no context: the one of the upload may have ended.
+// closes the spool, which deletes its file, once it is of no use. It takes no
+// context: the one of the upload may have ended.
+//
+// The file of a spool opened on a version holds nothing of it until it is
+// downloaded: zeros, which must not pass for the user's file. So:
+//
+//   - a program wrote it (or created or emptied it): all is here, it is kept;
+//   - its only write replaced the file from the start and was cut short: what
+//     that write stored is kept, as incomplete, without what followed;
+//   - only its size changed: it is kept if the version can be downloaded now.
+//     Otherwise there is nothing of the user's to keep, the version at the API
+//     is as it was, and Options.Keep is given no content, to tell so.
 func (f *FS) keep(sp *openSpool) unsent.Outcome {
 	f.mu.Lock()
 	file := unsent.File{Name: path.Base(sp.path), Incomplete: len(sp.missing) > 0}
+	whole, stored := sp.whole, sp.stored
 	f.mu.Unlock()
-	file.ModTime, file.Size, file.Content = sp.spool.ModTime(), sp.spool.Size(), sp.spool
-	if err := readable(sp); err != nil {
-		file.Content = unreadable{err}
+	here := whole
+	switch {
+	case whole:
+	case stored > 0:
+		// Below what was stored, a truncation drops the version, and downloads
+		// nothing.
+		file.Incomplete = true
+		here = sp.spool.Truncate(stored) == nil
+	default:
+		here = download(sp) == nil
+	}
+	file.ModTime = sp.spool.ModTime()
+	if here {
+		file.Size, file.Content = sp.spool.Size(), sp.spool
 	}
 	out := f.opts.Keep(file)
-	if out == unsent.Saved {
+	if out == unsent.Saved || out == unsent.Unchanged {
 		_ = sp.spool.Close()
 	}
 
 	return out
 }
 
-// readable reads the first byte of sp. A file truncated but never written nor
-// read still has its version to download, at the first read, which the API
-// that just failed may never answer.
-func readable(sp *openSpool) error {
-	if sp.spool.Size() == 0 {
-		return nil
-	}
+// download makes sp bring in its version, by a first read, which the API that
+// just failed may never answer. The Close of the spool interrupts it then.
+func download(sp *openSpool) error {
 	read := make(chan error, 1)
 	go func() {
 		_, err := sp.spool.ReadAt(make([]byte, 1), 0)
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
 		read <- err
 	}()
 	select {
@@ -105,8 +135,3 @@ func readable(sp *openSpool) error {
 		return context.DeadlineExceeded
 	}
 }
-
-// unreadable is the content of a spool that cannot be read.
-type unreadable struct{ err error }
-
-func (u unreadable) ReadAt([]byte, int64) (int, error) { return 0, u.err }

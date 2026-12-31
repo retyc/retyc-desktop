@@ -41,6 +41,10 @@ func UnsentNotice(b unsent.Batch) string {
 		parts = append(parts, count(b.Exposed, "n'a pu être ni envoyé, ni gardé.", "n'ont pu être ni envoyés, ni gardés.")+
 			" Enregistrez de nouveau votre travail ailleurs que sur le lecteur.")
 	}
+	if b.Unchanged > 0 {
+		parts = append(parts, count(b.Unchanged, "n'a pas pu être redimensionné.", "n'ont pas pu être redimensionnés.")+
+			" Sur Retyc, rien n'a changé : aucun contenu n'est perdu.")
+	}
 
 	return strings.Join(parts, " ")
 }

@@ -17,6 +17,7 @@ func TestUnsentNotice(t *testing.T) {
 		{unsent.Batch{Saved: 100}, "100 fichiers n'ont pas pu être envoyés."},
 		{unsent.Batch{Held: 2}, "2 fichiers n'ont pu être ni envoyés, ni copiés."},
 		{unsent.Batch{Exposed: 1}, "Un fichier n'a pu être ni envoyé, ni gardé."},
+		{unsent.Batch{Unchanged: 1}, "Un fichier n'a pas pu être redimensionné."},
 	} {
 		if got := UnsentNotice(tc.b); !strings.HasPrefix(got, tc.want) {
 			t.Errorf("%+v: %q", tc.b, got)

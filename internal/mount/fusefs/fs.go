@@ -60,8 +60,8 @@ type Options struct {
 	// § 8.3). It must return quickly. nil ignores them.
 	OnAuthError func()
 	// Keep keeps on this machine a file that could not be sent at its last
-	// close or at Shutdown, and tells what became of it: unless it is
-	// unsent.Saved, the spool is left as it is. nil keeps nothing, and the
+	// close or at Shutdown, and tells what became of it: the spool is left as
+	// it is if unsent.Held or unsent.Exposed. nil keeps nothing, and the
 	// changes are lost.
 	Keep func(unsent.File) unsent.Outcome
 	// WindowsNames leaves out the names Windows cannot open (control

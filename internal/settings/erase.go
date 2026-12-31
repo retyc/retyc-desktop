@@ -23,24 +23,33 @@ func (p Paths) Erase(spoolDir string) error {
 	var errs []error
 	paths := []string{
 		// The secrets first: the rest may be held by a process about to end.
-		p.Vault(), p.WebView(), p.Logs(), p.State(), p.LegacyConfig(), p.LegacyConfig() + ".old",
+		p.Vault(), p.WebView(), p.Logs(), p.LegacyConfig(), p.LegacyConfig() + ".old",
 	}
-	unsent.Recover(p.Unsent(), p.Spool())
-	if spoolDir != "" {
-		unsent.Recover(p.Unsent(), PrivateSpoolDir(spoolDir))
+	// What a directory still holds after the recovery is the only copy of a
+	// file: it stays, and so does the state, which tells where it is.
+	keepSpool, keepState := false, false
+	for _, dir := range p.SpoolDirs(spoolDir) {
+		unsent.Recover(p.Unsent(), dir)
+		held := unsent.HoldsSpools(dir)
+		if dir == p.Spool() {
+			keepSpool = held
+
+			continue
+		}
+		keepState = keepState || held
+		PurgeSpool(dir)
+		_ = os.Remove(dir) // only when empty
 	}
-	if !unsent.HoldsSpools(p.Spool()) { // otherwise the only copy of a file
+	if !keepSpool {
 		paths = append(paths, p.Spool())
+	}
+	if !keepState {
+		paths = append(paths, p.State())
 	}
 	for _, path := range paths {
 		if err := os.RemoveAll(path); err != nil {
 			errs = append(errs, fmt.Errorf("removing %s: %w", filepath.Base(path), pathless(err)))
 		}
-	}
-	if spoolDir != "" {
-		own := PrivateSpoolDir(spoolDir)
-		PurgeSpool(own)
-		_ = os.Remove(own) // only when empty
 	}
 	_ = os.Remove(p.Root) // only when nothing is left in it
 

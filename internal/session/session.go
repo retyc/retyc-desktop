@@ -99,10 +99,12 @@ type MountOptions struct {
 	Keep func(unsent.File) unsent.Outcome
 }
 
-// DriveMemory remembers the letter of the last automatic mount.
+// DriveMemory remembers the letter of the last automatic mount, and the spool
+// directories chosen in the settings: a file may wait there after they change.
 type DriveMemory interface {
 	LastDrive() string
 	SetLastDrive(drive string)
+	UseSpoolDir(dir string)
 }
 
 // NewHTTPClient returns the client of the requests made outside the API
