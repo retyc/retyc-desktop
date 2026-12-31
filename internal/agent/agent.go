@@ -141,6 +141,9 @@ type Agent struct {
 	ops     sync.Mutex
 	session Session
 	closed  bool
+	// otherKeyring is set while the vault holds a login that the keyring of this
+	// session does not open.
+	otherKeyring bool
 	// lastCheck and lastTry are when the key was last checked and when an
 	// attempt (offline, unmount waiting) was last made.
 	lastCheck, lastTry time.Time
@@ -216,6 +219,7 @@ func (a *Agent) Session() Session {
 func (a *Agent) setSession(s Session) {
 	ended := a.session != nil && a.session != s
 	a.session = s
+	a.otherKeyring = a.otherKeyring && s == nil // replaced by the one of s
 	a.mu.Lock()
 	a.live = s
 	a.mu.Unlock()
@@ -252,6 +256,9 @@ func (a *Agent) update(fn func(*Status)) {
 	}
 	if a.status.Problem != ProblemNoKey {
 		a.status.WebURL = ""
+	}
+	if a.status.Problem != ProblemOtherKeyring {
+		a.status.LoginProblem = NoProblem
 	}
 	st := a.statusLocked()
 	listeners := append([]func(Status){}, a.listeners...)
@@ -384,7 +391,7 @@ func (a *Agent) Login() (LoginPrompt, error) {
 			problem = vaultProblem(err)
 		}
 		a.opts.Logf("agent: login could not start: %s", errClass(err))
-		a.set(Disconnected, problem)
+		a.notLoggedIn(problem)
 
 		return LoginPrompt{}, err
 	}
@@ -445,12 +452,26 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 		default:
 			a.opts.Logf("agent: login failed: %s", errClass(err))
 		}
-		a.set(Disconnected, problem)
+		a.notLoggedIn(problem)
 
 		return
 	}
 	a.setSession(s)
 	a.settle()
+}
+
+// notLoggedIn ends a login that did not complete, problem telling why: back to
+// Disconnected, or to the former login when the vault still holds one that
+// cannot be read. ops is held.
+func (a *Agent) notLoggedIn(problem Problem) {
+	if !a.otherKeyring {
+		a.set(Disconnected, problem)
+
+		return
+	}
+	a.update(func(s *Status) {
+		s.State, s.Activity, s.Problem, s.LoginProblem = Error, Idle, ProblemOtherKeyring, problem
+	})
 }
 
 // dropLogin drops the session of a login that was cancelled (CancelLogin,
@@ -460,6 +481,7 @@ func (a *Agent) waitLogin(ctx context.Context, stop context.CancelFunc, seq int,
 // or login took its place. ops is held.
 func (a *Agent) dropLogin(s Session, current bool) {
 	if s != nil {
+		a.otherKeyring = false // its token took the place of the former one
 		a.mu.Lock()
 		waiting := a.loginStop != nil
 		a.mu.Unlock()
@@ -476,7 +498,7 @@ func (a *Agent) dropLogin(s Session, current bool) {
 		s.Close()
 	}
 	if current && !a.closed {
-		a.set(Disconnected, NoProblem)
+		a.notLoggedIn(NoProblem)
 	}
 }
 
@@ -646,6 +668,7 @@ func (a *Agent) finishLogout() error {
 
 		return errors.Join(ErrVault, err)
 	}
+	a.otherKeyring = false
 	a.set(Disconnected, problem)
 
 	return nil
@@ -737,6 +760,7 @@ func (a *Agent) Close(ctx context.Context) error {
 
 // resume reads the stored session and goes on to unlock. ops is held.
 func (a *Agent) resume() {
+	a.otherKeyring = false
 	a.lastTry = time.Now()
 	a.activity(Starting)
 	ctx, cancel := context.WithTimeout(a.ctx, networkTimeout)
@@ -1032,6 +1056,7 @@ func (a *Agent) fail(err error, fallback Problem) {
 	case errors.Is(err, ErrSpool):
 		problem = ProblemSpool
 	}
+	a.otherKeyring = problem == ProblemOtherKeyring
 	if problem == fallback {
 		a.opts.Logf("agent: %s", errClass(err))
 	}
@@ -1042,7 +1067,7 @@ func (a *Agent) fail(err error, fallback Problem) {
 		cancel()
 	}
 	a.update(func(s *Status) {
-		s.State, s.Activity, s.Problem, s.WebURL = state, Idle, problem, webURL
+		s.State, s.Activity, s.Problem, s.WebURL, s.LoginProblem = state, Idle, problem, webURL, NoProblem
 		if state != Offline {
 			s.Drive = ""
 		}

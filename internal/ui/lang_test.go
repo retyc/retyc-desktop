@@ -129,6 +129,9 @@ func statuses() []agent.Status {
 			for _, p := range problems {
 				all = append(all, agent.Status{State: state, Problem: p, NoMount: noMount, Account: "a@x.test", WebURL: "u"})
 			}
+			all = append(all, agent.Status{
+				State: state, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginDenied, NoMount: noMount,
+			})
 			for _, a := range []agent.Activity{
 				agent.WaitingLogin, agent.Starting, agent.Unlocking, agent.Mounting, agent.Unmounting,
 			} {

@@ -203,10 +203,11 @@ var problemTexts = map[agent.Problem][2]lang.Text{
 		lang.T("Connexion enregistrée illisible", "Saved login not readable"),
 		lang.T("La clé qui protège votre connexion n'est pas dans le trousseau de clés de cette session : il est "+
 			"nouveau, ou ce n'est pas celui que vous utilisez d'habitude. Rien n'a été effacé. Ouvrez votre session "+
-			"habituelle, puis réessayez, ou connectez-vous à nouveau : cette connexion remplacera l'ancienne.",
+			"habituelle, puis réessayez, ou connectez-vous à nouveau : cette connexion remplacera l'ancienne, qui "+
+			"restera valide sur le serveur jusqu'à son expiration.",
 			"The key that protects your login is not in the keyring of this session: it is new, or not the one "+
 				"you usually use. Nothing was deleted. Open your usual session, then try again, or log in again: "+
-				"this login will replace the former one."),
+				"this login will replace the former one, which stays valid on the server until it expires."),
 	},
 	agent.ProblemNoKey: {
 		lang.T("Aucune clé de chiffrement", "No encryption key"),
@@ -629,6 +630,12 @@ func describeError(st agent.Status) View {
 		v := message("warning", st.Problem, ActLogin, txtLogin.String())
 		v.Buttons = append(v.Buttons, Button{ActRetry, txtRetry.String(), false},
 			Button{ActLogout, txtLogout.String(), false})
+		if st.LoginProblem != agent.NoProblem {
+			v.Title, v.Message = problemText(st.LoginProblem)
+			v.Hint = lang.Say("L'ancienne connexion est toujours enregistrée sur ce poste, mais sa clé n'est pas dans "+
+				"le trousseau de clés de cette session.",
+				"The former login is still saved on this computer, but its key is not in the keyring of this session.")
+		}
 
 		return v
 	case agent.ProblemForbidden:

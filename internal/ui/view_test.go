@@ -103,6 +103,19 @@ func TestDescribeScreens(t *testing.T) {
 			},
 		},
 		{
+			name: "another keyring, login expired",
+			st: agent.Status{
+				State: agent.Error, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginExpired,
+			},
+			screen: "message", primary: ActLogin,
+			check: func(v View) bool {
+				title, _ := problemText(agent.ProblemLoginExpired)
+
+				return v.Title == title && v.Hint != "" && len(v.Buttons) == 3 && v.Buttons[1].ID == ActRetry &&
+					v.Buttons[2].ID == ActLogout
+			},
+		},
+		{
 			name: "driver", st: agent.Status{State: agent.Error, Problem: agent.ProblemDriver},
 			screen: "message", primary: ActRetry,
 			check: func(v View) bool { return v.Tone == "error" && strings.Contains(v.Title, "WinFsp") },

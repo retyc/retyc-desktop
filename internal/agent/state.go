@@ -181,6 +181,9 @@ type Status struct {
 	// NoMount: the agent runs without the drive (Options.NoMount). It never
 	// changes; the interface leaves out what only concerns the drive.
 	NoMount bool
+	// LoginProblem is why the login that was to replace an unreadable one failed,
+	// with ProblemOtherKeyring; "" when it did not, or was cancelled.
+	LoginProblem Problem
 	// Drive is the mount point ("R:") while a drive is mounted.
 	Drive string
 	// Login is set while Activity is WaitingLogin.

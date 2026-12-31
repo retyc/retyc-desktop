@@ -68,6 +68,9 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 	add(agent.Offline, agent.Idle, agent.ProblemUnreachable)
 	add(agent.Error, agent.Idle, agent.ProblemVault, agent.ProblemKeyring, agent.ProblemNoKey, agent.ProblemUpgrade,
 		agent.ProblemOtherKeyring, agent.ProblemForbidden, agent.ProblemInternal)
+	statuses = append(statuses, agent.Status{
+		State: agent.Error, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginExpired, NoMount: true,
+	})
 
 	check := func(what string, st agent.Status, texts ...string) {
 		for _, text := range texts {
