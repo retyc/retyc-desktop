@@ -264,6 +264,21 @@ func newSealer(t *testing.T) *gcmSealer {
 	return &gcmSealer{aead: aead}
 }
 
+// brokenSealer is a gcmSealer that stops sealing once broken; it still opens.
+type brokenSealer struct {
+	*gcmSealer
+
+	broken bool
+}
+
+func (s *brokenSealer) Seal(purpose string, plain []byte) ([]byte, error) {
+	if s.broken {
+		return nil, errors.New("sealing is broken")
+	}
+
+	return s.gcmSealer.Seal(purpose, plain)
+}
+
 func (s *gcmSealer) Name() string { return "test" }
 
 func (s *gcmSealer) Seal(purpose string, plain []byte) ([]byte, error) {
@@ -847,20 +862,14 @@ func TestRefreshRefusedByAProxyIsOffline(t *testing.T) {
 func TestRefreshedTokenNotStoredIsVault(t *testing.T) {
 	// The refresh works but the vault cannot store its token: a vault
 	// problem, not "logged out".
-	if os.Getuid() == 0 {
-		t.Skip("root writes in a read-only directory")
-	}
 	idp := newFakeIDP(t)
-	dir := filepath.Join(t.TempDir(), "vault")
-	e := newEnv(t, idp, vault.New(dir, newSealer(t)))
+	sealer := &brokenSealer{gcmSealer: newSealer(t)}
+	e := newEnv(t, idp, vault.New(filepath.Join(t.TempDir(), "vault"), sealer))
 	expired := &oauth2.Token{AccessToken: "old", RefreshToken: refreshToken, Expiry: time.Now().Add(-time.Hour)}
 	if err := e.vault.SaveToken(expired); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // G302: the test's temporary directory
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: idem
+	sealer.broken = true
 	if _, err := e.backend.Resume(ctx(t)); !errors.Is(err, agent.ErrVault) || errors.Is(err, agent.ErrSessionEnded) {
 		t.Fatalf("Resume = %v, want ErrVault", err)
 	}
