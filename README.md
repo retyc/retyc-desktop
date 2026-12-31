@@ -133,7 +133,7 @@ Everything lives in `%LOCALAPPDATA%\Retyc`:
 | Path | Content |
 |---|---|
 | `config.yaml` | the settings, edited by « Réglages… » in the menu of the icon |
-| `state.json` | what the agent remembers by itself (the last drive letter) |
+| `state.json` | what the agent remembers by itself (the last drive letter, the spool directories it used) |
 | `vault\` | the login token and the unlocked key identity, sealed with a key of the TPM and DPAPI (DPAPI alone without a TPM) |
 | `logs\agent.log` | the log (states and error classes; no secret, no file or dataroom name) |
 | `spool\` | files being written, decrypted while they are sent (default of `mount.spool_dir`) |

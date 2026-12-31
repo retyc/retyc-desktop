@@ -379,9 +379,13 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   l'utilisateur ; la fenêtre propose d'ouvrir le dossier. Pas de nouvel essai
   automatique. Ni la déconnexion ni la désinstallation n'effacent ce dossier. Si la copie
   échoue, le fichier reste dans le dossier tampon, protégé de la purge ; le démarrage
-  suivant le déplace.
+  suivant le déplace, y compris depuis un dossier tampon que les réglages ne désignent
+  plus, à condition que ce dossier appartienne à l'utilisateur. Un contenu qui n'a jamais
+  été téléchargé n'est pas gardé : si seule la taille du fichier avait changé, la
+  notification dit que rien n'a changé sur Retyc.
 - Un fichier dont une écriture a échoué n'est jamais envoyé comme nouvelle version ; il
-  est gardé avec la mention « (incomplet) ».
+  est gardé avec la mention « (incomplet) ». Si l'écriture interrompue devait remplacer
+  tout le fichier, seuls les octets écrits sont gardés.
 - Les noms que Windows ne peut pas ouvrir (caractères de contrôle, `NUL`, `COM1`,
   `aux.txt`…) ne sont pas présentés sur le lecteur.
 - Dans un dossier tampon choisi par l'utilisateur, l'agent n'écrit et ne purge que dans un
