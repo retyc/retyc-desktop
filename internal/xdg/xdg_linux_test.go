@@ -1,6 +1,7 @@
 package xdg_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -282,9 +283,10 @@ func TestRuntimeDir(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The one of the system, when it is there, goes before the environment.
 	t.Setenv("XDG_RUNTIME_DIR", dir+"/")
-	if got := xdg.RuntimeDir(); got != dir {
-		t.Errorf("RuntimeDir = %q, want %q", got, dir)
+	if got, want := xdg.RuntimeDir(), xdg.FirstOwn(fmt.Sprintf("/run/user/%d", os.Getuid()), dir); got != want {
+		t.Errorf("RuntimeDir = %q, want %q", got, want)
 	}
 	others := []string{"", "run", file, filepath.Join(dir, "missing")}
 	if os.Getuid() != 0 {

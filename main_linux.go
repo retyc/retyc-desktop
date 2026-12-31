@@ -26,6 +26,9 @@ func printVersion(version string) { printTo(os.Stdout, version) }
 // desktopProblem returns why the interface cannot run on this desktop, or "".
 func desktopProblem() string { return ui.CheckDesktop() }
 
+// sessionLock is replaced by the tests: the lock is the one of the real session.
+var sessionLock = settings.Paths.SessionLock
+
 // newGate returns the gate of the launch l, with the token that the launcher
 // gave it for its window.
 func newGate(l launch) (*handover.Gate, error) {
@@ -34,7 +37,7 @@ func newGate(l launch) (*handover.Gate, error) {
 		return nil, err
 	}
 
-	lock := paths.SessionLock()
+	lock := sessionLock(paths)
 	gate, err := handover.NewGate(lock, ui.UniqueID, handover.Launch{
 		Hidden: l.hidden, Send: l.send, Paths: l.paths,
 		Token: cmp.Or(os.Getenv("XDG_ACTIVATION_TOKEN"), os.Getenv("DESKTOP_STARTUP_ID")),
@@ -55,8 +58,11 @@ func newGate(l launch) (*handover.Gate, error) {
 // uninstallation, which the user starts by hand here.
 func agentRuns() bool {
 	gate, err := newGate(launch{})
+	if err != nil {
+		return handover.Running(ui.UniqueID)
+	}
 
-	return err == nil && !gate.Claim()
+	return !gate.Claim()
 }
 
 // setExplorerMenu does nothing: the packages install the entries of the file

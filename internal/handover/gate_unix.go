@@ -4,8 +4,10 @@ package handover
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,12 +35,19 @@ type Launch struct {
 // The state outlives the agent that wrote it. A lock on its file covers the
 // claim of the session with the first state written, and each read: a launch
 // never takes what a former agent left for the state of the current one.
+//
+// On Linux two launches may not agree on the place of the lock: the name of the
+// agent on the session bus decides (claimName, foreignState).
 type Gate struct {
 	id     string
 	launch Launch
 	file   *os.File // locked by the agent
 	state  *os.File // locked for a moment, see Gate
 	owned  bool
+	// now is the State that the agent tells, and name what holds its name on the
+	// bus, nil without one (Linux).
+	now  atomic.Int32
+	name io.Closer
 	// open calls the system, for deliver.
 	open opener
 }
@@ -82,18 +91,29 @@ func (g *Gate) Claim() bool {
 		return g.owned
 	}
 	defer flock(g.state, unix.LOCK_UN)
-	if flock(g.file, unix.LOCK_EX|unix.LOCK_NB) {
-		g.owned = true
-		g.tell(Starting) // the last agent left its own state
+	if !flock(g.file, unix.LOCK_EX|unix.LOCK_NB) {
+		return false
 	}
+	g.now.Store(int32(Starting))
+	if !g.claimName() {
+		flock(g.file, unix.LOCK_UN)
 
-	return g.owned
+		return false
+	}
+	g.owned = true
+	g.tell(Starting) // the last agent left its own state
+
+	return true
 }
 
 // Release gives up what Claim took.
 func (g *Gate) Release() {
 	if g.owned {
 		g.owned = false
+		if g.name != nil {
+			_ = g.name.Close()
+			g.name = nil
+		}
 		flock(g.file, unix.LOCK_UN)
 	}
 }
@@ -109,13 +129,19 @@ func (g *Gate) State() State {
 	if !g.owned && flock(g.file, unix.LOCK_EX|unix.LOCK_NB) {
 		flock(g.file, unix.LOCK_UN)
 
-		return Closing
+		return g.foreignState()
 	}
 	var b [1]byte
 	if _, err := g.state.ReadAt(b[:], 0); err != nil {
 		return Starting
 	}
-	switch s := State(b[0] - '0'); s {
+
+	return known(State(b[0] - '0'))
+}
+
+// known returns s, or Starting when it is not a State.
+func known(s State) State {
+	switch s {
 	case Listening, Closing, Failed:
 		return s
 	case Starting:
@@ -127,6 +153,7 @@ func (g *Gate) State() State {
 // tell writes the state of the agent, which this process is.
 func (g *Gate) tell(s State) {
 	if g.owned {
+		g.now.Store(int32(s))                               //nolint:gosec // G115: one of the four states
 		_, err := g.state.WriteAt([]byte{'0' + byte(s)}, 0) //nolint:gosec // G115: one of the four states
 		_ = err                                             // the other launches wait, then say so
 	}

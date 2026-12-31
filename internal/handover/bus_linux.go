@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/godbus/dbus/v5"
@@ -41,6 +42,79 @@ const (
 	methodShow = "Show"
 	methodSend = "Send"
 )
+
+// methodState answers with the State of the agent, on an interface of its own: it
+// is there as soon as the agent has the name, before Serve.
+const methodState = "State"
+
+func stateInterface(id string) string { return busName(id) + ".Gate" }
+
+// held is the connection that has the name of the agent, for Serve.
+var held atomic.Pointer[dbus.Conn]
+
+// claimName takes the name of the agent on the session bus, and reports whether
+// this launch may be the agent: not when another process has the name, whatever
+// lock it holds. Without a bus the lock alone decides.
+func (g *Gate) claimName() bool {
+	conn, err := xdg.Bus()
+	if err != nil {
+		return true
+	}
+	err = conn.ExportMethodTable(map[string]any{
+		methodState: func() (byte, *dbus.Error) { return byte(g.now.Load()), nil }, //nolint:gosec // G115: a State
+	}, busPath(g.id), stateInterface(g.id))
+	if err == nil {
+		var reply dbus.RequestNameReply
+		reply, err = conn.RequestName(busName(g.id), dbus.NameFlagDoNotQueue)
+		if err == nil && reply == dbus.RequestNameReplyPrimaryOwner {
+			g.name = conn
+			held.Store(conn)
+
+			return true
+		}
+	}
+	defer func() { _ = conn.Close() }()
+
+	// A bus that refuses the name to this launch does not make another agent.
+	return err != nil && !hasOwner(conn, g.id)
+}
+
+func hasOwner(conn *dbus.Conn, id string) (owned bool) {
+	return conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, busName(id)).Store(&owned) == nil && owned
+}
+
+// Running reports whether an agent id has its name on the session bus.
+func Running(id string) bool {
+	conn, err := xdg.Bus()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = conn.Close() }()
+
+	return hasOwner(conn, id)
+}
+
+// foreignState returns the state of the agent when the lock is free: the one of
+// an agent that holds another lock, or Closing without any.
+func (g *Gate) foreignState() State {
+	conn, err := xdg.Bus()
+	if err != nil {
+		return Closing
+	}
+	defer func() { _ = conn.Close() }()
+	if !hasOwner(conn, g.id) {
+		return Closing
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	var s byte
+	if err := conn.Object(busName(g.id), busPath(g.id)).
+		CallWithContext(ctx, stateInterface(g.id)+"."+methodState, dbus.FlagNoAutoStart).Store(&s); err != nil {
+		return Starting // or it has just ended: Claim tells
+	}
+
+	return known(State(s))
+}
 
 // opener is openAgent.
 type opener func(id string, l Launch) error
@@ -83,8 +157,12 @@ type Receiver struct {
 }
 
 // Serve takes the messages of the other launches for the agent id, until the
-// process ends. Any program of the session may send one: they are checked here.
+// process ends, on the connection of Claim. Any program of the session may send
+// one: they are checked here.
 func Serve(id string, r Receiver) error {
+	if conn := held.Load(); conn != nil {
+		return serve(conn, id, r)
+	}
 	conn, err := xdg.Bus()
 	if err != nil {
 		return err
@@ -124,7 +202,7 @@ func serve(conn *dbus.Conn, id string, r Receiver) error {
 	if err != nil {
 		return err
 	}
-	if reply != dbus.RequestNameReplyPrimaryOwner {
+	if reply != dbus.RequestNameReplyPrimaryOwner && reply != dbus.RequestNameReplyAlreadyOwner {
 		return errors.New("handover: the name of the agent is taken on the session bus")
 	}
 

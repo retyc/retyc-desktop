@@ -14,11 +14,15 @@ func dataHome() (base, name string, err error) {
 	return base, "retyc-desktop", err
 }
 
+// runtimeDir is replaced by the tests, which must not touch the lock of a real
+// agent.
+var runtimeDir = xdg.RuntimeDir
+
 // SessionLock is the file the running agent holds on Linux: one for the session,
 // as there is one agent on its bus, wherever a launch looks for its data. Without
 // a folder of the session it is Lock.
 func (p Paths) SessionLock() string {
-	if dir := xdg.RuntimeDir(); dir != "" {
+	if dir := runtimeDir(); dir != "" {
 		return filepath.Join(dir, xdg.AppID+".lock")
 	}
 

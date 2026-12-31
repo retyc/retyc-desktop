@@ -27,6 +27,12 @@ func openAgent(args ...string) error {
 // Finder never come here: LaunchServices starts one process only for them.
 func (g *Gate) deliver() bool { return g.open(openArgs(g.id, g.launch.Paths)...) == nil }
 
+// claimName has no name to take: the lock is always at the same place.
+func (g *Gate) claimName() bool { return true }
+
+// foreignState is the state of the agent when the lock is free: there is none.
+func (g *Gate) foreignState() State { return Closing }
+
 // openArgs returns the arguments of open for paths. One that does not exist
 // would make it refuse them all. An absolute path cannot be read as an option.
 func openArgs(bundleID string, paths []string) []string {

@@ -23,10 +23,10 @@ func ConfigHome() (string, error) { return base("XDG_CONFIG_HOME", ".config") }
 func CacheHome() (string, error) { return base("XDG_CACHE_HOME", ".cache") }
 
 // RuntimeDir returns the folder of the sockets and locks of the session, "" when
-// there is none that is the user's own: after a su, the environment may name the
-// one of somebody else.
+// there is none that is the user's own. The one of the system comes first: the
+// environment names another one in a terminal inside a snap, or after a su.
 func RuntimeDir() string {
-	return firstOwn(os.Getenv("XDG_RUNTIME_DIR"), "/run/user/"+strconv.Itoa(os.Getuid()))
+	return firstOwn("/run/user/"+strconv.Itoa(os.Getuid()), os.Getenv("XDG_RUNTIME_DIR"))
 }
 
 func firstOwn(dirs ...string) string {

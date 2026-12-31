@@ -19,6 +19,8 @@ const agentEnv = "RETYC_TEST_GATE_AGENT"
 
 // TestMain plays the agent when TestGate starts this binary as another process.
 func TestMain(m *testing.M) {
+	// Never the bus of the real session: a gate takes a name there.
+	_ = os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere")
 	lock := os.Getenv(agentEnv)
 	if lock == "" {
 		os.Exit(m.Run())

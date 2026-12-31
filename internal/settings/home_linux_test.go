@@ -27,7 +27,9 @@ func TestEraseLeavesNothing(t *testing.T) {
 	for _, name := range []string{"XDG_DATA_HOME", "XDG_CACHE_HOME"} {
 		t.Setenv(name, "")
 	}
-	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	before := runtimeDir
+	t.Cleanup(func() { runtimeDir = before })
+	runtimeDir = func() string { return filepath.Join(home, "run") }
 	if err := os.Mkdir(filepath.Join(home, "run"), 0o700); err != nil {
 		t.Fatal(err)
 	}
