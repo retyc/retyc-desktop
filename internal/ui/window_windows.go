@@ -27,9 +27,8 @@ type window struct {
 	released atomic.Bool
 }
 
-// newWindow creates the window, shown, at size. While the application runs it
-// is called on the main thread, and handles messages until the WebView2
-// exists.
+// newWindow creates the window, shown, at size. It handles messages until the
+// WebView2 exists. Main thread.
 func (a *App) newWindow(size windowSize) *window {
 	w := &window{}
 	w.WebviewWindow = a.app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -127,16 +126,29 @@ func (a *App) showWindow() {
 
 // createWindow makes the window that showWindow wants. The page asks for the
 // view when it loads. Main thread; other work of the main thread may run
-// before it returns, showWindow and hideWindow included.
+// before it returns, showWindow and hideWindow included. When the window cannot
+// be made the agent runs on, and the next showWindow tries again.
 func (a *App) createWindow() {
 	size := sizeOf(a.view().Screen)
+	a.failed.Store(false)
+	a.making.Store(true)
 	w := a.newWindow(size)
+	a.making.Store(false)
+	failed := a.failed.Load()
+	// A window closed before its WebView2 exists is gone, without an event.
+	if gone := w.NativeWindow() == nil; failed || gone {
+		a.discard(w)
+		w = nil
+	}
 	a.mu.Lock()
 	a.win, a.size, a.creating = w, size, false
 	shown := a.shown
 	a.mu.Unlock()
-	if !shown {
-		a.hideWindow() // closed meanwhile
+	if w == nil || !shown {
+		a.hideWindow() // closed meanwhile, or never made
+		if failed {
+			go a.notifier.notify(WindowFailedNotice)
+		}
 
 		return
 	}

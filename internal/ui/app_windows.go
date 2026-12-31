@@ -171,6 +171,9 @@ type App struct {
 	pickFolder string
 	// downloadFolder is where the last transfer was downloaded, when chosen.
 	downloadFolder string
+	// making is set while the window is being made, and failed when it could
+	// not be (guardWebview).
+	making, failed atomic.Bool
 	// quitting stops the updates of the interface, which Wails is taking
 	// down, while the agent unmounts.
 	quitting atomic.Bool
@@ -206,7 +209,7 @@ func Run(cfg Config) error {
 		last: agent.Status{NoMount: cfg.Agent.Status().NoMount},
 		size: windowSize{winWidth, winHeight},
 	}
-	a.app = application.New(application.Options{
+	options := application.Options{
 		Name:        "Retyc",
 		Description: "Retyc Desktop",
 		Icon:        appIcon,
@@ -237,13 +240,9 @@ func Run(cfg Config) error {
 			WndProcInterceptor:            a.intercept,
 		},
 		OnShutdown: a.shutdown,
-	})
-
-	if !cfg.StartHidden {
-		// Started by the user: the window opens with the application. At
-		// session start it is made when it is first needed.
-		a.win = a.newWindow(a.size)
 	}
+	a.guardWebview(&options)
+	a.app = application.New(options)
 
 	a.buildTray()
 	cfg.Agent.Subscribe(a.onStatus)

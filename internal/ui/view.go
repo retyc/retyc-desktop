@@ -163,6 +163,10 @@ const (
 // NotifyTitle is the title of the notifications.
 const NotifyTitle = "Retyc"
 
+// WindowFailedNotice tells that the window could not be opened.
+const WindowFailedNotice = "La fenêtre n'a pas pu s'ouvrir. Retyc reste actif : réessayez dans un instant, " +
+	"puis redémarrez l'ordinateur si le problème persiste."
+
 // problemTexts explain the problems: a title and a message.
 var problemTexts = map[agent.Problem][2]string{
 	agent.ProblemSpool: {

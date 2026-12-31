@@ -9,7 +9,7 @@ require (
 	github.com/retyc/retyc-cli v1.7.5
 	github.com/retyc/retyc-cli/core v1.7.5
 	github.com/tc-hib/winres v0.3.1
-	github.com/wailsapp/wails/v3 v3.1.0
+	github.com/wailsapp/wails/v3 v3.2.0
 	github.com/winfsp/cgofuse v1.6.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.64.0
@@ -23,7 +23,7 @@ require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
-	github.com/ebitengine/purego v0.11.1 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
