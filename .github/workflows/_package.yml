@@ -188,7 +188,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: ubuntu:24.04
+          - image: ubuntu:26.04
             format: deb
           - image: fedora:45
             format: rpm
