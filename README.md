@@ -161,7 +161,9 @@ a warning.
 - "Send with Retyc" is in the menu of the files and folders of Files (Nautilus), Nemo, Caja and
   Dolphin, and in "Open with" elsewhere, for common types of files. Nautilus and Caja need their
   Python bindings, which the packages recommend (`python3-nautilus`, `python3-caja`,
-  `nautilus-python`). Quit the file manager (`nautilus -q`) or log in again to see the entry.
+  `nautilus-python`). They read them when they start: quit the file manager (`nautilus -q`,
+  `caja -q`) or log in again to see the entry. Caja runs as long as the session: closing its
+  windows is not enough.
 - GNOME shows no tray icon on Debian and Fedora without the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
   (Ubuntu has it). The window does everything without it: start Retyc again to reopen it.

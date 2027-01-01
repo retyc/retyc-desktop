@@ -12,3 +12,10 @@ if [ -e /etc/apparmor.d/abi/4.0 ]; then
 		apparmor_parser -r -T -W "$profile" || true
 	fi
 fi
+
+# At the first installation only: "configure" without a former version (deb), or
+# 1 (rpm). Nautilus and Caja load their extensions when they start, and Caja runs
+# as long as the session: nothing here may stop it.
+if [ "${1-}" = 1 ] || { [ "${1-}" = configure ] && [ -z "${2-}" ]; }; then
+	echo 'Retyc: to see "Send with Retyc" in the file manager, log in again, or quit it ("caja -q", "nautilus -q").'
+fi

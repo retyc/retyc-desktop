@@ -706,6 +706,9 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 - L'extension lance l'agent dans une portée systemd à part, pour qu'il survive au
   gestionnaire de fichiers (constaté avec Nautilus). Si `systemd-run` échoue, elle le lance
   directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
+- Nautilus et Caja ne lisent leurs extensions qu'à leur démarrage, et Caja dure autant que la
+  session : le paquet dit, à la première installation, de le relancer ou de se reconnecter
+  (constaté avec Caja 1.26 sous Ubuntu 26.04, en conteneur).
 - « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
   `application/octet-stream`. Sur un système sans application pour l'un de ces types, le
   bureau peut choisir Retyc par défaut : il ouvre alors un transfert, sans rien envoyer.
@@ -725,5 +728,4 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
   fichier local, avec un avertissement (constatés).
 - Vérifié sur les deux sessions GNOME : installation, connexion, envoi, réception, coffre
   (GNOME Keyring et oo7), menu de Nautilus, profil AppArmor, mise à jour et suppression.
-- **[à vérifier]** : KDE (Dolphin, KWallet), Caja, Nemo, l'exécution sur arm64, et la CI
-  elle-même.
+- **[à vérifier]** : KDE (Dolphin, KWallet), Nemo et l'exécution sur arm64.

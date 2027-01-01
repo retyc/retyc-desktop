@@ -144,6 +144,8 @@ nfpms:
           - gnome-keyring | kwallet6 | libkf5wallet-bin
           - python3-nautilus
           - python3-caja
+          # Caja loads no extension without it, and python3-caja does not ask for it.
+          - python3-gi
       rpm:
         dependencies:
           - libc.so.6()(64bit)
