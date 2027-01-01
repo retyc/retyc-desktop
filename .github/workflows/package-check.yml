@@ -1,12 +1,13 @@
 name: Package check
 
-# Builds and tests the packages (.msi, .dmg, .deb, .rpm) on a branch or pull request that changes how
-# they are built, or on demand (Actions tab). A change to the Go code alone does
-# not run it: release.yml runs the same checks before every release.
+# Builds and tests the packages (.msi, .dmg, .deb, .rpm) on a pull request that
+# changes how they are built, once it is merged, or on demand (Actions tab). A
+# change to the Go code alone does not run it: release.yml runs the same checks
+# before every release.
 on:
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches: [master]
     paths: &package_paths
       - '.goreleaser.yaml'
       - 'go.mod'
@@ -30,7 +31,4 @@ concurrency:
 jobs:
   package:
     name: Package
-    # Same rule as main.yml: a branch of this repository is checked by its
-    # push, the pull_request run is only for forks.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     uses: ./.github/workflows/_package.yml

@@ -1,11 +1,11 @@
 name: _Package
 
-# Builds the macOS disk image and starts its application, then the archives, the
-# installer and the Linux packages as a goreleaser snapshot, installs and removes
-# the .msi on Windows, and the .deb and .rpm on Ubuntu and Fedora. Called by
-# package-check.yml when the packaging changes, and by release.yml before
-# goreleaser, so that a broken installer stops the release rather than being
-# published. The release publishes the disk image made here:
+# Builds the macOS disk image and starts its application. Beside it, builds the
+# archives, the installer and the Linux packages as a goreleaser snapshot, then
+# installs and removes the .msi on Windows, and the .deb and .rpm on Ubuntu and
+# Fedora. Called by package-check.yml when the packaging changes, and by
+# release.yml before goreleaser, so that a broken installer stops the release
+# rather than being published. The release publishes the disk image made here:
 # goreleaser runs on Linux and cannot make it.
 on:
   workflow_call:
@@ -30,33 +30,8 @@ permissions:
   contents: read
 
 jobs:
-  # Whether this run needs a macOS runner (scripts/ci-needs-macos.sh).
-  changes:
-    name: Changes
-    runs-on: ubuntu-latest
-    outputs:
-      macos: ${{ steps.macos.outputs.needed }}
-
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Is macOS concerned?
-        id: macos
-        env:
-          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
-          ALWAYS: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch }}
-        run: |
-          needed=true
-          [ "$ALWAYS" = true ] || needed=$(scripts/ci-needs-macos.sh "$BASE")
-          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
-
   macos:
     name: macOS disk image
-    needs: changes
-    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
 
@@ -132,12 +107,6 @@ jobs:
 
   build:
     name: Build
-    needs: [changes, macos]
-    # Without the disk image when the change does not concern macOS, never when
-    # it failed.
-    if: >-
-      !cancelled() && needs.changes.result == 'success' &&
-      (needs.macos.result == 'success' || needs.changes.outputs.macos == 'false')
     runs-on: ubuntu-latest
 
     steps:
@@ -165,15 +134,8 @@ jobs:
             *) echo "RETYC_SNAPSHOT_VERSION=0.0.0-snapshot" ;;
           esac >> "$GITHUB_ENV"
 
-      # .goreleaser.yaml adds it to the checksums and to the release.
-      - name: Download the macOS disk image
-        if: needs.macos.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: macos
-          path: packages
-
-      # No signature: there is nothing to publish, and no cosign here.
+      # No signature: there is nothing to publish, and no cosign here. Nor the
+      # macOS disk image, which only the release adds to its checksums.
       - name: GoReleaser (snapshot)
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -197,8 +159,6 @@ jobs:
   install:
     name: Install test
     needs: build
-    # Not the default condition, which a skipped macOS job makes false.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: windows-latest
 
     steps:
@@ -222,7 +182,6 @@ jobs:
   linux:
     name: Install test (Linux)
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
