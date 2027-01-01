@@ -265,7 +265,8 @@ func everyText() []string {
 		for _, overlay := range overlays {
 			add(WithDownload(DescribeWindow(st, overlay, transfer.Snapshot{}, NothingCopied), overlay, true))
 		}
-		add(Tooltip(st), AttentionNotice(st), MenuEntries(st, transfer.Snapshot{}))
+		add(Tooltip(st), AttentionNotice(st), MenuEntries(st, transfer.Snapshot{}, "1.3.0"),
+			WithUpdate(Describe(st, NoOverlay), "1.3.0"))
 	}
 	for _, tr := range transfers() {
 		for _, overlay := range overlays {
@@ -273,7 +274,7 @@ func everyText() []string {
 				add(DescribeWindow(readyStatus, overlay, tr, copied))
 			}
 		}
-		add(ConfirmReloginText(tr), MenuEntries(readyStatus, tr),
+		add(ConfirmReloginText(tr), MenuEntries(readyStatus, tr, ""),
 			DescribeWindow(agent.Status{State: agent.Disconnected}, TransferOverlay, tr, NothingCopied))
 	}
 	now := time.Now()
@@ -294,7 +295,7 @@ func everyText() []string {
 	for _, p := range listProblems {
 		add(describeMembers(transfer.Found{Problem: p}))
 	}
-	add(ReadyNotice.String())
+	add(ReadyNotice.String(), UpdateNotice("1.3.0"))
 
 	return out
 }

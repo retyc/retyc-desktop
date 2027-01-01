@@ -197,7 +197,7 @@ func TestTransferChangesTheOtherScreens(t *testing.T) {
 			t.Errorf("first action = %+v, want %q", b, tt.label)
 		}
 		found := false
-		for _, e := range MenuEntries(readyStatus, tt.tr) {
+		for _, e := range MenuEntries(readyStatus, tt.tr, "") {
 			found = found || e.ID == MenuIDTransfer && e.Label == tt.label && e.Enabled && !e.Hidden
 		}
 		if !found {

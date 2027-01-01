@@ -75,6 +75,7 @@ func FormValues(c settings.Config) map[string]string {
 	return map[string]string{
 		"desktop.autostart":        b(c.Desktop.Autostart),
 		"desktop.explorer_menu":    b(c.Desktop.ExplorerMenu),
+		"desktop.update_check":     b(c.Desktop.UpdateCheck),
 		"api.concurrency.upload":   i(c.API.Concurrency.Upload),
 		"api.concurrency.download": i(c.API.Concurrency.Download),
 		"api.retry.max_wait":       c.API.Retry.MaxWait.String(),
@@ -134,6 +135,7 @@ func ParseForm(base settings.Config, values map[string]string) (settings.Config,
 	p := &formParser{values: values, errs: map[string]string{}}
 	p.boolean("desktop.autostart", &c.Desktop.Autostart)
 	p.boolean("desktop.explorer_menu", &c.Desktop.ExplorerMenu)
+	p.boolean("desktop.update_check", &c.Desktop.UpdateCheck)
 	p.number("api.concurrency.upload", &c.API.Concurrency.Upload)
 	p.number("api.concurrency.download", &c.API.Concurrency.Download)
 	p.duration("api.retry.max_wait", &c.API.Retry.MaxWait)
@@ -159,6 +161,8 @@ type Change struct {
 	Autostart bool
 	// ExplorerMenu: the item of the menu of Explorer is added or removed.
 	ExplorerMenu bool
+	// UpdateCheck: the checks for a newer release start or stop.
+	UpdateCheck bool
 }
 
 // Changes compares the settings in force with the ones saved.
@@ -170,6 +174,7 @@ func Changes(old, c settings.Config) Change {
 		Autostart: o.Desktop.Autostart != n.Desktop.Autostart,
 
 		ExplorerMenu: o.Desktop.ExplorerMenu != n.Desktop.ExplorerMenu,
+		UpdateCheck:  o.Desktop.UpdateCheck != n.Desktop.UpdateCheck,
 	}
 }
 

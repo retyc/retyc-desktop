@@ -85,7 +85,7 @@ func TestTextsNameNoDrive(t *testing.T) {
 			}
 		}
 		check("notice", st, Tooltip(st), AttentionNotice(st), ConfirmReloginText(transfer.Snapshot{}))
-		for _, e := range MenuEntries(st, transfer.Snapshot{}) {
+		for _, e := range MenuEntries(st, transfer.Snapshot{}, "") {
 			if !e.Hidden {
 				check("menu", st, e.Label)
 			}

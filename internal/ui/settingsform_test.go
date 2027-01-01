@@ -49,8 +49,8 @@ func TestFormFields(t *testing.T) {
 	for _, f := range form.Fields {
 		keys = append(keys, f.Key)
 	}
-	want := "desktop.autostart,desktop.explorer_menu,api.concurrency.upload,api.concurrency.download," +
-		"api.retry.max_wait,api.retry.max_attempts,api.base_url"
+	want := "desktop.autostart,desktop.update_check,desktop.explorer_menu,api.concurrency.upload," +
+		"api.concurrency.download,api.retry.max_wait,api.retry.max_attempts,api.base_url"
 	if got := strings.Join(keys, ","); got != want {
 		t.Errorf("fields = %s\nwant %s", got, want)
 	}
@@ -107,7 +107,8 @@ func TestChanges(t *testing.T) {
 	c.API.BaseURL = "https://api.example.test"
 	c.Desktop.Autostart = false
 	c.Desktop.ExplorerMenu = false
-	if ch := Changes(old, c); !ch.Relogin || !ch.Autostart || !ch.ExplorerMenu {
+	c.Desktop.UpdateCheck = false
+	if ch := Changes(old, c); !ch.Relogin || !ch.Autostart || !ch.ExplorerMenu || !ch.UpdateCheck {
 		t.Fatalf("Changes = %+v", ch)
 	}
 }

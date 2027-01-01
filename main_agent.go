@@ -22,6 +22,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/ui"
+	"github.com/retyc/retyc-desktop/internal/update"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -188,17 +189,24 @@ func runAgent(l launch, gate *handover.Gate) int {
 	received = transfer.NewReceiver(transfer.ReceiverOptions{ListOptions: lists, Unlock: ag.UnlockKey})
 
 	err = ui.Run(ui.Config{
-		Agent:             ag,
-		StartHidden:       l.hidden,
-		Send:              l.send,
-		SendPaths:         l.paths,
-		Transfers:         transfers,
-		Sent:              sent,
-		Received:          received,
-		Quitting:          gate.SetClosing,
-		Restarting:        restarting.Store,
-		Listening:         gate.SetListening,
-		Stopped:           func() { logger.Printf("retyc-desktop stopped") },
+		Agent:       ag,
+		StartHidden: l.hidden,
+		Send:        l.send,
+		SendPaths:   l.paths,
+		Transfers:   transfers,
+		Sent:        sent,
+		Received:    received,
+		Quitting:    gate.SetClosing,
+		Restarting:  restarting.Store,
+		Listening:   gate.SetListening,
+		Stopped:     func() { logger.Printf("retyc-desktop stopped") },
+		Updates: update.New(update.Options{
+			Version:   buildinfo.Version,
+			Client:    session.NewHTTPClient(buildinfo.UserAgent()),
+			Enabled:   func() bool { return store.Get().Desktop.UpdateCheck },
+			StatePath: paths.Update(),
+			Logf:      logger.Printf,
+		}),
 		Settings:          store,
 		SetAPIURL:         backend.SetAPIURL,
 		ApplyLive:         session.ApplyLive,

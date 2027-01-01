@@ -362,8 +362,16 @@ Une passphrase fausse laisse cet écran en place avec un message clair
 - Installeur Windows : un MSI par utilisateur, sans droits admin (§ 14.1), signé quand le
   certificat de signature de code sera fourni par le porteur du projet.
 - Lancement automatique à l'ouverture de session, désactivable dans les réglages.
-- Mise à jour **[proposé]** : l'agent vérifie la présence d'une version plus récente
-  et la signale ; la mise à jour automatique silencieuse n'est pas dans le lot 1.
+- Mise à jour **[décidé, 2027-01-01]** : l'agent cherche une version stable plus récente une
+  minute après son démarrage, puis une fois par jour (`internal/update`), et la signale ; il ne
+  télécharge et n'installe rien.
+  - Source : la redirection de `releases/latest` sur GitHub, sans son API (60 requêtes par heure et
+    par IP). Une version n'est signalée qu'une fois ses fichiers publiés. Ni jeton ni compte n'est
+    envoyé.
+  - Une notification par version, puis un bouton dans la fenêtre et une entrée dans le menu de
+    l'icône, qui ouvrent la page de la version. « Mise à jour requise » a toujours ce bouton.
+  - Réglage « Vérifier les mises à jour » (`desktop.update_check`), actif par défaut.
+  - Un build qui n'est ni une version ni une `-rc` ne cherche rien.
 - L'agent est construit avec une version (`cmd.Version` ou son équivalent après le
   lot 0) : l'API répond 426 à un client sous sa version minimale ; ce cas affiche
   « mise à jour requise ».

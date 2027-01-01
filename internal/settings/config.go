@@ -97,6 +97,8 @@ type Desktop struct {
 	Autostart bool `yaml:"autostart"`
 	// ExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer.
 	ExplorerMenu bool `yaml:"explorer_menu"`
+	// UpdateCheck looks for a newer release once a day (package update).
+	UpdateCheck bool `yaml:"update_check"`
 }
 
 // Bounds of the settings, those of retyc-cli.
@@ -116,7 +118,7 @@ func Defaults() Config {
 			Concurrency: Concurrency{Upload: 4, Download: 4},
 			Retry:       Retry{MaxWait: Duration(30 * time.Second), MaxAttempts: 10},
 		},
-		Desktop: Desktop{Autostart: true, ExplorerMenu: true},
+		Desktop: Desktop{Autostart: true, ExplorerMenu: true, UpdateCheck: true},
 	}
 }
 
@@ -263,7 +265,7 @@ func Save(path string, c Config) error {
 		return fmt.Errorf("encoding the settings: %w", err)
 	}
 
-	return writeAtomic(path, buf.Bytes())
+	return WriteAtomic(path, buf.Bytes())
 }
 
 // pathless returns the cause of a file error without the path it quotes.
@@ -278,8 +280,8 @@ func pathless(err error) error {
 	return err
 }
 
-// writeAtomic replaces path with b, synced to disk before the rename.
-func writeAtomic(path string, b []byte) error {
+// WriteAtomic replaces path with b, synced to disk before the rename.
+func WriteAtomic(path string, b []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("writing %s: %w", filepath.Base(path), pathless(err))

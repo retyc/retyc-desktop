@@ -114,6 +114,53 @@ func TestWithRestart(t *testing.T) {
 	}
 }
 
+func TestWithUpdate(t *testing.T) {
+	for _, st := range []agent.Status{{State: agent.Ready}, {State: agent.Disconnected}} {
+		v := DescribeWindow(st, NoOverlay, transfer.Snapshot{}, NothingCopied)
+		before := len(v.Buttons)
+		if got := WithUpdate(v, ""); slices.Contains(offered(got), ActUpdate) {
+			t.Errorf("%s: offered without a release", st.State)
+		}
+		got := WithUpdate(v, "1.3.0")
+		last := got.Buttons[len(got.Buttons)-1]
+		if last != (Button{ActUpdate, "Télécharger la version 1.3.0", false}) || len(v.Buttons) != before {
+			t.Errorf("%s: %+v", st.State, got)
+		}
+	}
+	v := DescribeWindow(agent.Status{State: agent.Ready}, TransferOverlay, transfer.Snapshot{}, NothingCopied)
+	if slices.Contains(offered(WithUpdate(v, "1.3.0")), ActUpdate) {
+		t.Error("offered on the transfer")
+	}
+}
+
+// A version the service refuses always leads to the download, once.
+func TestUpgradeRequiredOffersTheDownload(t *testing.T) {
+	for _, state := range []agent.State{agent.Error, agent.Disconnected} {
+		st := agent.Status{State: state, Problem: agent.ProblemUpgrade}
+		for _, version := range []string{"", "1.3.0"} {
+			n := 0
+			for _, id := range offered(WithUpdate(Describe(st, NoOverlay), version)) {
+				if id == ActUpdate {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("%s, release %q: offered %d times", state, version, n)
+			}
+		}
+	}
+}
+
+func TestUpdateInTheMenu(t *testing.T) {
+	for _, version := range []string{"", "1.3.0"} {
+		entries := MenuEntries(agent.Status{State: agent.Ready}, transfer.Snapshot{}, version)
+		i := slices.IndexFunc(entries, func(e MenuEntry) bool { return e.ID == MenuIDUpdate })
+		if i < 0 || entries[i].Hidden != (version == "") || !strings.HasSuffix(entries[i].Label, version) {
+			t.Errorf("release %q: %+v", version, entries)
+		}
+	}
+}
+
 func TestLosesTransfer(t *testing.T) {
 	for what, c := range map[string]struct {
 		tr   transfer.Snapshot

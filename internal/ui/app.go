@@ -16,6 +16,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
+	"github.com/retyc/retyc-desktop/internal/update"
 )
 
 //go:embed frontend
@@ -70,6 +71,8 @@ type Config struct {
 	// be empty.
 	Send      bool
 	SendPaths []string
+	// Updates looks for a newer release; Run runs it.
+	Updates *update.Checker
 	// Settings holds the settings the « Réglages » screen edits.
 	Settings *settings.Store
 	// SetAPIURL changes the API of the backend (logged out).
@@ -149,6 +152,8 @@ type App struct {
 	quitting atomic.Bool
 	// stopping is set while quitAgent waits for the agent.
 	stopping atomic.Bool
+	// stopUpdates ends the checks for a newer release.
+	stopUpdates context.CancelFunc
 }
 
 // windowSize is a width and a height.
@@ -201,6 +206,10 @@ func Run(cfg Config) error {
 	cfg.Transfers.Listen(a.onTransfer)
 	cfg.Sent.Listen(a.onSent)
 	cfg.Received.Listen(a.onReceived)
+	cfg.Updates.Listen(a.onUpdate)
+	var updates context.Context
+	updates, a.stopUpdates = context.WithCancel(context.Background())
+	defer a.stopUpdates()
 	a.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		cfg.Listening()
 		if cfg.Send {
@@ -212,6 +221,7 @@ func Run(cfg Config) error {
 		}
 		a.platformStarted()
 		go a.start()
+		go cfg.Updates.Run(updates)
 	})
 
 	return a.app.Run()
@@ -245,7 +255,7 @@ func (a *App) start() {
 func (a *App) buildTray() {
 	a.menu = a.app.NewMenu()
 	a.items = map[string]*application.MenuItem{}
-	for _, e := range MenuEntries(a.last, transfer.Snapshot{}) {
+	for _, e := range MenuEntries(a.last, transfer.Snapshot{}, "") {
 		if e.Separator {
 			a.menu.AddSeparator()
 
@@ -282,6 +292,8 @@ func (a *App) menuAction(id string) {
 		a.setOverlay(ReceivedOverlay)
 	case MenuIDOpenRetyc:
 		go a.openRetyc()
+	case MenuIDUpdate:
+		go a.openURL(a.cfg.Updates.Page())
 	case MenuIDShow:
 		a.setOverlay(NoOverlay)
 	case MenuIDSettings:
@@ -404,6 +416,18 @@ func (a *App) onReceived(e transfer.Event) {
 		application.InvokeAsync(a.emitView)
 	default:
 		application.InvokeAsync(a.refresh) // the unlock screen has another size
+	}
+}
+
+// onUpdate follows the newer release available, version, "" for none; tell is set
+// for one the user was not told of.
+func (a *App) onUpdate(version string, tell bool) {
+	if a.quitting.Load() {
+		return
+	}
+	application.InvokeAsync(a.refresh)
+	if tell {
+		a.notifier.notify(UpdateNotice(version))
 	}
 }
 
@@ -595,11 +619,15 @@ func (a *App) view() View {
 	if a.trayMissing() {
 		v = WithoutTray(v, a.last)
 	}
-	// One at a time: the window has no room for both.
-	if replaced && !a.busy() {
+	// One at a time: the window has no room for more. The newer release comes
+	// last, for the menu of the icon offers it too.
+	switch {
+	case replaced && !a.busy():
 		v = WithRestart(v)
-	} else {
+	case stale != "":
 		v = WithStaleFileManager(v, stale)
+	default:
+		v = WithUpdate(v, a.cfg.Updates.Latest())
 	}
 	v.Draft = a.cfg.Transfers.Snapshot().Draft
 	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
@@ -625,7 +653,7 @@ func (a *App) refresh() {
 		a.tray.SetIcon(trayIcons[badge])
 	}
 
-	for _, e := range MenuEntries(st, a.cfg.Transfers.Snapshot()) {
+	for _, e := range MenuEntries(st, a.cfg.Transfers.Snapshot(), a.cfg.Updates.Latest()) {
 		item := a.items[e.ID]
 		if item == nil {
 			continue
@@ -928,6 +956,7 @@ func (a *App) overlayAction(id string) {
 // do it already.
 func (a *App) shutdown() {
 	asked := a.quitting.Swap(true)
+	a.stopUpdates()
 	a.cfg.Quitting(true)
 	if !asked {
 		// Not through quitAgent, which comes after the send stopped or after
