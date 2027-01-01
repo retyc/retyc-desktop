@@ -75,8 +75,15 @@ func (a *App) platformOptions(o *application.Options) {
 	}
 }
 
-// bounded returns size as it is: the taskbar leaves room for every screen.
-func (a *App) bounded(size windowSize) windowSize { return size }
+// bounded returns size, which counts the title bar, within what the taskbar
+// leaves of the screen: the page scrolls, and its buttons stay visible.
+func (a *App) bounded(size windowSize) windowSize {
+	if s := a.app.Screen.GetPrimary(); s != nil && s.WorkArea.Height > 0 {
+		size.height = min(size.height, s.WorkArea.Height)
+	}
+
+	return size
+}
 
 // listenPlatform checks what the other launches give, which comes through the
 // single instance of Wails.

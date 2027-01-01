@@ -587,6 +587,17 @@ body.scroll {
 
 .t-buttons { margin-top: 14px; }
 
+/* The form may be longer than the window: its buttons stay visible. */
+.transfer[data-step="form"] .t-bottom {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 10px 0 8px;
+}
+
+.transfer[data-step="form"] .t-buttons { margin-top: 0; }
+
 /* The sent transfers. */
 
 .s-items {

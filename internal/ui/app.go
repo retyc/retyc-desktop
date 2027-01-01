@@ -56,7 +56,7 @@ const raiseGap = 2 * time.Second
 const (
 	winWidth, winHeight           = 440, 600
 	settingsWidth, settingsHeight = 620, 760
-	transferWidth, transferHeight = 560, 660
+	transferWidth, transferHeight = 560, 820
 )
 
 // Config configures Run.
