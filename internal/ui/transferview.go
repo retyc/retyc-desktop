@@ -237,6 +237,12 @@ func AsksToQuit(tr transfer.Snapshot) bool {
 	return tr.Phase == transfer.Sending || hasPassphrase(tr)
 }
 
+// LosesTransfer is AsksToQuit, or whether a transfer is being prepared: only the
+// question before quitting tells that it is not kept.
+func LosesTransfer(tr transfer.Snapshot) bool {
+	return AsksToQuit(tr) || tr.Phase == transfer.Editing && (tr.Active() || tr.Waiting > 0)
+}
+
 func hasPassphrase(tr transfer.Snapshot) bool {
 	return tr.Phase == transfer.Sent && tr.Result != nil && tr.Result.Passphrase != ""
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
@@ -78,5 +79,57 @@ func TestWithoutTrayOverlays(t *testing.T) {
 	}
 	if id, ok := ActionMenuID(ActShowState); !ok || id != MenuIDShow {
 		t.Errorf("ActShowState is %q", id)
+	}
+}
+
+func TestWithStaleFileManager(t *testing.T) {
+	ready := agent.Status{State: agent.Ready, NoMount: true}
+	v := DescribeWindow(ready, NoOverlay, transfer.Snapshot{}, NothingCopied)
+	if got := WithStaleFileManager(v, ""); got.Hint != v.Hint {
+		t.Errorf("without one: %q", got.Hint)
+	}
+	before := len(v.Buttons)
+	if got := WithStaleFileManager(v, "caja"); !slices.Contains(offered(got), ActRestartFiles) ||
+		!strings.Contains(got.Hint, "copie en cours") || len(v.Buttons) != before {
+		t.Errorf("caja: %+v", got)
+	}
+	out := DescribeWindow(agent.Status{State: agent.Disconnected}, NoOverlay, transfer.Snapshot{}, NothingCopied)
+	if got := WithStaleFileManager(out, "caja"); got.Hint != out.Hint || len(got.Buttons) != len(out.Buttons) {
+		t.Errorf("logged out: %q", got.Hint)
+	}
+}
+
+func TestWithRestart(t *testing.T) {
+	for _, st := range []agent.Status{{State: agent.Ready, NoMount: true}, {State: agent.Disconnected, NoMount: true}} {
+		v := DescribeWindow(st, NoOverlay, transfer.Snapshot{}, NothingCopied)
+		before := len(v.Buttons)
+		got := WithRestart(v)
+		if !slices.Contains(offered(got), ActRestart) || !strings.Contains(got.Hint, "mis à jour") ||
+			len(v.Buttons) != before {
+			t.Errorf("%s: %+v", st.State, got)
+		}
+	}
+	v := DescribeWindow(agent.Status{State: agent.Ready}, TransferOverlay, transfer.Snapshot{}, NothingCopied)
+	if slices.Contains(offered(WithRestart(v)), ActRestart) {
+		t.Error("offered on the transfer")
+	}
+}
+
+func TestLosesTransfer(t *testing.T) {
+	for what, c := range map[string]struct {
+		tr   transfer.Snapshot
+		want bool
+	}{
+		"nothing":    {transfer.Snapshot{}, false},
+		"items":      {transfer.Snapshot{Items: []transfer.Item{{}}}, true},
+		"reading":    {transfer.Snapshot{Adding: true}, true},
+		"waiting":    {transfer.Snapshot{Waiting: 1}, true},
+		"sending":    {transfer.Snapshot{Phase: transfer.Sending}, true},
+		"sent":       {transfer.Snapshot{Phase: transfer.Sent, Result: &transfer.Result{}}, false},
+		"passphrase": {transfer.Snapshot{Phase: transfer.Sent, Result: &transfer.Result{Passphrase: "x"}}, true},
+	} {
+		if got := LosesTransfer(c.tr); got != c.want {
+			t.Errorf("%s: %t", what, got)
+		}
 	}
 }

@@ -99,6 +99,17 @@ nfpms:
         dst: /usr/share/icons/hicolor/512x512/apps/com.retyc.desktop.png
       - src: packaging/linux/icons/hicolor/scalable/apps/com.retyc.desktop.svg
         dst: /usr/share/icons/hicolor/scalable/apps/com.retyc.desktop.svg
+      # The icon of the notification area, by state.
+      - src: packaging/linux/icons/hicolor/16x16/status/*.png
+        dst: /usr/share/icons/hicolor/16x16/status
+      - src: packaging/linux/icons/hicolor/22x22/status/*.png
+        dst: /usr/share/icons/hicolor/22x22/status
+      - src: packaging/linux/icons/hicolor/24x24/status/*.png
+        dst: /usr/share/icons/hicolor/24x24/status
+      - src: packaging/linux/icons/hicolor/32x32/status/*.png
+        dst: /usr/share/icons/hicolor/32x32/status
+      - src: packaging/linux/icons/hicolor/48x48/status/*.png
+        dst: /usr/share/icons/hicolor/48x48/status
       # The menus of the file managers, for all users.
       - src: packaging/linux/retyc_send.py
         dst: /usr/share/nautilus-python/extensions/retyc_send.py
@@ -125,6 +136,7 @@ nfpms:
         dst: /usr/share/doc/retyc-desktop/copyright
         packager: deb
     scripts:
+      preinstall: packaging/linux/preinstall.sh
       postinstall: packaging/linux/postinstall.sh
       postremove: packaging/linux/postremove.sh
     overrides:
@@ -144,6 +156,8 @@ nfpms:
           - gnome-keyring | kwallet6 | libkf5wallet-bin
           - python3-nautilus
           - python3-caja
+          # Caja loads no extension without it, and python3-caja does not ask for it.
+          - python3-gi
       rpm:
         dependencies:
           - libc.so.6()(64bit)

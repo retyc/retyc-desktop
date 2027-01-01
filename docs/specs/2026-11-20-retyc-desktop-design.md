@@ -686,7 +686,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 | Instance unique | Le nom `com.retyc.desktop.Agent` sur le bus de session fait foi, même quand deux lancements ne voient pas le même `XDG_RUNTIME_DIR` (terminal d'un snap). Un verrou de fichier, dans `/run/user/<uid>`, sert aussi sans bus. D-Bus passe la demande à l'agent lancé |
 | Démarrage automatique | `~/.config/autostart/com.retyc.desktop.desktop` |
 | Données | `~/.local/share/retyc-desktop` |
-| Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout |
+| Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout. Les indicateurs Ayatana (MATE, Xfce) ne lisent que le nom d'une icône du thème, pas l'image que donne Wails : les paquets installent une icône par état, et l'agent publie son nom en lisant un champ privé de Wails, ce que contrôle `check-linux-package.sh` |
 | Passphrase d'un transfert | Son bouton la copie sans la marque qui l'exclut de l'historique du presse-papiers (§ 14.2), que GTK 4 ne sait pas donner : l'écran le dit **[décidé, 2027-01-01]**. Sans bouton, l'utilisateur la copierait à la main, sans marque non plus |
 | Isolation de la fenêtre | Ubuntu refuse les espaces de noms utilisateur aux programmes sans profil AppArmor, et le bac à sable de WebKitGTK en a besoin : le paquet installe un profil `unconfined` qui ne fait que les autoriser |
 
@@ -706,6 +706,12 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 - L'extension lance l'agent dans une portée systemd à part, pour qu'il survive au
   gestionnaire de fichiers (constaté avec Nautilus). Si `systemd-run` échoue, elle le lance
   directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
+- Nautilus et Caja ne lisent leurs extensions qu'à leur démarrage, et Caja dure autant que la
+  session : le paquet dit, à la première installation, de le relancer ou de se reconnecter.
+  Tant que le gestionnaire lancé est plus ancien que l'installation, l'écran d'état propose de le
+  redémarrer (`caja -q`, `nautilus -q`) **[décidé, 2027-01-01]**, jamais sans un clic : ses fenêtres
+  se ferment. Après une suppression, l'extension encore en mémoire n'affiche plus l'entrée
+  (constaté avec Caja 1.26 sous Ubuntu 26.04, en conteneur).
 - « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
   `application/octet-stream`. Sur un système sans application pour l'un de ces types, le
   bureau peut choisir Retyc par défaut : il ouvre alors un transfert, sans rien envoyer.
@@ -717,13 +723,19 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 - Les bibliothèques chargées à l'exécution sont déclarées à la main. Fedora n'a pas de nom
   virtuel pour le Secret Service : le `.rpm` recommande GNOME Keyring, KWallet ou oo7, et
   n'ajoute rien à côté d'oo7, celui de Fedora Workstation.
-- Une mise à jour ne gêne pas l'agent lancé, qui reste à l'ancienne version jusqu'à son
-  redémarrage. La suppression ne touche à aucun dossier personnel.
+- À l'installation, pas à une mise à jour, le paquet démarre l'agent dans la session de celui qui
+  installe (`SUDO_UID` ou `PKEXEC_UID`), par son `systemd --user`, si elle a un écran
+  **[décidé, 2027-01-01]**. Après `apt remove`, dpkg présente une réinstallation comme une mise à
+  jour : `preinstall.sh` fait la différence.
+- Linux laisse tourner un programme dont le fichier est remplacé ou supprimé : l'agent surveille
+  donc le sien **[décidé, 2027-01-01]**. Après une mise à jour, il reste à l'ancienne version, le
+  dit et propose de redémarrer, jamais seul ni pendant un transfert, même en préparation. Après une suppression, il se
+  ferme, une fois les transferts finis. La connexion reste sur le poste : la suppression ne
+  touche à aucun dossier personnel, et on réinstalle parfois aussitôt.
 - La CI installe, démarre et retire les paquets amd64 en conteneur, et contrôle le contenu
   des paquets arm64.
 - `rpm -U` refuse un paquet sans signature sous Fedora 45 ; `dnf install` l'accepte pour un
   fichier local, avec un avertissement (constatés).
 - Vérifié sur les deux sessions GNOME : installation, connexion, envoi, réception, coffre
   (GNOME Keyring et oo7), menu de Nautilus, profil AppArmor, mise à jour et suppression.
-- **[à vérifier]** : KDE (Dolphin, KWallet), Caja, Nemo, l'exécution sur arm64, et la CI
-  elle-même.
+- **[à vérifier]** : KDE (Dolphin, KWallet), Nemo et l'exécution sur arm64.

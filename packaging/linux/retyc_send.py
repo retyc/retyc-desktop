@@ -61,7 +61,8 @@ class RetycSendExtension(GObject.GObject, Nautilus.MenuProvider):
     def get_file_items(self, *args):
         # The API 3.0 gives the window before the files, the API 4 does not.
         paths = local_paths(args[-1])
-        if not paths:
+        # The file manager keeps this extension once the package is removed.
+        if not paths or not os.access(AGENT, os.X_OK):
             return []
         french = GLib.get_language_names()[0].startswith("fr")
         item = Nautilus.MenuItem(name="Retyc::Send", label=LABEL_FR if french else LABEL_EN)

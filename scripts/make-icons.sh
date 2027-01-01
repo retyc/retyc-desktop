@@ -16,7 +16,8 @@
 #   internal/ui/icons/tray-<badge>.png the same for the macOS menu bar, 88 px
 #   internal/ui/icons/app.icns         application icon of macOS, 32 to 1024 px
 #   internal/ui/frontend/logo.png      the logo shown in the window
-#   packaging/linux/icons/hicolor      application icon of Linux, PNG and SVG
+#   packaging/linux/icons/hicolor      application icon of Linux, PNG and SVG, and
+#                                      those of the notification area (status)
 #
 # Sources: .media/Retyc_Icon_Blue.svg (brand-assets/Icon/SVG) and
 # .media/Retyc_Logo_Blue.png (brand-assets/Logo/PNG).
@@ -114,6 +115,16 @@ for size in 16 22 24 32 48 64 128 256 512; do
 	mkdir -p "$hicolor/${size}x${size}/apps"
 	convert "$tmp/app.png" -filter Lanczos -resize "${size}x${size}" -strip \
 		"PNG32:$hicolor/${size}x${size}/apps/com.retyc.desktop.png"
+done
+# The indicators of Ayatana (MATE, Xfce) take their icons from the theme. A
+# twelfth is left around, as in the other ones.
+for name in ok warn off offline error; do
+	for size in 16 22 24 32 48; do
+		mkdir -p "$hicolor/${size}x${size}/status"
+		convert "$tmp/tray-$name.png" -filter Lanczos -resize "$((size * 11 / 12))x$((size * 11 / 12))" \
+			-background none -gravity center -extent "${size}x${size}" -strip \
+			"PNG32:$hicolor/${size}x${size}/status/com.retyc.desktop-$name.png"
+	done
 done
 mkdir -p "$hicolor/scalable/apps"
 cp "$icon" "$hicolor/scalable/apps/com.retyc.desktop.svg"

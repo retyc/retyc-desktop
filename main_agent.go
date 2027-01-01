@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/retyc/retyc-cli/core/api"
@@ -30,6 +31,9 @@ import (
 // quits: a cold start may take a while on a busy machine.
 const handoverLimit = 60 * time.Second
 
+// restarting is set when the agent quits for the program that replaced it.
+var restarting atomic.Bool
+
 // run runs the agent until the user quits, or hands l over to the agent that
 // already runs, before any other work: Explorer starts one launch per item
 // selected.
@@ -45,7 +49,12 @@ func run(l launch) int {
 	}
 	switch handover.Enter(gate, handoverLimit, 100*time.Millisecond) {
 	case handover.Claimed:
-		return runAgent(l, gate)
+		code := runAgent(l, gate)
+		if code == 0 && restarting.Load() {
+			restart(gate)
+		}
+
+		return code
 	case handover.Delivered:
 		return 0
 	case handover.Refused:
@@ -210,6 +219,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		Received:    received,
 		Unsent:      kept,
 		Quitting:    gate.SetClosing,
+		Restarting:  restarting.Store,
 		Listening:   gate.SetListening,
 		Stopped:     func() { logger.Printf("retyc-desktop stopped") },
 		// The spool files a crash left hold decrypted content: once this

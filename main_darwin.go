@@ -47,3 +47,6 @@ func setExplorerMenu(bool, *log.Logger) error { return nil }
 
 // removeExplorerMenu does nothing, see setExplorerMenu.
 func removeExplorerMenu() error { return nil }
+
+// restart does nothing: no upgrade leaves the former agent running here.
+func restart(*handover.Gate) {}

@@ -32,6 +32,8 @@ files="
 /usr/share/icons/hicolor/48x48/apps/com.retyc.desktop.png
 /usr/share/icons/hicolor/256x256/apps/com.retyc.desktop.png
 /usr/share/icons/hicolor/scalable/apps/com.retyc.desktop.svg
+/usr/share/icons/hicolor/22x22/status/com.retyc.desktop-ok.png
+/usr/share/icons/hicolor/48x48/status/com.retyc.desktop-error.png
 /usr/share/nautilus-python/extensions/retyc_send.py
 /usr/share/caja-python/extensions/retyc_send_caja.py
 /usr/share/nemo/actions/retyc-send.nemo_action
@@ -70,7 +72,8 @@ case $package in
 	arch=$(rpm -qp --qf '%{ARCH}' "$package")
 	native=$(rpm --eval '%{_arch}')
 	install() { dnf install -y -q --nogpgcheck "$@" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log"; return 1; }; }
-	reinstall() { dnf reinstall -y -q --nogpgcheck "$package" >/dev/null; }
+	# Not dnf, which finds nothing to do for a local file.
+	reinstall() { rpm -U --replacepkgs --nosignature "$package"; }
 	remove() { dnf remove -y -q retyc-desktop >/dev/null; }
 	list() { rpm -qlp "$package"; }
 	extract() {
@@ -237,6 +240,10 @@ agent=$!
 waits 60 logged "retyc-desktop $version starting" || fail "the agent did not start"
 sleep 10
 ! gone || fail "the agent did not stay"
+# What MATE and Xfce need to show the icon, from private fields of Wails.
+gdbus call --session --dest "org.kde.StatusNotifierItem-$agent-1" --object-path /StatusNotifierItem \
+	--method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem IconName |
+	grep -q "'com.retyc.desktop-" || fail "the icon of the notification area has no name"
 pgrep -u "$(id -u)" WebKitWeb >/dev/null || fail "no web view"
 timeout 60 retyc-desktop || fail "a second launch failed"
 : >"$HOME/a file"
@@ -253,12 +260,24 @@ XDG_RUNTIME_DIR=$run/snap timeout 60 retyc-desktop || fail "a launch with anothe
 : >"$run/running"
 waits 120 test -e "$run/reinstalled" || fail "the package was not reinstalled"
 ! gone || fail "the agent ended at the upgrade"
+waits 20 logged "the program was replaced" || fail "the agent did not see the upgrade"
 timeout 60 retyc-desktop || fail "a launch after the upgrade failed"
 
 kill -TERM "$agent"
 waits 30 gone || fail "the agent did not end"
 wait "$agent" || fail "the agent ended with an error"
 logged "retyc-desktop stopped" || fail "the agent did not end cleanly"
+
+# Root removes the package, under another agent: it ends by itself.
+retyc-desktop >"$run/agent.out" 2>&1 &
+agent=$!
+sleep 10
+! gone || fail "the second agent did not stay"
+: >"$run/removable"
+waits 120 test -e "$run/removed" || fail "the package was not removed"
+waits 40 gone || fail "the agent did not end after the removal of its package"
+wait "$agent" || fail "the agent ended with an error after the removal"
+logged "the program was removed" || fail "the agent did not tell why it ended"
 SESSION
 chmod 644 "$tmp/session.sh"
 runuser -u "$user" -- env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
@@ -270,11 +289,16 @@ if [ -e "$run/running" ]; then
 	reinstall
 	: >"$run/reinstalled"
 fi
+while [ ! -e "$run/removable" ] && kill -0 "$session" 2>/dev/null; do sleep 1; done
+if [ -e "$run/removable" ]; then
+	step "removal, under a running agent"
+	remove
+	: >"$run/removed"
+fi
 wait "$session" || fail "the start check failed"
 session=
 
-step "removal"
-remove
+step "what the removal leaves"
 left=$(find /usr /etc -iname '*retyc*' 2>/dev/null || true)
 [ -z "$left" ] || fail "left behind: $left"
 [ -d "$home/.local/share/retyc-desktop" ] || fail "the data of the user is gone"

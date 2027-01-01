@@ -78,3 +78,6 @@ func setExplorerMenu(enabled bool, logger *log.Logger) error {
 
 // removeExplorerMenu removes it at the uninstallation.
 func removeExplorerMenu() error { return explorer.Disable() }
+
+// restart does nothing: no upgrade leaves the former agent running here.
+func restart(*handover.Gate) {}

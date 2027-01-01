@@ -12,6 +12,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
@@ -49,7 +50,11 @@ const (
 	ActLogoutCancel  = "logout-cancel"
 	ActSettings      = "settings"
 	ActQuit          = "quit"
-	ActOpenRetyc     = "open-retyc"
+	// ActRestart starts the program that an upgrade installed.
+	ActRestart = "restart"
+	// ActRestartFiles ends the file manager, for it to read the extension.
+	ActRestartFiles = "restart-files"
+	ActOpenRetyc    = "open-retyc"
 	// ActShowState leaves the screen for the one of the state of the agent, as
 	// MenuIDShow does. Only a window without a tray icon has it.
 	ActShowState = "show-state"
@@ -408,6 +413,45 @@ func WithoutTray(v View, st agent.Status) View {
 			}
 		}
 	}
+
+	return v
+}
+
+// WithStaleFileManager offers on the status screen to restart the file manager of
+// this command, "" for none, which must start again to show "Send with Retyc": it was running
+// when the package was installed.
+func WithStaleFileManager(v View, command string) View {
+	if command == "" || v.Screen != "status" {
+		return v
+	}
+	v.Buttons = append(slices.Clone(v.Buttons), Button{
+		ActRestartFiles, lang.Say("Redémarrer le gestionnaire de fichiers", "Restart the file manager"), false,
+	})
+	v.Hint = lang.Say("Pour avoir « Envoyer avec Retyc » dans le menu de vos fichiers. Leurs fenêtres se fermeront, "+
+		"et une copie en cours s'arrêtera.",
+		"To have \"Send with Retyc\" in the menu of your files. Their windows will close, and a copy in progress "+
+			"will stop.")
+
+	return v
+}
+
+// The notices of a program replaced, or removed, under the agent.
+var (
+	ReplacedNotice = lang.T("Retyc a été mis à jour. Redémarrez-le depuis sa fenêtre pour utiliser la nouvelle version.",
+		"Retyc was updated. Restart it from its window to use the new version.")
+	RemovedNotice = lang.T("Retyc a été désinstallé : il se ferme.", "Retyc was uninstalled: it is closing.")
+)
+
+// WithRestart offers, on the screens of the agent at rest, to start the version
+// that an upgrade installed.
+func WithRestart(v View) View {
+	if v.Screen != "status" && v.Screen != "welcome" {
+		return v
+	}
+	v.Buttons = append(slices.Clone(v.Buttons),
+		Button{ActRestart, lang.Say("Redémarrer Retyc", "Restart Retyc"), false})
+	v.Hint = lang.Say("Retyc a été mis à jour. Redémarrez-le pour utiliser la nouvelle version.",
+		"Retyc was updated. Restart it to use the new version.")
 
 	return v
 }

@@ -153,6 +153,9 @@ sudo apt install ./retyc-desktop-linux-amd64.deb   # Ubuntu
 sudo dnf install ./retyc-desktop-linux-amd64.rpm   # Fedora
 ```
 
+Installed with `sudo` from a desktop session, Retyc starts by itself a few seconds later. An upgrade
+does not start it.
+
 The packages are not signed: `rpm -U` refuses them on Fedora 45, `dnf` installs a local file with
 a warning.
 
@@ -161,7 +164,10 @@ a warning.
 - "Send with Retyc" is in the menu of the files and folders of Files (Nautilus), Nemo, Caja and
   Dolphin, and in "Open with" elsewhere, for common types of files. Nautilus and Caja need their
   Python bindings, which the packages recommend (`python3-nautilus`, `python3-caja`,
-  `nautilus-python`). Quit the file manager (`nautilus -q`) or log in again to see the entry.
+  `nautilus-python`). They read them when they start: quit the file manager (`nautilus -q`,
+  `caja -q`), from the button that the window of Retyc then shows or by hand, or log in again to
+  see the entry. Caja runs as long as the session: closing its
+  windows is not enough.
 - GNOME shows no tray icon on Debian and Fedora without the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
   (Ubuntu has it). The window does everything without it: start Retyc again to reopen it.
@@ -172,8 +178,9 @@ a warning.
 To remove Retyc: log out from its menu, quit, then `sudo apt remove retyc-desktop` or
 `sudo dnf remove retyc-desktop`. Removing the package never touches home directories;
 `retyc-desktop --uninstall`, run before by each user, ends the login and removes the files of the
-agent but `config.yaml`. An upgrade keeps everything; quit and start Retyc again to run the new
-version.
+agent but `config.yaml`. An agent that runs while its package is removed ends by itself, once
+its transfers, and the one being prepared, are over, but the login stays on this computer. An upgrade keeps everything, and the
+window then offers to restart Retyc to run the new version.
 
 The files of the agent are in `~/.local/share/retyc-desktop` (`$XDG_DATA_HOME` when set), with the
 same layout as on Windows below, without `webview\`; WebKitGTK keeps its own data in
