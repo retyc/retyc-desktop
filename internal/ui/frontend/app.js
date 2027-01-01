@@ -120,6 +120,8 @@ function render(view) {
   gear.title = view.gear ? view.gear.label : "";
   gear.setAttribute("aria-label", gear.title);
   renderButtons($("footer"), view.footer);
+  $("version").hidden = !view.version;
+  $("version").textContent = view.version || "";
 }
 
 // The buttons are drawn again only when they change: a view that comes during

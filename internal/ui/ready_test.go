@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
@@ -22,6 +23,9 @@ func TestReadyScreen(t *testing.T) {
 		v.Account != "Connecté en tant que alice@example.test" || !v.Buttons[0].Primary ||
 		strings.Join(ids, ",") != "transfer,transfers,open-retyc,settings,logout,quit" {
 		t.Fatalf("view = %+v", v)
+	}
+	if want := "Version " + buildinfo.Version; v.Version != want {
+		t.Errorf("Version = %q, want %q", v.Version, want)
 	}
 	if got := Tooltip(ready); got != "Retyc — Prêt" {
 		t.Errorf("Tooltip = %q", got)

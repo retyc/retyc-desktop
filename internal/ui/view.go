@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
@@ -124,6 +125,8 @@ type View struct {
 	// Footer holds the discreet actions under everything else (status
 	// screen).
 	Footer []Button `json:"footer,omitempty"`
+	// Version names the build, under the footer (status screen).
+	Version string `json:"version,omitempty"`
 	// Transfer is set on the transfer screen.
 	Transfer *TransferView `json:"transfer,omitempty"`
 	// Sent is set on the screen of the sent transfers.
@@ -395,9 +398,10 @@ func describeReady(st agent.Status) View {
 			{ActTransfers, txtTransfers.String(), false},
 			{ActOpenRetyc, MenuOpenRetyc.String(), false},
 		},
-		Hint:   txtStaysInTray.String(),
-		Gear:   &Button{ActSettings, txtSettings.String(), false},
-		Footer: []Button{{ActLogout, txtLogout.String(), false}, {ActQuit, MenuQuit.String(), false}},
+		Hint:    txtStaysInTray.String(),
+		Gear:    &Button{ActSettings, txtSettings.String(), false},
+		Footer:  []Button{{ActLogout, txtLogout.String(), false}, {ActQuit, MenuQuit.String(), false}},
+		Version: "Version " + buildinfo.Version,
 	}
 	if st.Account != "" {
 		v.Account = lang.Say("Connecté en tant que "+st.Account, "Logged in as "+st.Account)

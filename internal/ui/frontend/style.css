@@ -316,6 +316,16 @@ input.invalid { border-color: var(--error); }
 
 .card .footer button:hover { color: var(--text); text-decoration: underline; }
 
+/* The build, which the user may copy for the support. */
+.version {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 4px 0 -12px; /* in the padding of the card: the window is short */
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* Settings screen */
 
 body.scroll {
@@ -342,7 +352,7 @@ body.scroll {
   font-weight: 600;
   cursor: pointer;
   padding: 4px 0 8px;
-  list-style-position: outside;
+  list-style-position: inside;
 }
 
 .field {
