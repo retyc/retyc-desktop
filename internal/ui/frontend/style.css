@@ -573,6 +573,18 @@ body.scroll {
   -webkit-user-select: text;
 }
 
+/* The passphrase, hidden until the user asks for it. */
+.t-masked { position: relative; }
+.t-masked .t-secret { padding-right: 40px; }
+.t-masked .reveal { border: 0; background: transparent; padding: 6px; }
+
+.t-masked .t-secret.hidden-secret {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.reveal[aria-pressed="true"] { color: var(--brand); }
+
 .t-buttons { margin-top: 14px; }
 
 /* The sent transfers. */

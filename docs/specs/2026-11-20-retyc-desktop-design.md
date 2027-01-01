@@ -569,7 +569,8 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
    (facultatif, 5 au plus), titre, message, expiration (1 jour par défaut).
 3. Progression, annulation ; la fenêtre peut être fermée, une notification prévient à
    la fin.
-4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une.
+4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une. Elle est
+   masquée tant que l'utilisateur ne demande pas à la voir **[décidé, 2027-01-01]**.
 
 - Passphrase du transfert, comme dans l'application web : générée s'il n'y a pas de
   destinataire, ou si l'API répond `PASSPHRASE_REQUIRED` (un destinataire sans clé).
