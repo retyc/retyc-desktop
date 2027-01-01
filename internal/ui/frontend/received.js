@@ -1,19 +1,7 @@
 // The received transfers: the list, or the one opened, and the download. Texts
 // and state come from Go (internal/ui/receivedview.go). What the senders wrote
 // (titles, messages, names) is only ever set as text.
-const $ = (id) => document.getElementById(id);
-
-const node = (tag, className, text) => {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-};
-
-const show = (el, text) => {
-  el.hidden = !text;
-  el.textContent = text || "";
-};
+import { $, node, show } from "./dom.js";
 
 export function createReceived(call, renderButtons) {
   const items = $("r-items");

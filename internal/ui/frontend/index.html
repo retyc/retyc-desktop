@@ -54,40 +54,69 @@
     <p id="t-text" class="message" hidden></p>
 
     <form id="t-form" autocomplete="off" novalidate hidden>
-      <div class="t-files-box">
+      <div id="t-files-box" class="t-files-box">
+        <div id="t-files-line" class="t-files-line">
+          <p class="t-name"><b id="t-first"></b> <span id="t-others"></span>
+            <span id="t-summary" class="t-summary" role="status"></span></p>
+          <button type="button" id="t-see" class="small" aria-controls="t-items"></button>
+          <button type="button" id="t-add" class="small" aria-controls="t-add-buttons"></button>
+        </div>
         <ul id="t-items" class="t-items"></ul>
-        <p id="t-summary" class="t-summary" hidden></p>
         <p id="t-drop" class="t-drop"></p>
-        <div class="row-buttons">
+        <div id="t-add-buttons" class="row-buttons">
           <button type="button" id="t-files"></button>
           <button type="button" id="t-folders"></button>
         </div>
       </div>
       <div id="t-skipped" class="notice warning" hidden></div>
-      <div class="field">
-        <label class="field-label" for="t-recipients" id="t-recipients-label"></label>
-        <input id="t-recipients" type="text" spellcheck="false">
-        <p class="field-hint" id="t-recipients-hint"></p>
-        <p class="field-error" id="t-recipients-error" role="alert" hidden></p>
-      </div>
-      <div class="field">
-        <label class="field-label" for="t-title" id="t-title-label"></label>
-        <input id="t-title" type="text" aria-describedby="t-title-hint">
-        <p class="field-hint" id="t-title-hint"></p>
-        <p class="field-error" id="t-title-error" role="alert" hidden></p>
-      </div>
-      <div class="field">
-        <label class="field-label" for="t-message" id="t-message-label"></label>
-        <textarea id="t-message" rows="3"></textarea>
-      </div>
-      <div class="field">
-        <label class="field-label" for="t-expiration" id="t-expiration-label"></label>
-        <select id="t-expiration"></select>
+      <div id="t-compose">
+        <div class="t-mail">
+          <div class="t-mail-row">
+            <div class="t-mail-line">
+              <label class="t-tag" for="t-recipients" id="t-recipients-label"></label>
+              <div id="t-chips" class="t-chips">
+                <input id="t-recipients" type="text" spellcheck="false" autocapitalize="off" role="combobox"
+                       aria-autocomplete="list" aria-expanded="false" aria-controls="t-suggestions"
+                       aria-describedby="t-outcome">
+              </div>
+              <button type="button" id="t-members" class="small" hidden></button>
+            </div>
+            <ul id="t-suggestions" class="t-suggestions" role="listbox" hidden></ul>
+            <p class="field-error" id="t-recipients-error" role="alert" hidden></p>
+          </div>
+          <div class="t-mail-row">
+            <div class="t-mail-line">
+              <label class="t-tag" for="t-title" id="t-title-label"></label>
+              <input id="t-title" type="text" aria-describedby="t-title-side">
+              <span id="t-title-side" class="t-side"></span>
+            </div>
+            <p class="field-error" id="t-title-error" role="alert" hidden></p>
+          </div>
+          <textarea id="t-message" rows="5"></textarea>
+        </div>
+        <div class="t-expiration">
+          <label for="t-expiration" id="t-expiration-label"></label>
+          <select id="t-expiration"></select>
+        </div>
         <p class="field-error" id="t-expiration-error" role="alert" hidden></p>
+        <p id="t-outcome" class="t-outcome" aria-live="polite"></p>
       </div>
       <p id="t-error" class="notice error" role="alert" hidden></p>
       <button type="submit" hidden></button>
     </form>
+
+    <section id="t-picker" aria-labelledby="t-heading" hidden>
+      <input id="t-search" type="text" spellcheck="false" autocapitalize="off">
+      <ul id="t-people" class="t-people"></ul>
+      <p id="t-people-status" class="t-people-status" role="status" hidden></p>
+      <button type="button" id="t-people-retry" class="small" hidden></button>
+      <div class="t-picker-bottom">
+        <span id="t-count" class="t-detail" role="status"></span>
+        <span class="spacer"></span>
+        <button type="button" id="t-picker-cancel"></button>
+        <button type="button" id="t-picker-add" class="primary"></button>
+      </div>
+    </section>
 
     <div id="t-sending" hidden>
       <progress id="t-bar" max="100" value="0"></progress>
@@ -113,7 +142,7 @@
     </div>
 
     <p id="t-waiting" class="notice" hidden></p>
-    <div class="t-bottom">
+    <div id="t-bottom" class="t-bottom">
       <div id="t-buttons" class="buttons t-buttons"></div>
       <p id="t-hint" class="hint" hidden></p>
       <div id="t-footer" class="footer"></div>

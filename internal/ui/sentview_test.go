@@ -70,7 +70,7 @@ func TestSentRows(t *testing.T) {
 		it := transfer.Listed{ID: "1", Created: created, Expires: tt.expires, Status: tt.status}
 		list := transfer.SentSnapshot{Loaded: true, Items: []transfer.Listed{it}}
 		row := DescribeSent(readyStatus, list, now).Sent.Rows[0]
-		if row.Status != tt.label || row.Title != "Sans titre" || ids(View{Buttons: row.Actions}) != tt.actions ||
+		if row.Status != tt.label || row.Title != "Sans objet" || ids(View{Buttons: row.Actions}) != tt.actions ||
 			!strings.Contains(row.Dates, tt.dates) {
 			t.Errorf("%s: %+v", tt.status, row)
 		}

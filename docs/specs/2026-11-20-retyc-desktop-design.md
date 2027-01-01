@@ -479,18 +479,50 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 1. Clic droit sur des fichiers ou des dossiers, « Envoyer avec Retyc » ; ou « Nouveau
    transfert… » dans le menu de l'icône.
 2. Fenêtre : fichiers et taille totale (ajout par glisser-déposer), destinataires
-   (facultatif, 5 au plus), titre, message, expiration (1 jour par défaut).
+   (facultatif, 5 au plus), objet, message, expiration (1 jour par défaut).
 3. Progression, annulation ; la fenêtre peut être fermée, une notification prévient à
    la fin.
 4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une. Elle est
    masquée tant que l'utilisateur ne demande pas à la voir **[décidé, 2027-01-01]**.
 
+- Écran de préparation **[décidé, 2027-01-01]** (étude :
+  `docs/studies/2027-01-creation-transfert.md`, option A) :
+  - Un seul écran, sur le modèle d'un e-mail. Sans fichier, il ne montre que la zone de
+    dépôt, ses deux boutons et « Annuler ». Avec des fichiers, ceux-ci tiennent sur une
+    ligne qui se déplie ; les éléments laissés de côté restent toujours visibles.
+  - « À » : chaque adresse devient une pastille, à la frappe (`,` `;` Entrée, Tab, espace
+    après une adresse, sortie du champ) ou au collage, `Nom <adresse>` compris. Le nom
+    collé est ignoré, sauf les adresses qu'il contient hors guillemets : elles ont leur
+    pastille. Un nom sans guillemets a une virgule au plus (« Dupont, Jean ») ; les mots
+    qui le précèdent deviennent des pastilles. Une adresse invalide reste, en rouge, et un clic la remet en
+    édition. Un texte de plus de 16 Kio ou de 100 éléments est refusé en entier. Entrée
+    dans ce champ n'envoie jamais. Les adresses sont lues en Go seulement.
+  - Une adresse a un nom de domaine, et aucun caractère invisible.
+  - La pastille d'un membre montre son nom, qu'il a choisi ; elle montre son adresse si ce
+    nom contient « @ » ou si deux pastilles ont le même.
+  - Membres de l'organisation (`GET /organization/members`, ouvert à tous ses membres) :
+    5 suggestions au plus pendant la frappe, et un sélecteur, « Organisation… ». Seuls
+    les comptes actifs de personnes, autres que l'utilisateur, sont proposés ; sans clé
+    active, la mention « passphrase nécessaire ». Jusqu'à 100 membres, la liste est
+    gardée en mémoire et filtrée sur le poste, sans tenir compte des accents ; au-delà,
+    le serveur cherche. Elle est oubliée à la fin de la session.
+  - Sans organisation, ou seul dans la sienne, l'utilisateur ne voit pas le bouton. Une
+    panne de cette liste ne bloque ni la saisie d'adresses ni l'envoi.
+  - Le bouton dit ce qu'il fait, « Créer le lien » ou « Envoyer à 2 personnes », et une
+    phrase annonce la suite ; l'adresse en cours de frappe compte déjà. Si ce qui partirait
+    n'est pas ce que le bouton annonçait au moment du clic, rien n'est envoyé : le bouton
+    change, et l'utilisateur clique de nouveau. Il est inactif avec une adresse invalide
+    ou plus de 5 destinataires.
+  - Le « titre » de l'API s'appelle « objet » à l'écran, et « Sans objet » dans les
+    listes.
+  - Échap ferme les suggestions, ou arrête leur recherche, puis le sélecteur, puis la
+    fenêtre.
 - Passphrase du transfert, comme dans l'application web : générée s'il n'y a pas de
   destinataire, ou si l'API répond `PASSPHRASE_REQUIRED` (un destinataire sans clé).
 - Taille et expiration maximales : `GET /user/capabilities/upload`.
 - La v1 comprend la liste des transferts envoyés (copier le lien, désactiver). La
   réception vient ensuite : elle demande la passphrase de la clé.
-- Les noms de fichiers, titres et adresses ne vont jamais dans les journaux (§ 8.3), y
+- Les noms de fichiers et de membres, objets et adresses ne vont jamais dans les journaux (§ 8.3), y
   compris ceux que reçoit la seconde instance dans ses arguments.
 - Sécurité de l'envoi et de la réception **[décidé, 2026-12-31]** :
   - Seul le fichier ordinaire ajouté par l'utilisateur part. S'il a été remplacé depuis
@@ -503,7 +535,7 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
   - La passphrase copiée par son bouton est exclue de l'historique du presse-papiers et
     de sa synchronisation, sauf sous Linux (§ 16.2) ; elle n'est pas effacée
     automatiquement.
-  - Le titre d'un transfert n'est pas chiffré, l'écran le dit.
+  - L'objet d'un transfert n'est pas chiffré, l'écran le dit.
   - Sous Windows, un transfert reçu qui contient des fichiers que l'Explorateur
     interprète à l'affichage du dossier (raccourcis, `desktop.ini`…) est signalé avant
     son téléchargement, sans blocage.

@@ -2,7 +2,6 @@ package transfer
 
 import (
 	"context"
-	"net/mail"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -93,28 +92,9 @@ func PickExpiration(preferred int, choices []int) int {
 	return slices.Max(choices)
 }
 
-// parseRecipients reads addresses separated by commas, semicolons or blanks,
-// in lower case (as the API compares them) and without duplicates. The second
-// result is the first one that is not an address, "" when all are.
-func parseRecipients(text string) (addrs []string, invalid string) {
-	for _, raw := range strings.FieldsFunc(text, func(r rune) bool {
-		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\u00a0'
-	}) {
-		a, err := mail.ParseAddress(raw)
-		if err != nil || a.Address != raw || !strings.Contains(raw[strings.LastIndexByte(raw, '@')+1:], ".") {
-			return nil, raw
-		}
-		if addr := strings.ToLower(raw); !slices.Contains(addrs, addr) {
-			addrs = append(addrs, addr)
-		}
-	}
-
-	return addrs, ""
-}
-
 // Form is what the user fills in for a transfer.
 type Form struct {
-	// Recipients are addresses separated by commas, semicolons or blanks.
+	// Recipients are read by ParseRecipients.
 	Recipients string `json:"recipients"`
 	Title      string `json:"title"`
 	Message    string `json:"message"`
@@ -135,10 +115,18 @@ func (f Form) check() (request, *Failure) {
 	r := request{
 		title: strings.TrimSpace(f.Title), message: strings.TrimSpace(f.Message), expiration: f.Expiration,
 	}
-	addrs, invalid := parseRecipients(f.Recipients)
+	found, ok := ParseRecipients(f.Recipients)
+	if !ok {
+		return r, &Failure{Problem: ProblemTooManyRecipients, Max: MaxRecipients}
+	}
+	var addrs []string
+	for _, a := range found {
+		if !a.Valid {
+			return r, &Failure{Problem: ProblemRecipient, Name: a.Address}
+		}
+		addrs = append(addrs, a.Address)
+	}
 	switch {
-	case invalid != "":
-		return r, &Failure{Problem: ProblemRecipient, Name: invalid}
 	case len(addrs) > MaxRecipients:
 		return r, &Failure{Problem: ProblemTooManyRecipients, Max: MaxRecipients}
 	case utf8.RuneCountInString(r.title) > MaxTitle:

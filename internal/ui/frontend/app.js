@@ -30,6 +30,7 @@ function render(view) {
   const screenChanged = !current || current.screen !== view.screen || current.title !== view.title;
   current = view;
   document.documentElement.lang = view.lang;
+  transfer.follow(view.draft);
 
   // The settings screen keeps what is being typed: it is drawn once, when
   // it opens.
@@ -53,8 +54,8 @@ function render(view) {
 
   if (inTransfer) {
     card.hidden = true;
-    transfer.render(view);
     renderButtons($("t-buttons"), view.buttons);
+    transfer.render(view); // it names the button that sends
     renderButtons($("t-footer"), view.footer);
     return;
   }
@@ -130,6 +131,7 @@ function renderButtons(container, list) {
   container.replaceChildren(...(list || []).map((b) => {
     const el = document.createElement("button");
     el.type = "button";
+    el.dataset.id = b.id;
     el.textContent = b.label;
     if (b.primary) el.className = "primary";
     el.addEventListener("click", () => act(b.id, el));
@@ -186,9 +188,11 @@ for (const ev of ["mouseup", "mouseleave"]) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  // An Escape that ends the composition of a character is not for the window.
+  if (e.key !== "Escape" || e.isComposing) return;
   const asked = current && current.sent && current.sent.rows.find((r) => r.question);
   if (current && current.screen === "settings") call("CloseSettings");
+  else if (current && current.screen === "transfer" && transfer.escape()) return;
   else if (asked) call("SentAction", "sent-disable-cancel", asked.id);
   else call("Action", "close");
 });

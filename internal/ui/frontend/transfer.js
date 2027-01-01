@@ -1,19 +1,8 @@
 // The transfer screen: the draft, the progress of the send, the outcome. Its
 // texts and its state come from Go (internal/ui/transferview.go); this file
 // keeps what is being typed. Names and links are only ever set as text.
-const $ = (id) => document.getElementById(id);
-
-const node = (tag, className, text) => {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-};
-
-const show = (el, text) => {
-  el.hidden = !text;
-  el.textContent = text || "";
-};
+import { $, node, show } from "./dom.js";
+import { createRecipients } from "./recipients.js";
 
 export function createTransfer(call) {
   const root = $("transfer");
@@ -25,30 +14,33 @@ export function createTransfer(call) {
   let secret = ""; // the passphrase of the transfer sent
   let revealed = false; // whether it is shown: never before the user asks for it
   let drawn = ""; // what the list shows: it is drawn again only when it changes
+  let current = null; // the last view
+  let listed = false; // whether the list of the files is unfolded
+  let choosing = false; // whether the buttons that add files are
+  const recipients = createRecipients(call, layout);
 
   function render(view) {
     const t = view.transfer;
     const L = t.labels;
+    current = view;
     root.dataset.step = t.step;
     // Files dropped on the window are only taken while preparing a transfer.
     root.toggleAttribute("data-file-drop-target", t.step === "form");
-    $("t-heading").textContent = view.title;
     show($("t-text"), view.message);
-    show($("t-waiting"), t.waiting);
     show($("t-hint"), view.hint);
     $("t-spinner").hidden = !view.spinner;
     $("t-badge").hidden = view.tone !== "success";
 
-    $("t-form").hidden = t.step !== "form";
     $("t-sending").hidden = t.step !== "sending" || view.spinner;
     $("t-sent").hidden = t.step !== "sent";
-    if (draft !== t.draft) {
-      draft = t.draft;
-      for (const f of ["recipients", "title", "message"]) fields[f].value = "";
-      fields.expiration.replaceChildren();
+    recipients.render(t);
+    if (t.step === "form") {
+      renderForm(t, L);
+    } else {
+      reported = "";
+      recipients.leave();
     }
-    if (t.step === "form") renderForm(t, L);
-    else reported = "";
+    layout();
     if (t.step === "sending") {
       $("t-bar").value = t.percent;
       $("t-progress").textContent = t.progress || "";
@@ -56,15 +48,67 @@ export function createTransfer(call) {
     renderSent(t, L);
   }
 
+  // follow empties the form for another draft, the screen being shown or not:
+  // what was typed is not for the next user.
+  function follow(number) {
+    if (draft === number) return;
+    draft = number;
+    fields.title.value = fields.message.value = "";
+    recipients.reset();
+    listed = choosing = false;
+    fields.expiration.replaceChildren();
+  }
+
+  // layout shows the form or the picker of members over it, and names the button
+  // that sends after the recipients.
+  function layout() {
+    if (!current) return;
+    const t = current.transfer;
+    const picking = t.step === "form" && recipients.picking();
+    $("t-heading").textContent = picking ? t.labels.members.heading : current.title;
+    $("t-form").hidden = t.step !== "form" || picking;
+    $("t-picker").hidden = !picking;
+    $("t-bottom").hidden = picking;
+    show($("t-waiting"), picking ? "" : t.waiting);
+    const button = $("t-buttons").querySelector("[data-id='transfer-send']");
+    if (button) {
+      button.textContent = recipients.sendLabel();
+      button.disabled = recipients.blocked();
+    }
+  }
+
+  // Without files, there is nothing else to fill in. What was typed stays.
+  function renderFiles(t, L) {
+    const empty = !t.items.length && !t.adding;
+    if (empty) listed = choosing = false;
+    $("t-files-box").classList.toggle("empty", empty);
+    $("t-compose").hidden = empty;
+    $("t-files-line").hidden = empty;
+    $("t-first").textContent = t.items.length ? t.items[0].name : "";
+    $("t-first").parentElement.title = $("t-first").textContent;
+    $("t-others").textContent = t.others || "";
+    $("t-summary").textContent = t.adding ? L.adding : t.summary;
+    $("t-see").hidden = !t.items.length;
+    $("t-see").textContent = listed ? L.hide : L.show;
+    $("t-see").setAttribute("aria-expanded", String(listed));
+    $("t-add").setAttribute("aria-expanded", String(choosing));
+    $("t-items").hidden = !listed;
+    $("t-drop").hidden = $("t-add-buttons").hidden = !empty && !choosing;
+    $("t-files").classList.toggle("primary", empty);
+  }
+
   function renderForm(t, L) {
     for (const [id, text] of [["t-drop", L.drop], ["t-files", L.addFiles], ["t-folders", L.addFolders],
-      ["t-recipients-label", L.recipients], ["t-recipients-hint", L.recipientsHint], ["t-title-label", L.title],
-      ["t-title-hint", L.titleHint],
-      ["t-message-label", L.message], ["t-expiration-label", L.expiration]]) {
+      ["t-add", L.add], ["t-title-label", L.title], ["t-title-side", L.titleSide],
+      ["t-expiration-label", L.expiration]]) {
       $(id).textContent = text;
     }
+    fields.title.placeholder = L.optional;
+    $("t-title-side").title = L.titleHint;
+    fields.message.placeholder = L.message;
+    fields.message.setAttribute("aria-label", L.message);
     renderItems(t, L);
-    show($("t-summary"), t.adding ? L.adding : t.summary);
+    renderFiles(t, L);
 
     const skipped = $("t-skipped");
     skipped.hidden = t.skipped.length === 0;
@@ -74,6 +118,7 @@ export function createTransfer(call) {
     for (const [name, input] of Object.entries(fields)) {
       const mine = !!t.error && t.errorField === name;
       input.classList.toggle("invalid", mine);
+      input.setAttribute("aria-invalid", String(mine));
       const error = $(`t-${name}-error`);
       if (error) show(error, mine ? t.error : "");
     }
@@ -164,10 +209,20 @@ export function createTransfer(call) {
     toggle(false);
   }
 
-  function send() {
+  // What is still in the field of the recipients is read first. Nothing is sent
+  // when it is not what the button said: the user reads it, and clicks again.
+  async function send() {
+    const mine = draft;
+    const announced = recipients.sendLabel();
+    const ready = await recipients.settle();
+    if (mine !== draft || current.transfer.step !== "form") return;
+    if (!ready || recipients.sendLabel() !== announced) {
+      $("t-outcome").scrollIntoView({ block: "center" });
+      return;
+    }
     reported = "";
-    return call("SendTransfer", {
-      recipients: fields.recipients.value, title: fields.title.value, message: fields.message.value,
+    await call("SendTransfer", {
+      recipients: recipients.value(), title: fields.title.value, message: fields.message.value,
       expiration: Number(fields.expiration.value),
     });
   }
@@ -175,9 +230,21 @@ export function createTransfer(call) {
   $("t-reveal").addEventListener("click", () => toggle(!revealed));
   // A window closed or minimised comes back with the passphrase hidden.
   document.addEventListener("visibilitychange", () => { if (document.hidden) toggle(false); });
-  $("t-files").addEventListener("click", () => call("PickFiles"));
-  $("t-folders").addEventListener("click", () => call("PickFolders"));
+  const unfold = (change) => () => {
+    change();
+    renderFiles(current.transfer, current.transfer.labels);
+  };
+  $("t-see").addEventListener("click", unfold(() => { listed = !listed; }));
+  $("t-add").addEventListener("click", unfold(() => { choosing = !choosing; }));
+  for (const [id, method] of [["t-files", "PickFiles"], ["t-folders", "PickFolders"]]) {
+    $(id).addEventListener("click", unfold(() => { choosing = false; call(method); }));
+  }
+  // The focus stays where it is while a button is clicked: leaving the recipients
+  // adds chips, which would move the button from under the pointer.
+  for (const id of ["t-form", "t-bottom"]) {
+    $(id).addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+  }
   $("t-form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
 
-  return { render, forget, send };
+  return { render, follow, forget, send, escape: recipients.escape };
 }

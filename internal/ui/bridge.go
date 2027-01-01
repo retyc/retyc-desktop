@@ -48,6 +48,18 @@ func (b *Bridge) SaveSettings(values map[string]string, confirm bool) SaveResult
 // comes as new Views.
 func (b *Bridge) SendTransfer(form transfer.Form) { b.a.cfg.Transfers.Send(form) }
 
+// CheckRecipients reads what the user typed or pasted as recipients: the page has
+// no rule of its own about addresses.
+func (b *Bridge) CheckRecipients(text string) RecipientsView {
+	return describeRecipients(b.a.cfg.Transfers.CheckRecipients(text))
+}
+
+// SearchMembers returns the members of the organization that search finds, "" for
+// all. It may wait for the server.
+func (b *Bridge) SearchMembers(search string) MembersView {
+	return describeMembers(b.a.cfg.Transfers.SearchMembers(search))
+}
+
 // RemoveTransferItem takes an item out of the transfer.
 func (b *Bridge) RemoveTransferItem(id int) { b.a.cfg.Transfers.Remove(id) }
 

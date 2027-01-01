@@ -100,6 +100,9 @@ type Snapshot struct {
 	Waiting int
 	// Limits is nil while unknown.
 	Limits *Limits
+	// Members: there are members of the organization to choose from, or they
+	// could not be read. False while unknown.
+	Members bool
 	// Failure is what stopped the last attempt, or what in the limits refuses
 	// the draft; nil when nothing does.
 	Failure *Failure
@@ -161,7 +164,8 @@ type sending struct {
 }
 
 // Manager holds the transfer on screen and sends it, one at a time. Its
-// methods are safe for concurrent use and do not block, but Stop.
+// methods are safe for concurrent use and do not block, but Stop and
+// SearchMembers.
 type Manager struct {
 	opts Options
 
@@ -178,7 +182,13 @@ type Manager struct {
 
 	limits        *Limits
 	limitsLoading bool
-	// account numbers the logins: limits asked for a former one are dropped.
+	// directory is nil while unknown; directoryLoad is the request running.
+	directory       *directory
+	directoryLoad   *directoryLoad
+	directoryFailed bool
+	// own is the address of the user, when it had to be asked for.
+	own string
+	// account numbers the logins: what was asked for a former one is dropped.
 	account int
 }
 
@@ -228,7 +238,8 @@ func (m *Manager) Snapshot() Snapshot {
 	s := Snapshot{
 		Phase: m.phase, Draft: d.id, Adding: d.adding(), Skipped: append([]Skipped(nil), d.skipped...),
 		Waiting: len(m.waiting), Failure: d.failure, Limits: m.limits, Result: m.result,
-		Items: make([]Item, len(d.items)),
+		Members: m.offersMembers(),
+		Items:   make([]Item, len(d.items)),
 	}
 	for i, it := range d.items {
 		s.Items[i] = Item{ID: it.id, Name: it.name, Dir: it.dir, Files: len(it.files), Size: it.size()}
@@ -395,13 +406,14 @@ func (m *Manager) Reset() {
 	m.notify(Changed)
 }
 
-// Forget drops what belongs to the account when its session ends: the limits
-// and the outcome of the last transfer; a send still running is cancelled. The
+// Forget drops what belongs to the account when its session ends: the limits,
+// the members and the outcome of the last transfer; a send still running is cancelled. The
 // files of the draft stay, for a user who only has to log in again, but it gets
 // a new number: the page then empties the form, which names recipients.
 func (m *Manager) Forget() {
 	m.mu.Lock()
 	m.limits, m.limitsLoading = nil, false
+	m.directory, m.directoryLoad, m.directoryFailed, m.own = nil, nil, false, ""
 	m.account++
 	if m.phase == Sent {
 		m.newDraft()
@@ -514,7 +526,9 @@ func (d *draft) sources() []source {
 func (m *Manager) send(ctx context.Context, run *sending, s Session, sources []source, r request) {
 	defer run.cancel()
 	m.opts.Logf("transfer: sending %d files", len(sources))
-	res, err := send(ctx, s, sources, r,
+	client := s.TransferClient()
+	own := func() (string, error) { return m.ownAddress(ctx, s, client, run.account) }
+	res, err := send(ctx, client, own, sources, r,
 		func(total int64) {
 			m.mu.Lock()
 			run.total = total

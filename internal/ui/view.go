@@ -93,6 +93,9 @@ type Button struct {
 
 // View is what the window shows. Its fields are JSON for the page.
 type View struct {
+	// Draft numbers the transfers being prepared, whatever the screen: the page
+	// empties the form, seen or not, when it changes.
+	Draft uint64 `json:"draft"`
 	// Screen names the layout: "welcome", "waiting", "passphrase", "busy",
 	// "message", "status", "menu", "settings", "transfer", "sent",
 	// "received".

@@ -28,6 +28,9 @@ var allowed = map[string]bool{
 	"janvier": true, "février": true, "août": true, "décembre": true, "1er": true,
 	" à ": true, //nolint:gocritic // mapKey: the spaces are of the text
 	"AUX": true, // a device of Windows
+	// The accented letters a search of members ignores.
+	"àáâãäåāăą": true, "çćĉċč": true, "èéêëēĕėęě": true, "ìíîïĩīĭįı": true, "òóôõöøōŏő": true,
+	"ùúûüũūŭůűų": true, "æ": true, "œ": true,
 }
 
 // same are the texts that are rightly the same in both languages.

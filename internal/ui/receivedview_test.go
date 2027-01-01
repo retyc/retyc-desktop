@@ -40,7 +40,7 @@ func TestReceivedList(t *testing.T) {
 			continue
 		}
 		rows := v.Received.Rows
-		if rows[0].Title != "Sans titre" || rows[0].Sender != "De a@x" ||
+		if rows[0].Title != "Sans objet" || rows[0].Sender != "De a@x" ||
 			rows[0].SenderName != "Nom affiché : Al" || rows[0].Open == "" ||
 			rows[1].Title != "<b>" || rows[1].Open != "" || !strings.Contains(rows[1].Sender, "inconnue") ||
 			rows[1].SenderName != "Nom affiché : Al" || rows[2].Sender != "De a@x" || rows[2].SenderName != "" ||
