@@ -23,8 +23,7 @@ const shellReadsFiles = false
 
 // marksSecrets is whether a passphrase can be copied with the mark that keeps it
 // out of the history of the clipboard: GTK 4 cannot give that mark
-// (setSecretText). The window has no button for it then; the user can still
-// select the passphrase.
+// (setSecretText). The window then says that the copy may stay there.
 const marksSecrets = false
 
 // txtVault explains agent.ProblemVault: on Linux, the keyring is locked, or its

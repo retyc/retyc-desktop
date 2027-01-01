@@ -522,13 +522,14 @@ func (a *App) stopSending() transfer.StopResult {
 }
 
 // copyText puts text, a link or a passphrase, in the clipboard. A passphrase
-// stays out of its history and of the other devices of the user.
+// stays out of its history and of the other devices of the user, where the system
+// has a mark for that (marksSecrets).
 func (a *App) copyText(text string, what Copied) {
 	if text == "" {
 		return
 	}
 	set := a.app.Clipboard.SetText
-	if what == PassphraseCopied {
+	if what == PassphraseCopied && marksSecrets {
 		set = setSecretText
 	}
 	if !set(text) {

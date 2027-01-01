@@ -587,7 +587,8 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
     toute différence arrête le téléchargement. Une liste de plus de 100 000 fichiers ou
     aux tailles incohérentes est refusée. L'espace libre est vérifié avant d'écrire.
   - La passphrase copiée par son bouton est exclue de l'historique du presse-papiers et
-    de sa synchronisation ; elle n'est pas effacée automatiquement.
+    de sa synchronisation, sauf sous Linux (§ 16.2) ; elle n'est pas effacée
+    automatiquement.
   - Le titre d'un transfert n'est pas chiffré, l'écran le dit.
   - Sous Windows, un transfert reçu qui contient des fichiers que l'Explorateur
     interprète à l'affichage du dossier (raccourcis, `desktop.ini`…) est signalé avant
@@ -685,7 +686,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 | Démarrage automatique | `~/.config/autostart/com.retyc.desktop.desktop` |
 | Données | `~/.local/share/retyc-desktop` |
 | Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout |
-| Passphrase d'un transfert | Pas de bouton pour la copier **[proposé]** : GTK 4 ne sait pas donner aux gestionnaires de presse-papiers la marque qui l'exclut de leur historique (§ 14.2). Elle se sélectionne à la main |
+| Passphrase d'un transfert | Son bouton la copie sans la marque qui l'exclut de l'historique du presse-papiers (§ 14.2), que GTK 4 ne sait pas donner : l'écran le dit **[décidé, 2027-01-01]**. Sans bouton, l'utilisateur la copierait à la main, sans marque non plus |
 | Isolation de la fenêtre | Ubuntu refuse les espaces de noms utilisateur aux programmes sans profil AppArmor, et le bac à sable de WebKitGTK en a besoin : le paquet installe un profil `unconfined` qui ne fait que les autoriser |
 
 ### 16.3 Gestionnaires de fichiers **[décidé]**

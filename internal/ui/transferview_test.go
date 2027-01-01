@@ -108,11 +108,11 @@ func TestTransferSent(t *testing.T) {
 	} {
 		tr := transfer.Snapshot{Phase: transfer.Sent, Result: &tt.result}
 		v := DescribeWindow(readyStatus, TransferOverlay, tr, NothingCopied)
-		buttons := tt.buttons
-		if !marksSecrets {
-			buttons = strings.Replace(buttons, "transfer-copy-passphrase,", "", 1)
+		if warned := strings.Contains(v.Transfer.Advice, "historique du presse-papiers"); warned !=
+			(tt.result.Passphrase != "" && !marksSecrets) {
+			t.Errorf("%s: advice about the history: %q", tt.name, v.Transfer.Advice)
 		}
-		if ids(v) != buttons || !strings.Contains(v.Message, tt.message) ||
+		if ids(v) != tt.buttons || !strings.Contains(v.Message, tt.message) ||
 			!strings.Contains(v.Transfer.Advice, tt.advice) ||
 			(tt.advice == "") != (v.Transfer.Advice == "") {
 			t.Errorf("%s: %+v, %+v", tt.name, v, v.Transfer)
@@ -120,7 +120,7 @@ func TestTransferSent(t *testing.T) {
 	}
 	tr := transfer.Snapshot{Phase: transfer.Sent, Result: &transfer.Result{Link: link, Passphrase: pass}}
 	if v := DescribeWindow(readyStatus, TransferOverlay, tr, LinkCopied); v.Buttons[0].Label != "Lien copié" ||
-		marksSecrets && v.Buttons[1].Label != "Copier la passphrase" {
+		v.Buttons[1].Label != "Copier la passphrase" {
 		t.Errorf("after a copy: %+v", v.Buttons)
 	}
 }

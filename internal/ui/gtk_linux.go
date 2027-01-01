@@ -122,7 +122,8 @@ func namespaceDenied(output string) bool {
 // setStartupID gives window the token of a launch. Main thread.
 func setStartupID(window uintptr, token string) { gtkSetStartupID(window, token) }
 
-// setSecretText copies nothing: the clipboard managers of Linux keep what comes
+// setSecretText copies nothing, and copyText does without it (marksSecrets): the
+// clipboard managers of Linux keep what comes
 // without the type x-kde-passwordManagerHint, of value "secret". GTK 4 lets an
 // application announce it, but never gives its value, on X11 as on Wayland:
 // gdk_intern_mime_type refuses a type without a slash (seen in 4.14 and 4.24).
