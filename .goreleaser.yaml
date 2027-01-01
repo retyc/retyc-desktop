@@ -136,6 +136,7 @@ nfpms:
         dst: /usr/share/doc/retyc-desktop/copyright
         packager: deb
     scripts:
+      preinstall: packaging/linux/preinstall.sh
       postinstall: packaging/linux/postinstall.sh
       postremove: packaging/linux/postremove.sh
     overrides:

@@ -721,6 +721,10 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 - Les bibliothèques chargées à l'exécution sont déclarées à la main. Fedora n'a pas de nom
   virtuel pour le Secret Service : le `.rpm` recommande GNOME Keyring, KWallet ou oo7, et
   n'ajoute rien à côté d'oo7, celui de Fedora Workstation.
+- À l'installation, pas à une mise à jour, le paquet démarre l'agent dans la session de celui qui
+  installe (`SUDO_UID` ou `PKEXEC_UID`), par son `systemd --user`, si elle a un écran
+  **[décidé, 2027-01-01]**. Après `apt remove`, dpkg présente une réinstallation comme une mise à
+  jour : `preinstall.sh` fait la différence.
 - Linux laisse tourner un programme dont le fichier est remplacé ou supprimé : l'agent surveille
   donc le sien **[décidé, 2027-01-01]**. Après une mise à jour, il reste à l'ancienne version, le
   dit et propose de redémarrer, jamais seul ni pendant un transfert, même en préparation. Après une suppression, il se

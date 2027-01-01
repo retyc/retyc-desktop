@@ -153,6 +153,9 @@ sudo apt install ./retyc-desktop-linux-amd64.deb   # Ubuntu
 sudo dnf install ./retyc-desktop-linux-amd64.rpm   # Fedora
 ```
 
+Installed with `sudo` from a desktop session, Retyc starts by itself a few seconds later. An upgrade
+does not start it.
+
 The packages are not signed: `rpm -U` refuses them on Fedora 45, `dnf` installs a local file with
 a warning.
 
