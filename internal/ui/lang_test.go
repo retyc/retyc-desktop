@@ -309,6 +309,10 @@ func everyText() []string {
 	for _, e := range []transfer.Event{transfer.Succeeded, transfer.Failed, transfer.Interrupted} {
 		add(TransferNotice(e, false), DownloadNotice(e, false))
 	}
+	add(describeRecipients(nil, false))
+	for _, p := range listProblems {
+		add(describeMembers(transfer.Found{Problem: p}))
+	}
 	add(MountedNotice("R:"), ReadyNotice.String(), DriveTaken("R:"))
 
 	return out

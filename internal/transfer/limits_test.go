@@ -36,12 +36,17 @@ func TestFormCheck(t *testing.T) {
 	if f != nil || !slices.Equal(r.recipients, []string{"a@x.fr", "b@y.fr"}) || r.title != "t" || r.message != "m" {
 		t.Fatalf("check = %+v, %+v", r, f)
 	}
+	r, f = Form{Recipients: `"Dupont, Jean" <J@x.fr>; Eve <eve@y.fr>`}.check()
+	if f != nil || !slices.Equal(r.recipients, []string{"j@x.fr", "eve@y.fr"}) {
+		t.Fatalf("names: %+v, %+v", r, f)
+	}
 	for _, tt := range []struct {
 		name string
 		form Form
 		want Failure
 	}{
 		{"not an address", Form{Recipients: "a@x.fr bob"}, Failure{Problem: ProblemRecipient, Name: "bob"}},
+		{"the first of several", Form{Recipients: "Al <a@x.fr>, bob, eve"}, Failure{Problem: ProblemRecipient, Name: "bob"}},
 		{"no domain", Form{Recipients: "a@host"}, Failure{Problem: ProblemRecipient, Name: "a@host"}},
 		{
 			"six recipients",

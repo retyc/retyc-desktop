@@ -52,11 +52,13 @@ const downloadStopTimeout = 5 * time.Second
 // send: Windows starts one process per item selected.
 const raiseGap = 2 * time.Second
 
-// The sizes of the window: the small screens, the transfer and the settings.
+// The sizes of the window: the small screens, the settings, the transfer and the
+// lists of transfers.
 const (
 	winWidth, winHeight           = 440, 600
 	settingsWidth, settingsHeight = 620, 760
-	transferWidth, transferHeight = 560, 820
+	transferWidth, transferHeight = 560, 660
+	listWidth, listHeight         = 560, 820
 )
 
 // Config configures Run.
@@ -176,8 +178,10 @@ func sizeOf(screen string) windowSize {
 	switch screen {
 	case "settings":
 		return windowSize{settingsWidth, settingsHeight}
-	case "transfer", "sent", "received":
+	case "transfer":
 		return windowSize{transferWidth, transferHeight}
+	case "sent", "received":
+		return windowSize{listWidth, listHeight}
 	}
 
 	return windowSize{winWidth, winHeight}
@@ -339,7 +343,7 @@ func (a *App) onTrayClick() {
 // openTransfer shows the transfer: the one being prepared, sent or just sent,
 // or a new one. Logged out, the window asks to log in first.
 func (a *App) openTransfer() {
-	a.cfg.Transfers.LoadLimits()
+	a.loadScreen(TransferOverlay)
 	a.setOverlay(TransferOverlay)
 }
 
@@ -389,6 +393,7 @@ func (a *App) loadScreen(o Overlay) {
 	switch o {
 	case TransferOverlay:
 		a.cfg.Transfers.LoadLimits()
+		a.cfg.Transfers.LoadMembers()
 	case SentOverlay:
 		a.cfg.Sent.Open()
 	case ReceivedOverlay:
@@ -637,6 +642,7 @@ func (a *App) view() View {
 	} else {
 		v = WithStaleFileManager(v, stale)
 	}
+	v.Draft = a.cfg.Transfers.Snapshot().Draft
 	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
 
 	return v

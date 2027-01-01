@@ -315,7 +315,7 @@ func selfActingText(files []transfer.ReceivedFile) string {
 }
 
 func titleOf(it transfer.Listed) string {
-	return pick(strings.TrimSpace(it.Title) == "", lang.Say("Sans titre", "Untitled"), it.Title)
+	return pick(strings.TrimSpace(it.Title) == "", lang.Say("Sans objet", "No subject"), it.Title)
 }
 
 // senderTexts returns the address of the sender and, for a line of its own, the
@@ -378,7 +378,7 @@ func receivedDates(it transfer.Listed, now time.Time) string {
 }
 
 func describeDownload(d transfer.Download) *DownloadView {
-	title := pick(strings.TrimSpace(d.Title) == "", lang.Say("Sans titre", "Untitled"), d.Title)
+	title := pick(strings.TrimSpace(d.Title) == "", lang.Say("Sans objet", "No subject"), d.Title)
 	v := &DownloadView{Buttons: []Button{}}
 	switch d.Phase {
 	case transfer.Downloading:
