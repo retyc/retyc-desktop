@@ -165,7 +165,8 @@ a warning.
   Dolphin, and in "Open with" elsewhere, for common types of files. Nautilus and Caja need their
   Python bindings, which the packages recommend (`python3-nautilus`, `python3-caja`,
   `nautilus-python`). They read them when they start: quit the file manager (`nautilus -q`,
-  `caja -q`) or log in again to see the entry. Caja runs as long as the session: closing its
+  `caja -q`), from the button that the window of Retyc then shows or by hand, or log in again to
+  see the entry. Caja runs as long as the session: closing its
   windows is not enough.
 - GNOME shows no tray icon on Debian and Fedora without the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)

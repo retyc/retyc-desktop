@@ -2,7 +2,9 @@ package xdg
 
 import (
 	"bytes"
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -69,6 +71,12 @@ func staleFileManager(share, proc string) (FileManager, bool) {
 	}
 
 	return FileManager{}, false
+}
+
+// Quit ends the file manager, which closes its windows, and returns once it is
+// asked. MATE starts Caja again by itself; Nautilus starts when it is needed.
+func (m FileManager) Quit(ctx context.Context) error {
+	return exec.CommandContext(ctx, "/usr/bin/"+m.Name, "-q").Run() //nolint:gosec // G204: one of fileManagers
 }
 
 // birth returns when path was created.

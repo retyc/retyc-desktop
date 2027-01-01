@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -48,6 +49,34 @@ func (a *App) staleFileManager() string {
 	p.menuSeen, p.stale, p.staleAt = !stale, m.Name, time.Now()
 
 	return p.stale
+}
+
+// What restartFileManager waits for at most: the command, then the process.
+const (
+	fileManagerQuit = 10 * time.Second
+	fileManagerEnd  = 10 * time.Second
+)
+
+// restartFileManager ends the file manager that does not show "Send with Retyc",
+// if there is still one: the next one reads the extension.
+func (a *App) restartFileManager() {
+	m, stale := xdg.StaleFileManager()
+	if stale {
+		ctx, cancel := context.WithTimeout(context.Background(), fileManagerQuit)
+		defer cancel()
+		if err := m.Quit(ctx); err != nil {
+			a.cfg.Logf("ui: %s -q: %v", m.Name, err)
+		}
+		for end := time.Now().Add(fileManagerEnd); stale && time.Now().Before(end); {
+			time.Sleep(200 * time.Millisecond)
+			_, stale = xdg.StaleFileManager()
+		}
+		a.cfg.Logf("ui: %s restarted: %t", m.Name, !stale)
+	}
+	a.platform.mu.Lock()
+	a.platform.staleAt = time.Time{}
+	a.platform.mu.Unlock()
+	application.InvokeAsync(a.refresh)
 }
 
 // platformOptions sets the options of Wails that are for Linux: windows that

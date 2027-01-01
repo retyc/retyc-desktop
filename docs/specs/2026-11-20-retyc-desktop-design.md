@@ -708,7 +708,9 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
   directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
 - Nautilus et Caja ne lisent leurs extensions qu'à leur démarrage, et Caja dure autant que la
   session : le paquet dit, à la première installation, de le relancer ou de se reconnecter.
-  L'écran d'état le dit aussi tant que le gestionnaire lancé est plus ancien que l'installation
+  Tant que le gestionnaire lancé est plus ancien que l'installation, l'écran d'état propose de le
+  redémarrer (`caja -q`, `nautilus -q`) **[décidé, 2027-01-01]**, jamais sans un clic : ses fenêtres
+  se ferment. Après une suppression, l'extension encore en mémoire n'affiche plus l'entrée
   (constaté avec Caja 1.26 sous Ubuntu 26.04, en conteneur).
 - « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
   `application/octet-stream`. Sur un système sans application pour l'un de ces types, le

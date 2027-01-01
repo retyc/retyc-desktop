@@ -631,9 +631,11 @@ func (a *App) view() View {
 	if a.trayMissing() {
 		v = WithoutTray(v, a.last)
 	}
-	v = WithStaleFileManager(v, stale)
+	// One at a time: the window has no room for both.
 	if replaced && !a.busy() {
 		v = WithRestart(v)
+	} else {
+		v = WithStaleFileManager(v, stale)
 	}
 	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
 
@@ -938,8 +940,6 @@ func (a *App) action(id string) {
 		ag.CancelLogin()
 	case ActRetry:
 		ag.Retry()
-	case ActRestart:
-		a.restart()
 	case ActOpenWeb:
 		a.openURL(ag.Status().WebURL)
 	case ActOpenDrive:
@@ -1025,9 +1025,14 @@ func (a *App) leaveAction(id string) bool {
 	return true
 }
 
-// overlayAction runs an action of the logout, remount and exit screens.
+// overlayAction runs an action of the logout, remount and exit screens, or a
+// restart.
 func (a *App) overlayAction(id string) {
 	switch id {
+	case ActRestart:
+		a.restart()
+	case ActRestartFiles:
+		a.restartFileManager()
 	case ActLogoutConfirm:
 		a.logout(false)
 	case ActLogoutForce:

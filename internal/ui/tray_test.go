@@ -88,11 +88,13 @@ func TestWithStaleFileManager(t *testing.T) {
 	if got := WithStaleFileManager(v, ""); got.Hint != v.Hint {
 		t.Errorf("without one: %q", got.Hint)
 	}
-	if got := WithStaleFileManager(v, "caja"); !strings.Contains(got.Hint, "« caja -q »") {
-		t.Errorf("caja: %q", got.Hint)
+	before := len(v.Buttons)
+	if got := WithStaleFileManager(v, "caja"); !slices.Contains(offered(got), ActRestartFiles) ||
+		!strings.Contains(got.Hint, "copie en cours") || len(v.Buttons) != before {
+		t.Errorf("caja: %+v", got)
 	}
 	out := DescribeWindow(agent.Status{State: agent.Disconnected}, NoOverlay, transfer.Snapshot{}, NothingCopied)
-	if got := WithStaleFileManager(out, "caja"); got.Hint != out.Hint {
+	if got := WithStaleFileManager(out, "caja"); got.Hint != out.Hint || len(got.Buttons) != len(out.Buttons) {
 		t.Errorf("logged out: %q", got.Hint)
 	}
 }

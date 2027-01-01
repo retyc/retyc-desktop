@@ -247,6 +247,9 @@ func (a *App) nameTrayIcon(TrayBadge) bool { return true }
 // the new one.
 func (a *App) programReplaced() bool { return false }
 
+// restartFileManager has nothing to do, see staleFileManager.
+func (a *App) restartFileManager() {}
+
 // staleFileManager returns "": the menu of the files needs no restart here.
 func (a *App) staleFileManager() string { return "" }
 

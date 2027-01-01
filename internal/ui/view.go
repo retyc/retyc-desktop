@@ -12,7 +12,6 @@
 package ui
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -52,8 +51,10 @@ const (
 	ActSettings      = "settings"
 	ActQuit          = "quit"
 	// ActRestart starts the program that an upgrade installed.
-	ActRestart   = "restart"
-	ActOpenRetyc = "open-retyc"
+	ActRestart = "restart"
+	// ActRestartFiles ends the file manager, for it to read the extension.
+	ActRestartFiles = "restart-files"
+	ActOpenRetyc    = "open-retyc"
 	// ActShowState leaves the screen for the one of the state of the agent, as
 	// MenuIDShow does. Only a window without a tray icon has it.
 	ActShowState = "show-state"
@@ -416,17 +417,20 @@ func WithoutTray(v View, st agent.Status) View {
 	return v
 }
 
-// WithStaleFileManager tells on the status screen that the file manager of this
-// command, "" for none, must start again to show "Send with Retyc": it was running
+// WithStaleFileManager offers on the status screen to restart the file manager of
+// this command, "" for none, which must start again to show "Send with Retyc": it was running
 // when the package was installed.
 func WithStaleFileManager(v View, command string) View {
 	if command == "" || v.Screen != "status" {
 		return v
 	}
-	v.Hint = fmt.Sprintf(lang.Say("« Envoyer avec Retyc » n'est pas encore dans le menu de vos fichiers : rouvrez votre "+
-		"session, ou lancez « %s -q », qui ferme les fenêtres de fichiers.",
-		"\"Send with Retyc\" is not in the menu of your files yet: log in to your session again, or run "+
-			"\"%s -q\", which closes the file windows."), command)
+	v.Buttons = append(slices.Clone(v.Buttons), Button{
+		ActRestartFiles, lang.Say("Redémarrer le gestionnaire de fichiers", "Restart the file manager"), false,
+	})
+	v.Hint = lang.Say("Pour avoir « Envoyer avec Retyc » dans le menu de vos fichiers. Leurs fenêtres se fermeront, "+
+		"et une copie en cours s'arrêtera.",
+		"To have \"Send with Retyc\" in the menu of your files. Their windows will close, and a copy in progress "+
+			"will stop.")
 
 	return v
 }
