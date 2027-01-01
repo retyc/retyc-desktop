@@ -6,7 +6,7 @@
 # nothing. It runs as root and installs packages and a user: this is for a
 # container or a machine of the CI, or a test one.
 #
-# Tested with Ubuntu 24.04 and Fedora 45. In a container, the sandbox of
+# Tested with Ubuntu 24.04, Ubuntu 26.04 and Fedora 45. In a container, the sandbox of
 # WebKitGTK needs:
 #
 #   docker run --security-opt seccomp=unconfined --security-opt apparmor=unconfined \

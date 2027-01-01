@@ -142,7 +142,8 @@ The interface is in French when the system is, in English otherwise; there is no
 
 ## Install on Linux
 
-Tested on Ubuntu 24.04 (`.deb`) and Fedora 45 (`.rpm`), with GNOME. Other distributions with
+Tested on Ubuntu 24.04 (`.deb`) and Fedora 45 (`.rpm`), with GNOME. The CI installs and starts the
+packages on Ubuntu 26.04 and Fedora 45, without a desktop. Other distributions with
 GTK 4.8 or later and WebKitGTK 6.0 (2.40 or later) may work but are not tested. amd64 and arm64;
 the arm64 packages have never been run.
 
@@ -259,12 +260,12 @@ release stamps its own version.
 
 | Workflow | When | What |
 |---|---|---|
-| `main.yml` | the code changes | vet, lint, tests (Linux, Windows and macOS), govulncheck, build |
-| `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows, install, start and removal of the `.deb` on Ubuntu 24.04 and of the `.rpm` on Fedora 45 (arm64: content only) |
+| `main.yml` | the code changes | lint (with vet), tests (Linux, Windows and macOS), govulncheck, build for one architecture of each system |
+| `package-check.yml` | the packaging changes, or by hand | macOS disk image, snapshot, then start of the application on macOS, install and removal of the `.msi` on Windows, install, start and removal of the `.deb` on Ubuntu 26.04 and of the `.rpm` on Fedora 45 (arm64: content only) |
 | `release.yml` | a `v*` tag | both of the above, then goreleaser publishes the release |
 
-On a branch or a pull request, the macOS jobs only run when the change concerns macOS
-(`scripts/ci-needs-macos.sh`); on `master`, for a release or by hand, they always do.
+The first two run on pull requests and on `master`. A branch without a pull request is not
+tested: run them by hand from the Actions tab.
 
 To release, create the release on GitHub with a new `vX.Y.Z` tag (`vX.Y.Z-rc1` for a
 pre-release): the workflow adds the archives, the installer, the Linux packages and the checksum file, signed with

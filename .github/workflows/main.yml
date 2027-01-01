@@ -2,15 +2,19 @@ name: CI
 
 on:
   workflow_dispatch: # by hand, in the Actions tab
+  # A branch is tested by its pull request, or by hand.
   push:
-    branches: ['**']
+    branches: [master]
     paths: &code_paths
       - '**.go'
       - 'go.mod'
       - 'go.sum'
       - '.golangci.yml'
       - 'internal/**'
-      - 'packaging/linux/**' # read by the tests of scripts/
+      # Read by the tests of scripts/.
+      - 'Makefile'
+      - 'packaging/linux/**'
+      - 'packaging/macos/**'
       - '.github/workflows/main.yml'
       - '.github/workflows/_ci.yml'
   pull_request:
@@ -19,7 +23,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a branch cancels the run of the previous one.
+# A new push to a pull request cancels the run of the previous one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -27,8 +31,4 @@ concurrency:
 jobs:
   ci:
     name: CI
-    # A branch of this repository is tested by its push; the pull_request run
-    # is only for forks, which have no push run here. Without this, every push
-    # to a branch with an open pull request runs the workflow twice.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     uses: ./.github/workflows/_ci.yml
