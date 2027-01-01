@@ -1,6 +1,7 @@
 // Package autostart launches the agent when the user logs in (spec § 8.5): a
-// value of HKCU\Software\Microsoft\Windows\CurrentVersion\Run (Windows), or
-// a launch agent of the user (macOS). Both pass Flag.
+// value of HKCU\Software\Microsoft\Windows\CurrentVersion\Run (Windows), a
+// launch agent of the user (macOS), or a file of the autostart folder of the
+// user (Linux). All pass Flag.
 package autostart
 
 import "slices"

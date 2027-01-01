@@ -1,4 +1,4 @@
-//go:build !windows && !darwin
+//go:build !windows && !darwin && !linux
 
 package main
 
@@ -14,10 +14,9 @@ func printVersion(version string) { printTo(os.Stdout, version) }
 // uninstall does nothing: there is no agent here.
 func uninstall() int { return 0 }
 
-// run explains that the agent does not run here yet: Linux comes with lot 5 of
-// the spec.
+// run explains that the agent does not run here.
 func run(launch) int {
-	fmt.Fprintf(os.Stderr, "retyc-desktop: the agent runs on Windows and macOS only for now, not on %s\n", runtime.GOOS)
+	fmt.Fprintf(os.Stderr, "retyc-desktop: the agent runs on Windows, macOS and Linux only, not on %s\n", runtime.GOOS)
 
 	return 1
 }

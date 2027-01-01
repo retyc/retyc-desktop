@@ -365,7 +365,7 @@ func (b *Backend) Resume(ctx context.Context) (agent.Session, error) {
 			return nil, agent.ErrNotLoggedIn
 		}
 
-		return nil, fmt.Errorf("%w: %w", agent.ErrVault, err)
+		return nil, vaultError(err)
 	}
 	ApplyLive(b.cfg.Settings())
 	oidc, err := b.oidcConfig(ctx)
@@ -401,6 +401,10 @@ func (s *Session) newClient(c settings.Config) *api.Client {
 // StartLogin implements agent.Backend: a device login (RFC 8628) asking for
 // an offline token.
 func (b *Backend) StartLogin(ctx context.Context) (agent.Login, error) {
+	// Before the browser: the login could not be stored.
+	if err := b.cfg.Vault.Ready(); err != nil {
+		return nil, vaultError(err)
+	}
 	oidc, err := b.oidcConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -469,7 +473,7 @@ func (b *Backend) AbandonVault() { b.cfg.Vault.Abandon() }
 // ForgetIdentity implements agent.Backend.
 func (b *Backend) ForgetIdentity() error {
 	if err := b.cfg.Vault.DeleteIdentity(); err != nil {
-		return fmt.Errorf("%w: %w", agent.ErrVault, err)
+		return vaultError(err)
 	}
 
 	return nil
@@ -479,11 +483,12 @@ func (b *Backend) ForgetIdentity() error {
 func (b *Backend) ForgetAll() error {
 	err := b.cfg.Vault.Wipe()
 	if errors.Is(err, vault.ErrUnavailable) {
-		return fmt.Errorf("%w: %w", agent.ErrVault, err)
+		return vaultError(err)
 	}
 	if err != nil {
 		// No secret is left: the user is logged out. The key goes at the next
-		// wipe, at the latest at the next start without a login.
+		// wipe, at the latest at the next start without a login (on Linux, at
+		// the next logout).
 		b.logf("session: %v", err)
 	}
 
@@ -552,7 +557,7 @@ func (l *deviceLogin) Wait(ctx context.Context) (agent.Session, error) {
 			return nil, ctx.Err()
 		}
 		if err := auth.Tokens().Save(tok); err != nil {
-			return nil, fmt.Errorf("%w: storing the login: %w", agent.ErrVault, err)
+			return nil, vaultError(fmt.Errorf("storing the login: %w", err))
 		}
 
 		return l.b.newSession(l.oidc, tok), nil
@@ -602,6 +607,18 @@ func (l *deviceLogin) poll(ctx context.Context, st *pollState) (*oauth2.Token, e
 	return nil, fmt.Errorf("device login: %w", err)
 }
 
+// vaultError returns err, a failure of the vault, as the agent knows it.
+func vaultError(err error) error {
+	if errors.Is(err, vault.ErrNoKeyring) {
+		return fmt.Errorf("%w: %w: %w", agent.ErrVault, agent.ErrNoKeyring, err)
+	}
+	if errors.Is(err, vault.ErrOtherKeyring) {
+		return fmt.Errorf("%w: %w: %w", agent.ErrVault, agent.ErrOtherKeyring, err)
+	}
+
+	return fmt.Errorf("%w: %w", agent.ErrVault, err)
+}
+
 // classify maps an error of the core to the errors of package agent, keeping
 // it in the chain. The order matters: a failing vault is also ErrNoToken
 // (auth.ErrTokenStore and vault.ErrUnavailable are checked first), and a
@@ -621,7 +638,7 @@ func classify(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, auth.ErrTokenStore), errors.Is(err, vault.ErrUnavailable):
-		return fmt.Errorf("%w: %w", agent.ErrVault, err)
+		return vaultError(err)
 	case errors.Is(err, auth.ErrNoToken):
 		return fmt.Errorf("%w: %w", agent.ErrNotLoggedIn, err)
 	case errors.Is(err, auth.ErrNoRefreshToken):
@@ -883,7 +900,7 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 	cache.expect(nil)
 	switch {
 	case errors.Is(err, agent.ErrNeedPassphrase) && loadErr != nil:
-		return fmt.Errorf("%w: %w", agent.ErrVault, loadErr)
+		return vaultError(loadErr)
 	case errors.Is(err, agent.ErrNeedPassphrase):
 		return err
 	case errors.Is(err, service.ErrWrongKeyPassphrase):

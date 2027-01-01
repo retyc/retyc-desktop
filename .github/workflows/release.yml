@@ -22,8 +22,8 @@ jobs:
       MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
       MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
 
-  # The archives, the installer and the signed checksums, all from
-  # .goreleaser.yaml.
+  # The archives, the installer, the Linux packages and the signed checksums,
+  # all from .goreleaser.yaml.
   goreleaser:
     name: GoReleaser
     needs: [ci, package]

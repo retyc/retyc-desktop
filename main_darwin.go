@@ -23,6 +23,10 @@ func fatalBox(msg string) {
 // printVersion prints the version on the standard output.
 func printVersion(version string) { printTo(os.Stdout, version) }
 
+// desktopProblem returns why the interface cannot run, or "": nothing to check
+// here.
+func desktopProblem() string { return "" }
+
 // newGate returns the gate of the launch l.
 func newGate(l launch) (*handover.Gate, error) {
 	paths, err := settings.DefaultPaths()
@@ -32,6 +36,9 @@ func newGate(l launch) (*handover.Gate, error) {
 
 	return handover.NewGate(paths.Lock(), ui.UniqueID, handover.Launch{Hidden: l.hidden, Paths: l.paths})
 }
+
+// agentRuns is false: what uninstalls the agent closes it first.
+func agentRuns() bool { return false }
 
 // setExplorerMenu does nothing: the application declares its service of the
 // Finder in its Info.plist, and the user turns it off in the System Settings

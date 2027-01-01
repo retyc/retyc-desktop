@@ -198,3 +198,9 @@ func (n *notifier) authorize() {
 		n.logf("ui: notifications not allowed")
 	}
 }
+
+// trayMissing reports whether the desktop shows no icon: it always does here.
+func (a *App) trayMissing() bool { return false }
+
+// activate has nothing to give a window that comes to the front.
+func (a *App) activate(*window) {}

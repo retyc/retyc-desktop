@@ -1,4 +1,4 @@
-//go:build windows || darwin
+//go:build windows || darwin || linux
 
 package main
 
@@ -95,6 +95,11 @@ func runAgent(l launch, gate *handover.Gate) int {
 		defer func() { _ = closer.Close() }()
 	}
 	logger.Printf("retyc-desktop %s starting (session start: %t)", buildinfo.Version, l.hidden)
+	if problem := desktopProblem(); problem != "" {
+		logger.Printf("interface: this desktop cannot show it")
+
+		return fail(problem)
+	}
 
 	migrated, err := settings.Migrate(paths)
 	switch {
@@ -143,13 +148,17 @@ func runAgent(l launch, gate *handover.Gate) int {
 		return fail(lang.Say("Retyc n'a pas pu ouvrir son coffre sur ce poste.",
 			"Retyc could not open its vault on this computer."))
 	}
+	secrets := vault.New(paths.Vault(), sealer)
+	if l.hidden {
+		secrets.AtSessionStart()
+	}
 	drives := settings.NewDrives(paths.State())
 	kept := unsent.New(paths.Unsent(), logger.Printf)
 	backend := session.New(session.Config{
 		Unsent:          kept,
 		APIURL:          cfg.API.BaseURL,
 		UserAgent:       buildinfo.UserAgent(),
-		Vault:           vault.New(paths.Vault(), sealer),
+		Vault:           secrets,
 		Logf:            logger.Printf,
 		Settings:        store.Get,
 		DefaultSpoolDir: paths.Spool(),
@@ -263,6 +272,11 @@ func setAutostart(enabled bool, logger *log.Logger) error {
 // its start with the session, « Envoyer avec Retyc », its login, on the server
 // too, and its files but the settings.
 func uninstall() int {
+	if agentRuns() {
+		fatalBox(lang.Say("Retyc est ouvert : quittez-le, puis recommencez.", "Retyc is open: quit it, then try again."))
+
+		return 1
+	}
 	paths, perr := settings.DefaultPaths()
 	err := errors.Join(autostart.Disable(), removeExplorerMenu())
 	if perr != nil {

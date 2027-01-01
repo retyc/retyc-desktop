@@ -246,7 +246,7 @@ input.invalid { border-color: var(--error); }
 }
 
 .buttons button:focus-visible, .reveal:focus-visible,
-.gear:focus-visible, .footer button:focus-visible {
+.gear:focus-visible, .card .footer button:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
@@ -303,7 +303,7 @@ input.invalid { border-color: var(--error); }
 
 .footer:empty { display: none; }
 
-.footer button {
+.card .footer button {
   font: inherit;
   font-size: 13px;
   color: var(--muted);
@@ -314,7 +314,7 @@ input.invalid { border-color: var(--error); }
   cursor: pointer;
 }
 
-.footer button:hover { color: var(--text); text-decoration: underline; }
+.card .footer button:hover { color: var(--text); text-decoration: underline; }
 
 /* Settings screen */
 
@@ -573,7 +573,30 @@ body.scroll {
   -webkit-user-select: text;
 }
 
+/* The passphrase, hidden until the user asks for it. */
+.t-masked { position: relative; }
+.t-masked .t-secret { padding-right: 40px; }
+.t-masked .reveal { border: 0; background: transparent; padding: 6px; }
+
+.t-masked .t-secret.hidden-secret {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.reveal[aria-pressed="true"] { color: var(--brand); }
+
 .t-buttons { margin-top: 14px; }
+
+/* The form may be longer than the window: its buttons stay visible. */
+.transfer[data-step="form"] .t-bottom {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 10px 0 8px;
+}
+
+.transfer[data-step="form"] .t-buttons { margin-top: 0; }
 
 /* The sent transfers. */
 

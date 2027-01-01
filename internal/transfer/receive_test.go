@@ -186,7 +186,7 @@ func (e *receiveEnv) with(fn func()) {
 
 func (e *receiveEnv) until(what string, ok func(ReceivedSnapshot) bool) ReceivedSnapshot {
 	e.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		if s := e.Snapshot(); ok(s) {
 			return s
 		}

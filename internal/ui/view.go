@@ -7,8 +7,8 @@
 // This file and transferview.go, the view model, are the same on every
 // platform and hold the texts of the interface, but the ones that name the
 // system (texts_*.go). They are in French and in English, after the language of
-// the system (package lang). The glue with Wails (app.go) is built on Windows
-// and macOS only: Linux comes with lot 5.
+// the system (package lang). The glue with Wails (app.go) is built on
+// these systems only.
 package ui
 
 import (
@@ -50,6 +50,9 @@ const (
 	ActSettings      = "settings"
 	ActQuit          = "quit"
 	ActOpenRetyc     = "open-retyc"
+	// ActShowState leaves the screen for the one of the state of the agent, as
+	// MenuIDShow does. Only a window without a tray icon has it.
+	ActShowState = "show-state"
 )
 
 // ActionMenuID returns the menu item an action of the window does the same
@@ -71,6 +74,8 @@ func ActionMenuID(id string) (string, bool) {
 		return MenuIDQuit, true
 	case ActOpenRetyc:
 		return MenuIDOpenRetyc, true
+	case ActShowState:
+		return MenuIDShow, true
 	}
 
 	return "", false
@@ -184,12 +189,25 @@ var problemTexts = map[agent.Problem][2]lang.Text{
 			"The folder for files being written cannot be created or is not writable. Check it in the "+
 				"Settings, then try again."),
 	},
-	agent.ProblemVault: {
-		lang.T("Coffre inaccessible", "Vault not accessible"),
-		lang.T("Retyc n'a pas pu lire ses informations de connexion protégées sur ce poste. "+
-			"Rien n'a été effacé. Réessayez ; si le problème persiste, déconnectez-vous puis reconnectez-vous.",
-			"Retyc could not read its protected login information on this computer. Nothing was deleted. Try "+
-				"again; if the problem persists, log out then log in again."),
+	agent.ProblemVault: txtVault,
+	agent.ProblemKeyring: {
+		lang.T("Trousseau de clés manquant", "Keyring missing"),
+		lang.T("Retyc protège votre connexion avec le trousseau de clés de votre session (Secret Service), et n'en "+
+			"trouve aucun. Installez ou démarrez-en un, par exemple GNOME Keyring, oo7 ou KWallet, rouvrez votre "+
+			"session, puis réessayez.",
+			"Retyc protects your login with the keyring of your session (Secret Service), and cannot find one. "+
+				"Install or start one, for example GNOME Keyring, oo7 or KWallet, log in to your session again, "+
+				"then try again."),
+	},
+	agent.ProblemOtherKeyring: {
+		lang.T("Connexion enregistrée illisible", "Saved login not readable"),
+		lang.T("La clé qui protège votre connexion n'est pas dans le trousseau de clés de cette session : il est "+
+			"nouveau, ou ce n'est pas celui que vous utilisez d'habitude. Rien n'a été effacé. Ouvrez votre session "+
+			"habituelle, puis réessayez, ou connectez-vous à nouveau : cette connexion remplacera l'ancienne, qui "+
+			"restera valide sur le serveur jusqu'à son expiration.",
+			"The key that protects your login is not in the keyring of this session: it is new, or not the one "+
+				"you usually use. Nothing was deleted. Open your usual session, then try again, or log in again: "+
+				"this login will replace the former one, which stays valid on the server until it expires."),
 	},
 	agent.ProblemNoKey: {
 		lang.T("Aucune clé de chiffrement", "No encryption key"),
@@ -363,6 +381,53 @@ func statusCommon(v *View, st agent.Status) {
 	if st.Account != "" {
 		v.Account = lang.Say("Connecté en tant que "+st.Account, "Logged in as "+st.Account)
 	}
+}
+
+// txtStaysHidden is txtStaysInTray on a desktop that shows no icon.
+var txtStaysHidden = lang.T("Retyc reste actif une fois cette fenêtre fermée. Lancez-le de nouveau pour la rouvrir.",
+	"Retyc keeps running once this window is closed. Start it again to reopen it.")
+
+// WithoutTray adds to v what the menu of the icon offers, for a desktop that
+// shows no icon (GNOME without an extension): the window is then the only way
+// to it. st is the status that v describes.
+func WithoutTray(v View, st agent.Status) View {
+	switch v.Screen {
+	case "status":
+		v.Hint = txtStaysHidden.String()
+	case "transfer", "sent", "received", "menu":
+		v.Footer = []Button{{ActShowState, ShowLabel(st), false}, {ActQuit, MenuQuit.String(), false}}
+	case "welcome", "waiting", "passphrase", "busy":
+		outOfTray(&v, st)
+	case "message":
+		// The questions have their own ways out; their answers come first.
+		for _, b := range v.Buttons {
+			if b.ID == ActRetry || b.ID == ActClose || b.ID == ActOpenDrive {
+				outOfTray(&v, st)
+
+				break
+			}
+		}
+	}
+
+	return v
+}
+
+// outOfTray adds the settings, the transfers, the logout and the exit to a
+// screen of the state of the agent.
+func outOfTray(v *View, st agent.Status) {
+	v.Gear = &Button{ActSettings, txtSettings.String(), false}
+	if st.Activity == agent.Idle && ShowsTransfer(st) {
+		v.Footer = append(v.Footer, Button{ActTransfer, MenuNewTransfer.String(), false},
+			Button{ActTransfers, txtTransfers.String(), false})
+	}
+	loggedOut := st.State == agent.Disconnected
+	for _, b := range v.Buttons {
+		loggedOut = loggedOut || b.ID == ActLogout
+	}
+	if !loggedOut {
+		v.Footer = append(v.Footer, Button{ActLogout, txtLogout.String(), false})
+	}
+	v.Footer = append(v.Footer, Button{ActQuit, MenuQuit.String(), false})
 }
 
 // describeReady is the status screen without the drive: the account, and
@@ -559,6 +624,18 @@ func describeError(st agent.Status) View {
 		return v
 	case agent.ProblemUpgrade:
 		v := message("error", st.Problem, ActClose, txtClose.String())
+
+		return v
+	case agent.ProblemOtherKeyring:
+		v := message("warning", st.Problem, ActLogin, txtLogin.String())
+		v.Buttons = append(v.Buttons, Button{ActRetry, txtRetry.String(), false},
+			Button{ActLogout, txtLogout.String(), false})
+		if st.LoginProblem != agent.NoProblem {
+			v.Title, v.Message = problemText(st.LoginProblem)
+			v.Hint = lang.Say("L'ancienne connexion est toujours enregistrée sur ce poste, mais sa clé n'est pas dans "+
+				"le trousseau de clés de cette session.",
+				"The former login is still saved on this computer, but its key is not in the keyring of this session.")
+		}
 
 		return v
 	case agent.ProblemForbidden:

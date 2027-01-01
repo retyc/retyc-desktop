@@ -46,7 +46,7 @@ func (p Paths) Erase(spoolDir string) error {
 	if !keepState {
 		paths = append(paths, p.State())
 	}
-	for _, path := range paths {
+	for _, path := range append(paths, p.Extra...) {
 		if err := os.RemoveAll(path); err != nil {
 			errs = append(errs, fmt.Errorf("removing %s: %w", filepath.Base(path), pathless(err)))
 		}

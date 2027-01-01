@@ -1,4 +1,4 @@
-//go:build windows || darwin
+//go:build windows || darwin || linux
 
 package ui
 
@@ -52,6 +52,7 @@ func (a *App) newWindow(size windowSize) *window {
 		w.webReady.Store(true)
 		application.InvokeAsync(func() {
 			if win, shown := a.window(); win == w && shown {
+				a.activate(w)
 				w.Show()
 				w.Focus()
 			}
@@ -132,6 +133,7 @@ func (a *App) showWindow() {
 	v := a.view()
 	a.app.Event.Emit(viewEvent, v)
 	a.fit(v)
+	a.activate(w)
 	// Before the native window exists, Show only creates it: the second call
 	// shows it. On an existing window the second call does nothing more.
 	w.Show()

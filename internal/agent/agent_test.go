@@ -424,6 +424,93 @@ func TestSetAccountWhenMounted(t *testing.T) {
 	}
 }
 
+// The key of the login is in another keyring: nothing is wiped, and both a new
+// login and a logout lead out.
+func TestStartWithAnotherKeyring(t *testing.T) {
+	start := func(b *fakeBackend) *Agent {
+		b.resumeErr = fmt.Errorf("%w: %w", ErrVault, ErrOtherKeyring)
+		a, _ := newAgent(t, b)
+		a.Start()
+		a.Retry()
+		if st := a.Status(); !is(Error, ProblemOtherKeyring)(st) {
+			t.Fatalf("status = %+v", st)
+		}
+		if all, id := b.counts(); all != 0 || id != 0 {
+			t.Fatalf("the vault is wiped (%d, %d)", all, id)
+		}
+
+		return a
+	}
+	login := &fakeLogin{result: &fakeSession{}, release: make(chan struct{})}
+	b := &fakeBackend{login: login}
+	a := start(b)
+	if _, err := a.Login(); err != nil {
+		t.Fatalf("Login = %v", err)
+	}
+	close(login.release)
+	waitFor(t, a, "the new login", is(Mounted, NoProblem))
+	if all, _ := b.counts(); all != 0 {
+		t.Error("the new login is wiped")
+	}
+
+	// The former login cannot be read, so not revoked either.
+	b = &fakeBackend{revokeErr: fmt.Errorf("%w: %w", ErrVault, ErrOtherKeyring)}
+	a = start(b)
+	if err := a.Logout(false); err != nil {
+		t.Fatalf("Logout = %v", err)
+	}
+	if all, _ := b.counts(); all != 1 || !is(Disconnected, ProblemRevoke)(a.Status()) {
+		t.Errorf("after the logout: %d wipes, %+v", all, a.Status())
+	}
+	b.startErr = ErrOffline
+	if _, err := a.Login(); err == nil || !is(Disconnected, ProblemUnreachable)(a.Status()) {
+		t.Errorf("a login after the logout: %v, %+v", err, a.Status())
+	}
+}
+
+// A login that does not complete leads back to the one that cannot be read, with
+// its ways out, and tells why.
+func TestLoginFailsWithAnotherKeyring(t *testing.T) {
+	unread := fmt.Errorf("%w: %w", ErrVault, ErrOtherKeyring)
+	back := func(want Problem) func(Status) bool {
+		return func(s Status) bool { return is(Error, ProblemOtherKeyring)(s) && s.LoginProblem == want }
+	}
+	for name, c := range map[string]struct {
+		start, wait error
+		cancel      bool
+		want        Problem
+	}{
+		"not started": {start: ErrOffline, want: ProblemUnreachable},
+		"expired":     {wait: ErrLoginExpired, want: ProblemLoginExpired},
+		"denied":      {wait: ErrLoginDenied, want: ProblemLoginDenied},
+		"offline":     {wait: ErrOffline, want: ProblemUnreachable},
+		"cancelled":   {cancel: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			login := &fakeLogin{err: c.wait, release: make(chan struct{})}
+			b := &fakeBackend{resumeErr: unread, startErr: c.start, login: login}
+			a, _ := newAgent(t, b)
+			a.Start()
+			if _, err := a.Login(); (err != nil) != (c.start != nil) {
+				t.Fatalf("Login = %v", err)
+			}
+			if c.cancel {
+				a.CancelLogin()
+			} else {
+				close(login.release)
+			}
+			waitFor(t, a, "the former login", back(c.want))
+			a.Retry()
+			if st := a.Status(); !back(NoProblem)(st) {
+				t.Errorf("after Retry: %+v", st)
+			}
+			if all, id := b.counts(); all != 0 || id != 0 {
+				t.Errorf("the vault is wiped (%d, %d)", all, id)
+			}
+		})
+	}
+}
+
 func TestStartVaultFailureKeepsSecrets(t *testing.T) {
 	b := &fakeBackend{resumeErr: fmt.Errorf("%w: %w", ErrVault, errors.New("CryptUnprotectData"))}
 	a, _ := newAgent(t, b)
@@ -588,6 +675,9 @@ func TestLoginOutcomes(t *testing.T) {
 		{ErrLoginExpired, ProblemLoginExpired},
 		{ErrLoginDenied, ProblemLoginDenied},
 		{ErrOffline, ProblemUnreachable},
+		{ErrVault, ProblemVault},
+		{fmt.Errorf("%w: %w", ErrVault, ErrNoKeyring), ProblemKeyring},
+		{fmt.Errorf("%w: %w", ErrVault, ErrOtherKeyring), ProblemOtherKeyring},
 		{errors.New("boom"), ProblemLoginFailed},
 	}
 	for _, tc := range cases {

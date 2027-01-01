@@ -1,0 +1,82 @@
+package ui
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/retyc/retyc-desktop/internal/agent"
+	"github.com/retyc/retyc-desktop/internal/transfer"
+)
+
+// offered returns the actions of v.
+func offered(v View) []string {
+	var ids []string
+	for _, b := range slices.Concat(v.Buttons, v.Footer) {
+		ids = append(ids, b.ID)
+	}
+	if v.Gear != nil {
+		ids = append(ids, v.Gear.ID)
+	}
+
+	return ids
+}
+
+// On a desktop without icons, all that the menu offers is in the window,
+// whatever the state of the agent.
+func TestWithoutTray(t *testing.T) {
+	var states []agent.Status
+	for _, p := range []agent.Problem{agent.NoProblem, agent.ProblemKeyring, agent.ProblemSessionEnded} {
+		states = append(states, agent.Status{State: agent.Disconnected, Problem: p})
+	}
+	for _, a := range []agent.Activity{agent.Starting, agent.WaitingLogin} {
+		states = append(states, agent.Status{State: agent.Disconnected, Activity: a})
+	}
+	for _, p := range []agent.Problem{
+		agent.ProblemVault, agent.ProblemKeyring, agent.ProblemNoKey, agent.ProblemUpgrade, agent.ProblemForbidden,
+		agent.ProblemOtherKeyring, agent.ProblemInternal,
+	} {
+		states = append(states, agent.Status{State: agent.Error, Problem: p, WebURL: "https://example.com"})
+	}
+	states = append(states, agent.Status{State: agent.Ready}, agent.Status{State: agent.Locked},
+		agent.Status{State: agent.Offline, Problem: agent.ProblemUnreachable})
+	for _, st := range states {
+		st.NoMount = true
+		v := WithoutTray(DescribeWindow(st, NoOverlay, transfer.Snapshot{}, NothingCopied), st)
+		want := []string{ActSettings, ActQuit}
+		if st.State != agent.Disconnected {
+			want = append(want, ActLogout)
+		}
+		if ShowsTransfer(st) {
+			want = append(want, ActTransfer, ActTransfers)
+		}
+		got := offered(v)
+		for _, id := range want {
+			if n := len(slices.DeleteFunc(slices.Clone(got), func(g string) bool { return g != id })); n != 1 {
+				t.Errorf("%s/%s/%q: %q is offered %d times", st.State, st.Activity, st.Problem, id, n)
+			}
+		}
+		if v.Hint == txtStaysInTray.String() {
+			t.Errorf("%s: the hint tells of an icon", st.State)
+		}
+	}
+}
+
+// The questions keep to their answers; the other screens lead back.
+func TestWithoutTrayOverlays(t *testing.T) {
+	ready := agent.Status{State: agent.Ready, NoMount: true}
+	for _, o := range []Overlay{ConfirmLogout, ConfirmQuit, ConfirmQuitTransfer} {
+		v := DescribeWindow(ready, o, transfer.Snapshot{}, NothingCopied)
+		if got := WithoutTray(v, ready); got.Gear != nil || len(got.Footer) != 0 {
+			t.Errorf("overlay %d offers %q", o, offered(got))
+		}
+	}
+	for _, o := range []Overlay{TransferOverlay, TransfersOverlay} {
+		v := WithoutTray(DescribeWindow(ready, o, transfer.Snapshot{}, NothingCopied), ready)
+		if got := offered(v); !slices.Contains(got, ActShowState) || !slices.Contains(got, ActQuit) {
+			t.Errorf("overlay %d offers %q", o, got)
+		}
+	}
+	if id, ok := ActionMenuID(ActShowState); !ok || id != MenuIDShow {
+		t.Errorf("ActShowState is %q", id)
+	}
+}

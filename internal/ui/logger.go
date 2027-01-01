@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"context"
 	"io"
 	"log/slog"
+	"strings"
 )
 
 // WailsLogLevel is the least level of the messages of Wails that reach the
@@ -20,7 +22,7 @@ var redactedKeys = map[string]bool{
 // NewWailsLogger returns the logger given to Wails: warnings and errors
 // only, to w, without the values of redactedKeys.
 func NewWailsLogger(w io.Writer) *slog.Logger {
-	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{
+	return slog.New(withoutTrayError{slog.NewTextHandler(w, &slog.HandlerOptions{
 		Level: WailsLogLevel,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 			if redactedKeys[a.Key] {
@@ -29,5 +31,18 @@ func NewWailsLogger(w io.Writer) *slog.Logger {
 
 			return a
 		},
-	}))
+	})})
+}
+
+// withoutTrayError drops the error of Wails at each start on a Linux desktop
+// that shows no icon: the agent expects it, and logs it in its own words.
+type withoutTrayError struct{ slog.Handler }
+
+// Handle implements slog.Handler.
+func (h withoutTrayError) Handle(ctx context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "systray error: failed to register:") {
+		return nil
+	}
+
+	return h.Handler.Handle(ctx, r)
 }

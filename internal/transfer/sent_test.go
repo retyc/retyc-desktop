@@ -146,7 +146,7 @@ func newSentEnv(t *testing.T, statuses ...string) *sentEnv {
 
 func (e *sentEnv) until(what string, ok func(SentSnapshot) bool) SentSnapshot {
 	e.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		if s := e.Snapshot(); ok(s) {
 			return s
 		}

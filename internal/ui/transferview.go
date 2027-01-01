@@ -185,6 +185,8 @@ type TransferLabels struct {
 	Expiration     string `json:"expiration"`
 	Link           string `json:"link"`
 	Passphrase     string `json:"passphrase"`
+	// Reveal names the button that shows the passphrase, hidden at first.
+	Reveal string `json:"reveal"`
 }
 
 func transferLabels() TransferLabels {
@@ -207,6 +209,7 @@ func transferLabels() TransferLabels {
 		Expiration: lang.Say("Expiration", "Expiration"),
 		Link:       lang.Say("Lien", "Link"),
 		Passphrase: lang.Say("Passphrase du transfert", "Transfer passphrase"),
+		Reveal:     lang.Say("Afficher la passphrase", "Show the passphrase"),
 	}
 }
 
@@ -563,14 +566,15 @@ func describeSent(v *View, tr transfer.Snapshot, copied Copied) {
 	case r.Passphrase != "" && r.Recipients > 0:
 		t.Advice = lang.Say("Une passphrase est nécessaire pour ouvrir ce transfert. L'e-mail de Retyc ne la contient pas : "+
 			"donnez-la à vos destinataires par un autre canal (téléphone, messagerie). "+
-			"Elle ne sera plus affichée ensuite.",
+			"Vous ne pourrez plus la voir après avoir quitté cet écran.",
 			"A passphrase is needed to open this transfer. The email from Retyc does not contain it: give it "+
-				"to your recipients through another channel (phone, messaging). It will not be shown again.")
+				"to your recipients through another channel (phone, messaging). You cannot see it again once "+
+				"you leave this screen.")
 	case r.Passphrase != "":
 		t.Advice = lang.Say("Donnez la passphrase par un autre canal que le lien (téléphone, messagerie). "+
-			"Elle ne sera plus affichée ensuite.",
-			"Give the passphrase through a different channel than the link (phone, messaging). It will not be "+
-				"shown again.")
+			"Vous ne pourrez plus la voir après avoir quitté cet écran.",
+			"Give the passphrase through a different channel than the link (phone, messaging). You cannot see "+
+				"it again once you leave this screen.")
 	}
 	if r.Link != "" {
 		v.Buttons = append(v.Buttons, Button{
@@ -585,6 +589,10 @@ func describeSent(v *View, tr transfer.Snapshot, copied Copied) {
 		v.Buttons = append(v.Buttons, Button{ActOpenRetyc, MenuOpenRetyc.String(), true})
 	}
 	if r.Passphrase != "" {
+		if !marksSecrets {
+			t.Advice += lang.Say(" Une fois copiée, elle peut rester dans l'historique du presse-papiers.",
+				" Once copied, it may stay in the history of the clipboard.")
+		}
 		v.Buttons = append(v.Buttons, Button{
 			ActCopyPassphrase,
 			pick(copied == PassphraseCopied, lang.Say("Passphrase copiée", "Passphrase copied"),

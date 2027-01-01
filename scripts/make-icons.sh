@@ -16,6 +16,7 @@
 #   internal/ui/icons/tray-<badge>.png the same for the macOS menu bar, 88 px
 #   internal/ui/icons/app.icns         application icon of macOS, 32 to 1024 px
 #   internal/ui/frontend/logo.png      the logo shown in the window
+#   packaging/linux/icons/hicolor      application icon of Linux, PNG and SVG
 #
 # Sources: .media/Retyc_Icon_Blue.svg (brand-assets/Icon/SVG) and
 # .media/Retyc_Logo_Blue.png (brand-assets/Logo/PNG).
@@ -106,5 +107,15 @@ done
 	byte4 $(($(wc -c <"$tmp/icns") + 8))
 	cat "$tmp/icns"
 } >"$out/app.icns"
+
+# The icon theme of Linux.
+hicolor="$root/packaging/linux/icons/hicolor"
+for size in 16 22 24 32 48 64 128 256 512; do
+	mkdir -p "$hicolor/${size}x${size}/apps"
+	convert "$tmp/app.png" -filter Lanczos -resize "${size}x${size}" -strip \
+		"PNG32:$hicolor/${size}x${size}/apps/com.retyc.desktop.png"
+done
+mkdir -p "$hicolor/scalable/apps"
+cp "$icon" "$hicolor/scalable/apps/com.retyc.desktop.svg"
 
 cp "$logo" "$root/internal/ui/frontend/logo.png"

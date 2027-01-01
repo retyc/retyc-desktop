@@ -47,8 +47,15 @@ func printVersion(version string) {
 	printTo(out, version)
 }
 
+// desktopProblem returns why the interface cannot run, or "": nothing to check
+// here.
+func desktopProblem() string { return "" }
+
 // newGate returns the gate of the launch l.
 func newGate(l launch) (*handover.Gate, error) { return handover.NewGate(ui.UniqueID, os.Args, l.dir) }
+
+// agentRuns is false: what uninstalls the agent closes it first.
+func agentRuns() bool { return false }
 
 // setExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer, or
 // removes it, under the rule of setAutostart for a development build.

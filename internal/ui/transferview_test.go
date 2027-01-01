@@ -108,6 +108,10 @@ func TestTransferSent(t *testing.T) {
 	} {
 		tr := transfer.Snapshot{Phase: transfer.Sent, Result: &tt.result}
 		v := DescribeWindow(readyStatus, TransferOverlay, tr, NothingCopied)
+		if warned := strings.Contains(v.Transfer.Advice, "historique du presse-papiers"); warned !=
+			(tt.result.Passphrase != "" && !marksSecrets) {
+			t.Errorf("%s: advice about the history: %q", tt.name, v.Transfer.Advice)
+		}
 		if ids(v) != tt.buttons || !strings.Contains(v.Message, tt.message) ||
 			!strings.Contains(v.Transfer.Advice, tt.advice) ||
 			(tt.advice == "") != (v.Transfer.Advice == "") {

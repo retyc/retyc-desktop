@@ -2,7 +2,8 @@
 // (spec § 8.5), which the « Réglages » screen edits.
 //
 // Everything lives in one directory per user, %LOCALAPPDATA%\Retyc on
-// Windows, ~/Library/Application Support/Retyc on macOS:
+// Windows, ~/Library/Application Support/Retyc on macOS,
+// $XDG_DATA_HOME/retyc-desktop (~/.local/share/retyc-desktop) on Linux:
 //
 //	config.yaml  the settings (optional; see Config)
 //	state.json   what the agent remembers by itself (the drive letter)
@@ -12,40 +13,33 @@
 //	Unsent\      the files of the drive that could not be sent, in clear; the
 //	             user's: neither a logout nor the uninstaller removes it
 //	webview\     the data of the WebView2 of the agent's window
-//	agent.lock   held by the running agent (macOS; package handover)
+//	agent.lock   held by the running agent (macOS, Linux; package handover)
 //
 // The settings use the key names of retyc-cli (its doc/configuration.md),
 // for the keys that make sense for the desktop, plus a desktop section.
 package settings
 
-import (
-	"os"
-	"path/filepath"
-	"runtime"
-)
-
-// dirName is the name of the agent's directory.
-const dirName = "Retyc"
+import "path/filepath"
 
 // Paths are the places of the agent's files under one root directory.
 type Paths struct {
 	Root string
+	// Extra are the files and directories of the agent that only the
+	// uninstallation removes, some of them outside Root (Linux).
+	Extra []string
 }
 
-// DefaultPaths returns the directory of the current user: %LOCALAPPDATA%\Retyc
-// on Windows, the user config directory elsewhere.
+// DefaultPaths returns the directory of the current user.
 func DefaultPaths() (Paths, error) {
-	if runtime.GOOS == "windows" {
-		if base := os.Getenv("LOCALAPPDATA"); base != "" {
-			return Paths{Root: filepath.Join(base, dirName)}, nil
-		}
-	}
-	base, err := os.UserConfigDir()
+	base, name, err := dataHome()
 	if err != nil {
 		return Paths{}, err
 	}
 
-	return Paths{Root: filepath.Join(base, dirName)}, nil
+	p := Paths{Root: filepath.Join(base, name)}
+	p.Extra = extraPaths(p)
+
+	return p, nil
 }
 
 // Config is the settings file.
@@ -58,7 +52,7 @@ func (p Paths) LegacyConfig() string { return filepath.Join(p.Root, "config") }
 // State is the file of what the agent remembers by itself.
 func (p Paths) State() string { return filepath.Join(p.Root, "state.json") }
 
-// Lock is the file the running agent holds on macOS.
+// Lock is the file the running agent holds on macOS; Linux has SessionLock.
 func (p Paths) Lock() string { return filepath.Join(p.Root, "agent.lock") }
 
 // Vault is the directory of the sealed secrets.
@@ -76,5 +70,5 @@ func (p Paths) Spool() string { return filepath.Join(p.Root, "spool") }
 // every language: a change of language must not lose sight of the files.
 func (p Paths) Unsent() string { return filepath.Join(p.Root, "Unsent") }
 
-// WebView is the user data directory of the WebView2 of the window.
+// WebView is the user data directory of the WebView2 of the window (Windows).
 func (p Paths) WebView() string { return filepath.Join(p.Root, "webview") }

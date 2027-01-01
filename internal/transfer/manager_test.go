@@ -226,10 +226,15 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+// patience bounds the waits of the tests, which end as soon as they can: only a
+// failure lasts that long. A send with a passphrase runs scrypt, which takes more
+// than 10 s on a busy CI runner, with the race detector.
+const patience = time.Minute
+
 // until waits for a state.
 func (e *env) until(what string, ok func(Snapshot) bool) Snapshot {
 	e.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(patience); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 		if s := e.Snapshot(); ok(s) {
 			return s
 		}
@@ -495,7 +500,7 @@ func holdSend(t *testing.T) *env {
 	e.Send(Form{Expiration: 3600})
 	select {
 	case <-e.srv.uploading:
-	case <-time.After(10 * time.Second):
+	case <-time.After(patience):
 		t.Fatal("no upload")
 	}
 
@@ -525,7 +530,7 @@ func TestCancel(t *testing.T) {
 
 func TestStopWaitsForTheDeletion(t *testing.T) {
 	e := holdSend(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	if res := e.Stop(ctx); res != Stopped {
 		t.Fatalf("Stop = %d", res)

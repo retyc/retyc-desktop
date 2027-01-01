@@ -1,10 +1,11 @@
 name: _Package
 
-# Builds the macOS disk image and starts its application, then the archives and
-# the installer as a goreleaser snapshot, and installs and removes the .msi on
-# Windows. Called by package-check.yml when the packaging changes, and by
-# release.yml before goreleaser, so that a broken installer stops the release
-# rather than being published. The release publishes the disk image made here:
+# Builds the macOS disk image and starts its application, then the archives, the
+# installer and the Linux packages as a goreleaser snapshot, installs and removes
+# the .msi on Windows, and the .deb and .rpm on Ubuntu and Fedora. Called by
+# package-check.yml when the packaging changes, and by release.yml before
+# goreleaser, so that a broken installer stops the release rather than being
+# published. The release publishes the disk image made here:
 # goreleaser runs on Linux and cannot make it.
 on:
   workflow_call:
@@ -156,6 +157,14 @@ jobs:
       - name: Install wixl
         run: sudo apt-get update && sudo apt-get install -y wixl
 
+      # The version of the Linux packages, which their check compares.
+      - name: Version
+        run: |
+          case $GITHUB_REF in
+            refs/tags/v*) echo "RETYC_SNAPSHOT_VERSION=${GITHUB_REF_NAME#v}" ;;
+            *) echo "RETYC_SNAPSHOT_VERSION=0.0.0-snapshot" ;;
+          esac >> "$GITHUB_ENV"
+
       # .goreleaser.yaml adds it to the checksums and to the release.
       - name: Download the macOS disk image
         if: needs.macos.result == 'success'
@@ -179,6 +188,8 @@ jobs:
           path: |
             dist/*.msi
             dist/*.zip
+            dist/*.deb
+            dist/*.rpm
             dist/*_checksums.txt
           if-no-files-found: error
           retention-days: 7
@@ -204,3 +215,51 @@ jobs:
       - name: Install and remove
         shell: pwsh
         run: scripts/check-msi.ps1 dist/retyc-desktop-windows-amd64.msi
+
+  # One Ubuntu and one Fedora: the package manager installs the package with its
+  # dependencies, the agent starts in a session with a Secret Service, and the
+  # removal leaves nothing. The arm64 package is only looked into.
+  linux:
+    name: Install test (Linux)
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:24.04
+            format: deb
+          - image: fedora:45
+            format: rpm
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist
+
+      # The sandbox of WebKitGTK makes user namespaces, which the runner and
+      # docker refuse by default.
+      - name: Install, start and remove
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case $GITHUB_REF in
+            refs/tags/v*) version=${GITHUB_REF_NAME#v} ;;
+            *) version=0.0.0-snapshot ;;
+          esac
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          for arch in arm64 amd64; do
+            docker run --rm -v "$PWD:/src:ro" \
+              --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              --security-opt systempaths=unconfined \
+              "$IMAGE" /src/scripts/check-linux-package.sh "/src/dist/retyc-desktop-linux-$arch.$FORMAT" "$version"
+          done

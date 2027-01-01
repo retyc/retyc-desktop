@@ -133,7 +133,7 @@ Façon d'obtenir le cœur métier :
   |---|---|---|
   | Windows | WinFsp, embarqué dans l'installeur (droits admin) | Aucun : WebDAV abandonné comme montage **[décidé, 2026-11-20]** |
   | macOS | Aucun : pas de lecteur **[décidé, 2026-12-31]** (§ 15) | — |
-  | Linux | FUSE (pilote existant) | — |
+  | Linux | Aucun : pas de lecteur **[décidé, 2026-12-31]** (§ 16) | — |
 
   Windows **[décidé, 2026-11-20]** : pas de repli pour un poste sans droits admin ;
   les mesures du WebDAV natif de Windows ont montré une lecture plafonnée à
@@ -144,8 +144,8 @@ Façon d'obtenir le cœur métier :
   chemins au-dessus de WinFsp ; se compile sans cgo sous Windows ; licence MIT), posé
   sur `vfs`. Il s'inspire de la façon dont `pkg/dav` projette les chemins sur `vfs`
   (un dossier par dataroom) et suit les règles de `retycfs` : pas de cache de
-  données, écritures par `vfs.Spool`, table d'erreurs unique. cgofuse vise aussi
-  Linux : piste possible pour le lot 5, **[à vérifier]**.
+  données, écritures par `vfs.Spool`, table d'erreurs unique. Linux et macOS n'ont pas
+  de lecteur (§ 15 et § 16).
 
 - **Un seul lecteur, un dossier par dataroom [proposé]** (c'est ce qu'expose déjà
   l'adaptateur WebDAV de la CLI).
@@ -170,7 +170,7 @@ lots 0 et 1, détaillés ici.
 | 2 | *Fusionné dans le lot 1* (ancien « adaptateur WinFsp ») ; numéro conservé pour ne pas décaler les références des lots suivants |
 | 3 | Menu contextuel et transferts (§ 14) ; prioritaire sur le lecteur **[décidé, 2026-12-30]** |
 | 4 | macOS : transferts seulement, sans lecteur **[décidé, 2026-12-31]** (§ 15) |
-| 5 | Linux desktop (FUSE existant, Secret Service, intégration au bureau) |
+| 5 | Linux : transferts seulement, sans lecteur **[décidé, 2026-12-31]** (§ 16) |
 
 Le lot 1 écrit donc l'adaptateur WinFsp en même temps que le reste de la chaîne
 (dépôt, import du cœur, agent, coffre, installeur) : WebDAV n'est plus un moyen de
@@ -454,9 +454,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   Plus de choix automatique WinFsp / WebDAV : WinFsp est le seul montage Windows.
 - **Lot 3 — menu contextuel et transferts** : parcours défini le 2026-12-30, voir § 14.
 - **Lot 4 — macOS** : transferts seulement, défini le 2026-12-31, voir § 15.
-- **Lot 5 — Linux desktop** : pilote FUSE existant, Secret Service, action `.desktop`.
-  `cgofuse` serait une alternative au pilote go-fuse **[à vérifier]** ; la bascule
-  n'est pas nécessaire, le pilote existant fonctionne.
+- **Lot 5 — Linux** : transferts seulement, défini le 2026-12-31, voir § 16.
 
 ## 10. Contraintes
 
@@ -503,8 +501,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   qui embarque le MSI de WinFsp est acceptable (précédemment : installation par
   utilisateur sans droits admin).
 - **Adaptateur WinFsp [proposé].** `github.com/winfsp/cgofuse` (MIT, sans cgo sous
-  Windows) sur `vfs`, selon § 5 et § 8.4 ; extension possible à Linux
-  (lot 5) **[à vérifier]**.
+  Windows) sur `vfs`, selon § 5 et § 8.4. Linux n'a pas de lecteur (§ 16.1).
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
   `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
   libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
@@ -572,7 +569,8 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
    (facultatif, 5 au plus), titre, message, expiration (1 jour par défaut).
 3. Progression, annulation ; la fenêtre peut être fermée, une notification prévient à
    la fin.
-4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une.
+4. Résultat : copier le lien, copier la passphrase du transfert s'il y en a une. Elle est
+   masquée tant que l'utilisateur ne demande pas à la voir **[décidé, 2027-01-01]**.
 
 - Passphrase du transfert, comme dans l'application web : générée s'il n'y a pas de
   destinataire, ou si l'API répond `PASSPHRASE_REQUIRED` (un destinataire sans clé).
@@ -590,7 +588,8 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
     toute différence arrête le téléchargement. Une liste de plus de 100 000 fichiers ou
     aux tailles incohérentes est refusée. L'espace libre est vérifié avant d'écrire.
   - La passphrase copiée par son bouton est exclue de l'historique du presse-papiers et
-    de sa synchronisation ; elle n'est pas effacée automatiquement.
+    de sa synchronisation, sauf sous Linux (§ 16.2) ; elle n'est pas effacée
+    automatiquement.
   - Le titre d'un transfert n'est pas chiffré, l'écran le dit.
   - Sous Windows, un transfert reçu qui contient des fichiers que l'Explorateur
     interprète à l'affichage du dossier (raccourcis, `desktop.ini`…) est signalé avant
@@ -603,14 +602,14 @@ l'application web. Cette section prévaut sur les précédentes en cas de contra
 | OS | Point d'entrée | Statut |
 |---|---|---|
 | Windows | Verbe de registre par utilisateur (`HKCU`), sous « Afficher d'autres options » sous Windows 11 | Premier |
-| Linux | Nautilus, Dolphin, Caja ; « Ouvrir avec » ailleurs | Ensuite |
+| Linux | Nautilus, Nemo, Caja, Dolphin ; « Ouvrir avec » ailleurs (§ 16.3) | Fait **[à vérifier]** dans les gestionnaires |
 | macOS | Service du Finder (§ 15.3) | Fait **[décidé, 2026-12-31]** |
 
 - Le code commun (envoi, états, page de la fenêtre) ne dépend d'aucun OS.
 - Windows lance un processus par élément sélectionné : l'agent les regroupe dans une
   seule fenêtre.
 - Premier niveau du menu de Windows 11 : extension signée, après le certificat (§ 12).
-- Linux : Wails y demande GTK 4 et WebKitGTK 6 (cgo, ou le tag `purego` **[à vérifier]**) ; coffre Secret Service à écrire.
+- Linux : voir § 16.
 - macOS : développé sur une VM Intel ; voir § 15.
 
 ### 14.4 Dossiers **[décidé]**
@@ -665,3 +664,66 @@ Réglages Système : le réglage équivalent de l'agent est masqué.
 - Mettre l'application à la corbeille ne lance aucun nettoyage ; « Se déconnecter » efface
   les secrets.
 - La VM est en Intel : un essai sur un Mac Apple Silicon est requis avant de publier.
+
+## 16. Lot 5 — Linux (2026-12-31)
+
+Cette section prévaut sur les précédentes en cas de contradiction.
+
+### 16.1 Périmètre **[décidé, 2026-12-31]**
+
+- Transferts seulement, comme sous macOS (§ 15.1) : pas de lecteur, donc ni FUSE ni
+  WebDAV. `RETYC_DESKTOP_MOUNT` y est sans effet.
+- amd64 et arm64. Essayé sur les sessions GNOME (images live) d'Ubuntu 24.04 et de Fedora 45,
+  seules distributions testées **[décidé, 2026-12-31]** ; les autres qui ont GTK 4.8 et
+  WebKitGTK 6.0 (2.40) peuvent marcher, sans essai.
+
+### 16.2 Socle **[décidé]**
+
+| Élément | Choix |
+|---|---|
+| Interface | Wails sans cgo (tag `purego`, `CGO_ENABLED=0`) : GTK 4 et WebKitGTK 6.0 sont chargés à l'exécution. Le tag est obligatoire pour toutes les commandes Go sous Linux |
+| Coffre | Clé AES aléatoire dans le Secret Service (GNOME Keyring, oo7, KWallet), qui scelle les fichiers du coffre. Jamais de secret en clair : sans Secret Service, rien n'est enregistré |
+| Instance unique | Le nom `com.retyc.desktop.Agent` sur le bus de session fait foi, même quand deux lancements ne voient pas le même `XDG_RUNTIME_DIR` (terminal d'un snap). Un verrou de fichier, dans `/run/user/<uid>`, sert aussi sans bus. D-Bus passe la demande à l'agent lancé |
+| Démarrage automatique | `~/.config/autostart/com.retyc.desktop.desktop` |
+| Données | `~/.local/share/retyc-desktop` |
+| Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout |
+| Passphrase d'un transfert | Son bouton la copie sans la marque qui l'exclut de l'historique du presse-papiers (§ 14.2), que GTK 4 ne sait pas donner : l'écran le dit **[décidé, 2027-01-01]**. Sans bouton, l'utilisateur la copierait à la main, sans marque non plus |
+| Isolation de la fenêtre | Ubuntu refuse les espaces de noms utilisateur aux programmes sans profil AppArmor, et le bac à sable de WebKitGTK en a besoin : le paquet installe un profil `unconfined` qui ne fait que les autoriser |
+
+### 16.3 Gestionnaires de fichiers **[décidé]**
+
+Les paquets installent « Envoyer avec Retyc » pour tous les utilisateurs, sur les fichiers et
+les dossiers locaux, avec toute la sélection en un seul lancement de
+`retyc-desktop --send` : le réglage de l'agent est donc masqué.
+
+| Gestionnaire | Fichier |
+|---|---|
+| Nautilus (API 3.0 et 4.x), Caja | Extensions Python. Les liaisons Python sont recommandées par le paquet, pas exigées |
+| Nemo | `.nemo_action` |
+| Dolphin | Menu de service KIO |
+| Autres | « Ouvrir avec », par une entrée masquée des menus d'applications |
+
+- L'extension lance l'agent dans une portée systemd à part, pour qu'il survive au
+  gestionnaire de fichiers (constaté avec Nautilus). Si `systemd-run` échoue, elle le lance
+  directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
+- « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
+  `application/octet-stream`. Sur un système sans application pour l'un de ces types, le
+  bureau peut choisir Retyc par défaut : il ouvre alors un transfert, sans rien envoyer.
+
+### 16.4 Diffusion **[décidé, 2026-12-31]**
+
+- Paquets `.deb` et `.rpm` construits par `nfpms` de goreleaser, publiés avec la release ;
+  pas d'archive `tar.gz`. Ni signature GPG : la signature cosign des sommes fait foi.
+- Les bibliothèques chargées à l'exécution sont déclarées à la main. Fedora n'a pas de nom
+  virtuel pour le Secret Service : le `.rpm` recommande GNOME Keyring, KWallet ou oo7, et
+  n'ajoute rien à côté d'oo7, celui de Fedora Workstation.
+- Une mise à jour ne gêne pas l'agent lancé, qui reste à l'ancienne version jusqu'à son
+  redémarrage. La suppression ne touche à aucun dossier personnel.
+- La CI installe, démarre et retire les paquets amd64 en conteneur, et contrôle le contenu
+  des paquets arm64.
+- `rpm -U` refuse un paquet sans signature sous Fedora 45 ; `dnf install` l'accepte pour un
+  fichier local, avec un avertissement (constatés).
+- Vérifié sur les deux sessions GNOME : installation, connexion, envoi, réception, coffre
+  (GNOME Keyring et oo7), menu de Nautilus, profil AppArmor, mise à jour et suppression.
+- **[à vérifier]** : KDE (Dolphin, KWallet), Caja, Nemo, l'exécution sur arm64, et la CI
+  elle-même.

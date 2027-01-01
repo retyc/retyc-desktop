@@ -11,9 +11,10 @@ before:
 builds:
   # The agent: Wails v3 builds without cgo on Windows. GUI subsystem (no
   # console window), Wails in production mode. The macOS disk
-  # image needs a Mac: a job of _package.yml makes it, in packages/. Linux is not
-  # released until it has an agent (lot 5).
+  # image needs a Mac: a job of _package.yml makes it, in packages/.
   - id: windows
+    # `make packages-linux` builds the Linux packages alone.
+    skip: '{{ envOrDefault "RETYC_LINUX_ONLY" "false" }}'
     main: .
     binary: retyc-desktop
     env:
@@ -35,8 +36,136 @@ builds:
         - cmd: scripts/make-msi.sh {{ .Version }} {{ .Arch }} {{ .Path }} dist/retyc-desktop-windows-amd64.msi
           output: true
 
+  # Without cgo too: Wails dlopens GTK 4 and WebKitGTK 6.0 (tag purego), so the
+  # packages declare them by hand (nfpms, below).
+  - id: linux
+    main: .
+    binary: retyc-desktop
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -tags=production,purego
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/retyc/retyc-desktop/internal/buildinfo.Version={{ .Version }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+# Unsigned: the signed checksums vouch for them, as for the other files.
+nfpms:
+  - id: linux
+    ids: [linux]
+    package_name: retyc-desktop
+    file_name_template: "retyc-desktop-linux-{{ .Arch }}"
+    formats: [deb, rpm]
+    vendor: Retyc
+    maintainer: Retyc <tech@retyc.net>
+    homepage: https://retyc.com
+    description: |-
+      Send and receive end-to-end encrypted files with Retyc.
+      Adds "Send with Retyc" to the menu of Nautilus, Nemo, Caja and Dolphin.
+    license: MIT
+    section: net
+    bindir: /usr/bin
+    # Whatever the umask of who builds them.
+    umask: 0o022
+    contents:
+      - src: packaging/linux/com.retyc.desktop.desktop
+        dst: /usr/share/applications/com.retyc.desktop.desktop
+      - src: packaging/linux/com.retyc.desktop.send.desktop
+        dst: /usr/share/applications/com.retyc.desktop.send.desktop
+      - src: packaging/linux/com.retyc.desktop.metainfo.xml
+        dst: /usr/share/metainfo/com.retyc.desktop.metainfo.xml
+      - src: packaging/linux/icons/hicolor/16x16/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/16x16/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/22x22/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/22x22/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/24x24/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/24x24/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/32x32/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/32x32/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/48x48/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/48x48/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/64x64/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/64x64/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/128x128/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/128x128/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/256x256/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/256x256/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/512x512/apps/com.retyc.desktop.png
+        dst: /usr/share/icons/hicolor/512x512/apps/com.retyc.desktop.png
+      - src: packaging/linux/icons/hicolor/scalable/apps/com.retyc.desktop.svg
+        dst: /usr/share/icons/hicolor/scalable/apps/com.retyc.desktop.svg
+      # The menus of the file managers, for all users.
+      - src: packaging/linux/retyc_send.py
+        dst: /usr/share/nautilus-python/extensions/retyc_send.py
+      - src: packaging/linux/retyc_send_caja.py
+        dst: /usr/share/caja-python/extensions/retyc_send_caja.py
+      - src: packaging/linux/retyc-send.nemo_action
+        dst: /usr/share/nemo/actions/retyc-send.nemo_action
+      - src: packaging/linux/retyc-send.servicemenu.desktop
+        dst: /usr/share/kio/servicemenus/retyc-send.desktop
+      # Copied to /etc/apparmor.d by postinstall.sh.
+      - src: packaging/linux/apparmor
+        dst: /usr/share/retyc-desktop/apparmor
+      # Ours alone: rpm would leave them behind.
+      - dst: /usr/share/retyc-desktop
+        type: dir
+      - dst: /usr/share/licenses/retyc-desktop
+        type: dir
+        packager: rpm
+      - src: LICENSE
+        dst: /usr/share/licenses/retyc-desktop/LICENSE
+        type: license
+        packager: rpm
+      - src: LICENSE
+        dst: /usr/share/doc/retyc-desktop/copyright
+        packager: deb
+    scripts:
+      postinstall: packaging/linux/postinstall.sh
+      postremove: packaging/linux/postremove.sh
+    overrides:
+      deb:
+        # GTK 4 and WebKitGTK 6.0 are dlopen'ed: nothing finds them by itself.
+        dependencies:
+          - libc6
+          - libglib2.0-0t64 | libglib2.0-0
+          - libgtk-4-1 (>= 4.8)
+          - libwebkitgtk-6.0-4 (>= 2.40)
+          - libjavascriptcoregtk-6.0-1 (>= 2.40)
+          - libsoup-3.0-0
+          - ca-certificates
+          - xdg-utils
+        recommends:
+          # Who keeps the key of the agent (Secret Service).
+          - gnome-keyring | kwallet6 | libkf5wallet-bin
+          - python3-nautilus
+          - python3-caja
+      rpm:
+        dependencies:
+          - libc.so.6()(64bit)
+          - libglib-2.0.so.0()(64bit)
+          - libgobject-2.0.so.0()(64bit)
+          - libgio-2.0.so.0()(64bit)
+          - libgtk-4.so.1()(64bit)
+          - libwebkitgtk-6.0.so.4()(64bit)
+          - libjavascriptcoregtk-6.0.so.1()(64bit)
+          - libsoup-3.0.so.0()(64bit)
+          - ca-certificates
+          - xdg-utils
+        recommends:
+          # Fedora has no virtual name for the Secret Service.
+          - (gnome-keyring or kf6-kwallet or oo7-daemon)
+          # Only beside the file manager that loads them.
+          - (nautilus-python if nautilus)
+          - (python3-caja if caja)
+
 archives:
-  - formats: [zip]
+  - ids: [windows]
+    formats: [zip]
     name_template: "retyc-desktop-{{ .Os }}-{{ .Arch }}"
 
 checksum:
@@ -66,6 +195,11 @@ release:
   extra_files:
     - glob: ./dist/*.msi
     - glob: ./packages/*.dmg
+
+# The CI and `make packages-linux` give the version of a snapshot.
+snapshot:
+  version_template: >-
+    {{ with envOrDefault "RETYC_SNAPSHOT_VERSION" "" }}{{ . }}{{ else }}{{ .Version }}-SNAPSHOT-{{ .ShortCommit }}{{ end }}
 
 changelog:
   use: github-native

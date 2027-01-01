@@ -55,6 +55,7 @@ function render(view) {
     card.hidden = true;
     transfer.render(view);
     renderButtons($("t-buttons"), view.buttons);
+    renderButtons($("t-footer"), view.footer);
     return;
   }
   transfer.forget();
@@ -62,12 +63,14 @@ function render(view) {
     card.hidden = true;
     sent.render(view);
     renderButtons($("s-buttons"), view.buttons);
+    renderButtons($("s-footer"), view.footer);
     return;
   }
   if (inReceived) {
     card.hidden = true;
     received.render(view);
     renderButtons($("r-buttons"), view.buttons);
+    renderButtons($("r-footer"), view.footer);
     return;
   }
 

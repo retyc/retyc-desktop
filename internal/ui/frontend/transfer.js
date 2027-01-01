@@ -22,6 +22,8 @@ export function createTransfer(call) {
   };
   let draft = null; // the number of the draft the form is about
   let reported = ""; // the error already scrolled to
+  let secret = ""; // the passphrase of the transfer sent
+  let revealed = false; // whether it is shown: never before the user asks for it
   let drawn = ""; // what the list shows: it is drawn again only when it changes
 
   function render(view) {
@@ -127,16 +129,39 @@ export function createTransfer(call) {
   function renderSent(t, L) {
     $("t-link-label").textContent = L.link;
     $("t-passphrase-label").textContent = L.passphrase;
-    for (const name of ["link", "passphrase"]) {
-      $(`t-${name}`).textContent = t[name] || "";
-      $(`t-${name}-block`).hidden = !t[name];
+    $("t-link").textContent = t.link || "";
+    $("t-link-block").hidden = !t.link;
+    $("t-passphrase-block").hidden = !t.passphrase;
+    if (secret !== (t.passphrase || "")) {
+      secret = t.passphrase || "";
+      revealed = false;
     }
+    renderPassphrase(L);
     show($("t-advice"), t.advice);
+  }
+
+  // Hidden, the page shows as many dots for any passphrase: they do not tell its
+  // length.
+  function renderPassphrase(L) {
+    const text = $("t-passphrase");
+    text.textContent = revealed ? secret : secret && "•".repeat(16);
+    text.classList.toggle("hidden-secret", !revealed);
+    const button = $("t-reveal");
+    button.setAttribute("aria-pressed", String(revealed));
+    if (L) button.title = L.reveal;
+    if (L) button.setAttribute("aria-label", L.reveal);
+  }
+
+  function toggle(shown) {
+    revealed = shown;
+    renderPassphrase();
   }
 
   // Nothing of an outcome stays in the page once it is left.
   function forget() {
-    for (const name of ["link", "passphrase"]) $(`t-${name}`).textContent = "";
+    $("t-link").textContent = "";
+    secret = "";
+    toggle(false);
   }
 
   function send() {
@@ -147,6 +172,9 @@ export function createTransfer(call) {
     });
   }
 
+  $("t-reveal").addEventListener("click", () => toggle(!revealed));
+  // A window closed or minimised comes back with the passphrase hidden.
+  document.addEventListener("visibilitychange", () => { if (document.hidden) toggle(false); });
   $("t-files").addEventListener("click", () => call("PickFiles"));
   $("t-folders").addEventListener("click", () => call("PickFolders"));
   $("t-form").addEventListener("submit", (e) => { e.preventDefault(); send(); });

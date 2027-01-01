@@ -13,7 +13,7 @@ import (
 )
 
 // platformMounter has no mount to offer outside Windows: macOS has no drive
-// (spec § 15), the Linux driver comes with lot 5.
+// (spec § 15), nor has Linux yet.
 func platformMounter(*vfs.FS, MountOptions) mount.Mounter {
 	return unsupported{}
 }

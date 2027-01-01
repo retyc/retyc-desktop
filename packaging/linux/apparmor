@@ -1,0 +1,11 @@
+# Ubuntu 23.10 and later refuse user namespaces to programs without a profile,
+# and the sandbox of WebKitGTK needs them: without this one the window crashes.
+# It confines nothing. Installed by postinstall.sh where AppArmor knows "userns".
+abi <abi/4.0>,
+include <tunables/global>
+
+profile retyc-desktop /usr/bin/retyc-desktop flags=(unconfined) {
+  userns,
+
+  include if exists <local/retyc-desktop>
+}

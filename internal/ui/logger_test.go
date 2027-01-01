@@ -36,3 +36,16 @@ func TestWailsLoggerDropsCalls(t *testing.T) {
 		t.Fatalf("warnings are lost: %q", b.String())
 	}
 }
+
+func TestWailsLoggerTray(t *testing.T) {
+	var b strings.Builder
+	l := NewWailsLogger(&b)
+	l.Error("systray error: failed to register: The name is not activatable")
+	if b.Len() != 0 {
+		t.Errorf("logged %q", b.String())
+	}
+	l.Error("systray error: failed to export")
+	if b.Len() == 0 {
+		t.Error("another error is dropped")
+	}
+}

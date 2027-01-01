@@ -1,8 +1,8 @@
-//go:build !windows && !darwin
+//go:build !windows && !darwin && !linux
 
 package transfer
 
 import "os"
 
-// volumeKeepsIDs is true: Linux is for development only.
-func volumeKeepsIDs(*os.File) bool { return true }
+// volumeKeepsIDs is false: nothing tells here.
+func volumeKeepsIDs(*os.File) bool { return false }
