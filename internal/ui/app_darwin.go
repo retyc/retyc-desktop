@@ -205,6 +205,10 @@ func (a *App) trayMissing() bool { return false }
 // nameTrayIcon has nothing to do: the system takes the image.
 func (a *App) nameTrayIcon(TrayBadge) bool { return true }
 
+// programReplaced reports false: the installer closes the agent, and macOS starts
+// the new one.
+func (a *App) programReplaced() bool { return false }
+
 // staleFileManager returns "": the menu of the files needs no restart here.
 func (a *App) staleFileManager() string { return "" }
 

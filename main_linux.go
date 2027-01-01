@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/retyc/retyc-desktop/internal/handover"
+	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/ui"
 	"github.com/retyc/retyc-desktop/internal/xdg"
@@ -63,6 +64,15 @@ func agentRuns() bool {
 	}
 
 	return !gate.Claim()
+}
+
+// restart gives this process to the program that an upgrade installed, and the
+// session with it.
+func restart(gate *handover.Gate) {
+	gate.Release()
+	if err := xdg.Restart(); err != nil {
+		fatalBox(lang.Say("Retyc n'a pas pu redémarrer : lancez-le de nouveau.", "Retyc could not restart: start it again."))
+	}
 }
 
 // setExplorerMenu does nothing: the packages install the entries of the file

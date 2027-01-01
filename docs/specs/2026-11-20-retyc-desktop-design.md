@@ -721,8 +721,11 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
 - Les bibliothèques chargées à l'exécution sont déclarées à la main. Fedora n'a pas de nom
   virtuel pour le Secret Service : le `.rpm` recommande GNOME Keyring, KWallet ou oo7, et
   n'ajoute rien à côté d'oo7, celui de Fedora Workstation.
-- Une mise à jour ne gêne pas l'agent lancé, qui reste à l'ancienne version jusqu'à son
-  redémarrage. La suppression ne touche à aucun dossier personnel.
+- Linux laisse tourner un programme dont le fichier est remplacé ou supprimé : l'agent surveille
+  donc le sien **[décidé, 2027-01-01]**. Après une mise à jour, il reste à l'ancienne version, le
+  dit et propose de redémarrer, jamais seul ni pendant un transfert, même en préparation. Après une suppression, il se
+  ferme, une fois les transferts finis. La connexion reste sur le poste : la suppression ne
+  touche à aucun dossier personnel, et on réinstalle parfois aussitôt.
 - La CI installe, démarre et retire les paquets amd64 en conteneur, et contrôle le contenu
   des paquets arm64.
 - `rpm -U` refuse un paquet sans signature sous Fedora 45 ; `dnf install` l'accepte pour un

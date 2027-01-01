@@ -174,8 +174,9 @@ a warning.
 To remove Retyc: log out from its menu, quit, then `sudo apt remove retyc-desktop` or
 `sudo dnf remove retyc-desktop`. Removing the package never touches home directories;
 `retyc-desktop --uninstall`, run before by each user, ends the login and removes the files of the
-agent but `config.yaml`. An upgrade keeps everything; quit and start Retyc again to run the new
-version.
+agent but `config.yaml`. An agent that runs while its package is removed ends by itself, once
+its transfers, and the one being prepared, are over, but the login stays on this computer. An upgrade keeps everything, and the
+window then offers to restart Retyc to run the new version.
 
 The files of the agent are in `~/.local/share/retyc-desktop` (`$XDG_DATA_HOME` when set), with the
 same layout as on Windows below, without `webview\`; WebKitGTK keeps its own data in

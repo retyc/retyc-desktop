@@ -92,6 +92,9 @@ type Config struct {
 	// Quitting tells the launches to come whether the agent is quitting: they
 	// then wait for its end instead of giving it files that would be lost.
 	Quitting func(quitting bool)
+	// Restarting tells whether the agent quits for the program that an upgrade
+	// installed, which then starts (Linux).
+	Restarting func(restarting bool)
 	// Listening tells the launches to come that the agent takes what they give.
 	Listening func()
 	// Stopped runs last, where Run ends the process itself (macOS).
@@ -607,7 +610,7 @@ func (a *App) tellUnsent(b unsent.Batch) { a.notifier.notify(UnsentNotice(b)) }
 // view returns what the window shows now.
 func (a *App) view() View {
 	kept := a.cfg.Unsent.State() // reads a folder: not under mu
-	stale := a.staleFileManager()
+	stale, replaced := a.staleFileManager(), a.programReplaced()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
@@ -629,6 +632,9 @@ func (a *App) view() View {
 		v = WithoutTray(v, a.last)
 	}
 	v = WithStaleFileManager(v, stale)
+	if replaced && !a.busy() {
+		v = WithRestart(v)
+	}
 	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
 
 	return v
@@ -859,6 +865,27 @@ func (a *App) quitAgent(force bool) {
 	a.app.Quit()
 }
 
+// busy reports whether quitting now, without a question, would lose something of
+// a transfer.
+func (a *App) busy() bool {
+	return LosesTransfer(a.cfg.Transfers.Snapshot()) || a.cfg.Received.Snapshot().Downloading()
+}
+
+// restart quits for the program that took the place of this one. Not while a
+// transfer runs, which may have started since the button was drawn.
+func (a *App) restart() {
+	if a.busy() {
+		application.InvokeAsync(a.refresh)
+
+		return
+	}
+	a.cfg.Restarting(true)
+	a.quitAgent(false)
+	if !a.quitting.Load() {
+		a.cfg.Restarting(false)
+	}
+}
+
 // openURL opens a web page in the default browser.
 func (a *App) openURL(url string) {
 	if url == "" {
@@ -911,6 +938,8 @@ func (a *App) action(id string) {
 		ag.CancelLogin()
 	case ActRetry:
 		ag.Retry()
+	case ActRestart:
+		a.restart()
 	case ActOpenWeb:
 		a.openURL(ag.Status().WebURL)
 	case ActOpenDrive:

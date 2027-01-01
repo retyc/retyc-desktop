@@ -13,6 +13,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
@@ -50,7 +51,9 @@ const (
 	ActLogoutCancel  = "logout-cancel"
 	ActSettings      = "settings"
 	ActQuit          = "quit"
-	ActOpenRetyc     = "open-retyc"
+	// ActRestart starts the program that an upgrade installed.
+	ActRestart   = "restart"
+	ActOpenRetyc = "open-retyc"
 	// ActShowState leaves the screen for the one of the state of the agent, as
 	// MenuIDShow does. Only a window without a tray icon has it.
 	ActShowState = "show-state"
@@ -424,6 +427,27 @@ func WithStaleFileManager(v View, command string) View {
 		"session, ou lancez « %s -q », qui ferme les fenêtres de fichiers.",
 		"\"Send with Retyc\" is not in the menu of your files yet: log in to your session again, or run "+
 			"\"%s -q\", which closes the file windows."), command)
+
+	return v
+}
+
+// The notices of a program replaced, or removed, under the agent.
+var (
+	ReplacedNotice = lang.T("Retyc a été mis à jour. Redémarrez-le depuis sa fenêtre pour utiliser la nouvelle version.",
+		"Retyc was updated. Restart it from its window to use the new version.")
+	RemovedNotice = lang.T("Retyc a été désinstallé : il se ferme.", "Retyc was uninstalled: it is closing.")
+)
+
+// WithRestart offers, on the screens of the agent at rest, to start the version
+// that an upgrade installed.
+func WithRestart(v View) View {
+	if v.Screen != "status" && v.Screen != "welcome" {
+		return v
+	}
+	v.Buttons = append(slices.Clone(v.Buttons),
+		Button{ActRestart, lang.Say("Redémarrer Retyc", "Restart Retyc"), false})
+	v.Hint = lang.Say("Retyc a été mis à jour. Redémarrez-le pour utiliser la nouvelle version.",
+		"Retyc was updated. Restart it to use the new version.")
 
 	return v
 }

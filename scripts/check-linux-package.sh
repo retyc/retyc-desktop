@@ -72,7 +72,8 @@ case $package in
 	arch=$(rpm -qp --qf '%{ARCH}' "$package")
 	native=$(rpm --eval '%{_arch}')
 	install() { dnf install -y -q --nogpgcheck "$@" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log"; return 1; }; }
-	reinstall() { dnf reinstall -y -q --nogpgcheck "$package" >/dev/null; }
+	# Not dnf, which finds nothing to do for a local file.
+	reinstall() { rpm -U --replacepkgs --nosignature "$package"; }
 	remove() { dnf remove -y -q retyc-desktop >/dev/null; }
 	list() { rpm -qlp "$package"; }
 	extract() {
@@ -259,12 +260,24 @@ XDG_RUNTIME_DIR=$run/snap timeout 60 retyc-desktop || fail "a launch with anothe
 : >"$run/running"
 waits 120 test -e "$run/reinstalled" || fail "the package was not reinstalled"
 ! gone || fail "the agent ended at the upgrade"
+waits 20 logged "the program was replaced" || fail "the agent did not see the upgrade"
 timeout 60 retyc-desktop || fail "a launch after the upgrade failed"
 
 kill -TERM "$agent"
 waits 30 gone || fail "the agent did not end"
 wait "$agent" || fail "the agent ended with an error"
 logged "retyc-desktop stopped" || fail "the agent did not end cleanly"
+
+# Root removes the package, under another agent: it ends by itself.
+retyc-desktop >"$run/agent.out" 2>&1 &
+agent=$!
+sleep 10
+! gone || fail "the second agent did not stay"
+: >"$run/removable"
+waits 120 test -e "$run/removed" || fail "the package was not removed"
+waits 40 gone || fail "the agent did not end after the removal of its package"
+wait "$agent" || fail "the agent ended with an error after the removal"
+logged "the program was removed" || fail "the agent did not tell why it ended"
 SESSION
 chmod 644 "$tmp/session.sh"
 runuser -u "$user" -- env -i HOME="$home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
@@ -276,11 +289,16 @@ if [ -e "$run/running" ]; then
 	reinstall
 	: >"$run/reinstalled"
 fi
+while [ ! -e "$run/removable" ] && kill -0 "$session" 2>/dev/null; do sleep 1; done
+if [ -e "$run/removable" ]; then
+	step "removal, under a running agent"
+	remove
+	: >"$run/removed"
+fi
 wait "$session" || fail "the start check failed"
 session=
 
-step "removal"
-remove
+step "what the removal leaves"
 left=$(find /usr /etc -iname '*retyc*' 2>/dev/null || true)
 [ -z "$left" ] || fail "left behind: $left"
 [ -d "$home/.local/share/retyc-desktop" ] || fail "the data of the user is gone"

@@ -112,6 +112,7 @@ func (a *App) platformStarted() {
 		}
 	}()
 	go a.nameFirstTrayIcon()
+	go a.watchProgram()
 }
 
 // setupTray opens the window with a click of the icon; the other button opens
