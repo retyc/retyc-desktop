@@ -607,6 +607,7 @@ func (a *App) tellUnsent(b unsent.Batch) { a.notifier.notify(UnsentNotice(b)) }
 // view returns what the window shows now.
 func (a *App) view() View {
 	kept := a.cfg.Unsent.State() // reads a folder: not under mu
+	stale := a.staleFileManager()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.viewSeq++
@@ -627,6 +628,7 @@ func (a *App) view() View {
 	if a.trayMissing() {
 		v = WithoutTray(v, a.last)
 	}
+	v = WithStaleFileManager(v, stale)
 	v.Seq, v.Lang = a.viewSeq, lang.Current().Tag()
 
 	return v
@@ -646,6 +648,7 @@ func (a *App) refresh() {
 	a.badge = badge
 	a.mu.Unlock()
 	if changed {
+		a.nameTrayIcon(badge)
 		a.tray.SetIcon(trayIcons[badge])
 	}
 

@@ -686,7 +686,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 | Instance unique | Le nom `com.retyc.desktop.Agent` sur le bus de session fait foi, même quand deux lancements ne voient pas le même `XDG_RUNTIME_DIR` (terminal d'un snap). Un verrou de fichier, dans `/run/user/<uid>`, sert aussi sans bus. D-Bus passe la demande à l'agent lancé |
 | Démarrage automatique | `~/.config/autostart/com.retyc.desktop.desktop` |
 | Données | `~/.local/share/retyc-desktop` |
-| Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout |
+| Icône | StatusNotifierItem. GNOME n'en montre aucune sans l'extension AppIndicator (Ubuntu l'a) : la fenêtre permet alors tout. Les indicateurs Ayatana (MATE, Xfce) ne lisent que le nom d'une icône du thème, pas l'image que donne Wails : les paquets installent une icône par état, et l'agent publie son nom en lisant un champ privé de Wails, ce que contrôle `check-linux-package.sh` |
 | Passphrase d'un transfert | Son bouton la copie sans la marque qui l'exclut de l'historique du presse-papiers (§ 14.2), que GTK 4 ne sait pas donner : l'écran le dit **[décidé, 2027-01-01]**. Sans bouton, l'utilisateur la copierait à la main, sans marque non plus |
 | Isolation de la fenêtre | Ubuntu refuse les espaces de noms utilisateur aux programmes sans profil AppArmor, et le bac à sable de WebKitGTK en a besoin : le paquet installe un profil `unconfined` qui ne fait que les autoriser |
 
@@ -707,7 +707,8 @@ les dossiers locaux, avec toute la sélection en un seul lancement de
   gestionnaire de fichiers (constaté avec Nautilus). Si `systemd-run` échoue, elle le lance
   directement, jamais deux fois : un octet écrit depuis la portée dit qu'elle est en place.
 - Nautilus et Caja ne lisent leurs extensions qu'à leur démarrage, et Caja dure autant que la
-  session : le paquet dit, à la première installation, de le relancer ou de se reconnecter
+  session : le paquet dit, à la première installation, de le relancer ou de se reconnecter.
+  L'écran d'état le dit aussi tant que le gestionnaire lancé est plus ancien que l'installation
   (constaté avec Caja 1.26 sous Ubuntu 26.04, en conteneur).
 - « Ouvrir avec » ne déclare que des types courants, ni les dossiers ni
   `application/octet-stream`. Sur un système sans application pour l'un de ces types, le

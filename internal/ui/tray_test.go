@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
@@ -78,5 +79,20 @@ func TestWithoutTrayOverlays(t *testing.T) {
 	}
 	if id, ok := ActionMenuID(ActShowState); !ok || id != MenuIDShow {
 		t.Errorf("ActShowState is %q", id)
+	}
+}
+
+func TestWithStaleFileManager(t *testing.T) {
+	ready := agent.Status{State: agent.Ready, NoMount: true}
+	v := DescribeWindow(ready, NoOverlay, transfer.Snapshot{}, NothingCopied)
+	if got := WithStaleFileManager(v, ""); got.Hint != v.Hint {
+		t.Errorf("without one: %q", got.Hint)
+	}
+	if got := WithStaleFileManager(v, "caja"); !strings.Contains(got.Hint, "« caja -q »") {
+		t.Errorf("caja: %q", got.Hint)
+	}
+	out := DescribeWindow(agent.Status{State: agent.Disconnected}, NoOverlay, transfer.Snapshot{}, NothingCopied)
+	if got := WithStaleFileManager(out, "caja"); got.Hint != out.Hint {
+		t.Errorf("logged out: %q", got.Hint)
 	}
 }

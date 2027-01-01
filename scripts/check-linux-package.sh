@@ -32,6 +32,8 @@ files="
 /usr/share/icons/hicolor/48x48/apps/com.retyc.desktop.png
 /usr/share/icons/hicolor/256x256/apps/com.retyc.desktop.png
 /usr/share/icons/hicolor/scalable/apps/com.retyc.desktop.svg
+/usr/share/icons/hicolor/22x22/status/com.retyc.desktop-ok.png
+/usr/share/icons/hicolor/48x48/status/com.retyc.desktop-error.png
 /usr/share/nautilus-python/extensions/retyc_send.py
 /usr/share/caja-python/extensions/retyc_send_caja.py
 /usr/share/nemo/actions/retyc-send.nemo_action
@@ -237,6 +239,10 @@ agent=$!
 waits 60 logged "retyc-desktop $version starting" || fail "the agent did not start"
 sleep 10
 ! gone || fail "the agent did not stay"
+# What MATE and Xfce need to show the icon, from private fields of Wails.
+gdbus call --session --dest "org.kde.StatusNotifierItem-$agent-1" --object-path /StatusNotifierItem \
+	--method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierItem IconName |
+	grep -q "'com.retyc.desktop-" || fail "the icon of the notification area has no name"
 pgrep -u "$(id -u)" WebKitWeb >/dev/null || fail "no web view"
 timeout 60 retyc-desktop || fail "a second launch failed"
 : >"$HOME/a file"

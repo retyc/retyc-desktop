@@ -240,5 +240,11 @@ func driveInUse(drive string) bool {
 // trayMissing reports whether the desktop shows no icon: it always does here.
 func (a *App) trayMissing() bool { return false }
 
+// nameTrayIcon has nothing to do: the system takes the image.
+func (a *App) nameTrayIcon(TrayBadge) bool { return true }
+
+// staleFileManager returns "": the menu of the files needs no restart here.
+func (a *App) staleFileManager() string { return "" }
+
 // activate has nothing to give a window that comes to the front.
 func (a *App) activate(*window) {}

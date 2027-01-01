@@ -12,6 +12,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
@@ -408,6 +409,21 @@ func WithoutTray(v View, st agent.Status) View {
 			}
 		}
 	}
+
+	return v
+}
+
+// WithStaleFileManager tells on the status screen that the file manager of this
+// command, "" for none, must start again to show "Send with Retyc": it was running
+// when the package was installed.
+func WithStaleFileManager(v View, command string) View {
+	if command == "" || v.Screen != "status" {
+		return v
+	}
+	v.Hint = fmt.Sprintf(lang.Say("« Envoyer avec Retyc » n'est pas encore dans le menu de vos fichiers : rouvrez votre "+
+		"session, ou lancez « %s -q », qui ferme les fenêtres de fichiers.",
+		"\"Send with Retyc\" is not in the menu of your files yet: log in to your session again, or run "+
+			"\"%s -q\", which closes the file windows."), command)
 
 	return v
 }
