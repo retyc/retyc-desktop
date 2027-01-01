@@ -206,8 +206,7 @@ Everything lives in `%LOCALAPPDATA%\Retyc`:
 for the keys that make sense on the desktop, plus a `desktop` section. A key
 left out takes its default; an unknown key or a value out of bounds stops the
 agent with a message (a development API never falls back to production
-silently). The file of the first version (`config`, `key = value`) is migrated
-once and kept as `config.old`.
+silently).
 
 ```yaml
 api:

@@ -34,7 +34,6 @@ import (
 	"github.com/retyc/retyc-cli/core/service"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
-	"github.com/retyc/retyc-desktop/internal/buildinfo"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/vault"
@@ -153,15 +152,9 @@ func (b *Backend) SetAPIURL(u string) {
 	b.bindTokens()
 }
 
-// bindTokens makes the vault give the stored login to b.apiURL only. A login of
-// a version that did not record its API is taken for one of the production API,
-// which may be sent it whatever it is for; for any other API, nothing tells that
-// the settings did not change since, and the user signs in again. b.mu is held,
-// or b is new.
-func (b *Backend) bindTokens() {
-	origin := apiOrigin(b.apiURL)
-	b.cfg.Vault.BindTokens(origin, origin == apiOrigin(buildinfo.ProdAPIBaseURL))
-}
+// bindTokens makes the vault give the stored login to b.apiURL only. b.mu is
+// held, or b is new.
+func (b *Backend) bindTokens() { b.cfg.Vault.BindTokens(apiOrigin(b.apiURL)) }
 
 // apiOrigin returns the origin of raw: scheme, host and port, in one spelling.
 func apiOrigin(raw string) string {
@@ -754,9 +747,6 @@ var accountRetries = []time.Duration{30 * time.Second, 2 * time.Minute}
 // settings in force now (retry), where the one of the session keeps those of
 // its start.
 func (s *Session) TransferClient() *api.Client { return s.newClient(s.b.cfg.Settings()) }
-
-// Client returns the API client of the session.
-func (s *Session) Client() *api.Client { return s.client }
 
 // activeKey fetches the active key. A 401 makes the token source refresh
 // the access token once (the login may have been revoked before it

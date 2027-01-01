@@ -369,7 +369,7 @@ func TestTPMTriedOnce(t *testing.T) {
 	m.tpm.unwrapErr = nil
 	v = m.start()
 	v.Retire()
-	v.BindTokens("https://api.test:443", true) // LoadToken saves too
+	mustSave(t, v)
 	mustLoad(t, v)
 	if m.tpm.created != 1 || m.under(t, tokenFile) != "dpapi-user" {
 		t.Errorf("a retired vault made a key (%d)", m.tpm.created)
@@ -397,22 +397,22 @@ func (s slowSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	return b, err
 }
 
-// A token saved while an older one is bound to its API is not overwritten.
-func TestBindDoesNotOverwriteARefresh(t *testing.T) {
+// A token saved while an older one, refused, is erased is not erased with it.
+func TestEraseKeepsARefresh(t *testing.T) {
 	dir := t.TempDir()
 	s := slowSealer{newFakeSealer(t, "fake"), make(chan struct{}, 1)}
 	v := New(dir, s)
 	if err := v.SaveToken(&oauth2.Token{RefreshToken: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	v.BindTokens("https://api.test:443", true)
+	v.BindTokens("https://api.test:443")
 	saved := make(chan error, 1)
 	go func() {
 		<-s.opening
 		saved <- v.SaveToken(&oauth2.Token{RefreshToken: "new"})
 	}()
-	if _, err := v.LoadToken(); err != nil {
-		t.Fatal(err)
+	if _, err := v.LoadToken(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("LoadToken = %v, want no login", err)
 	}
 	if err := <-saved; err != nil {
 		t.Fatal(err)

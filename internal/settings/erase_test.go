@@ -22,7 +22,6 @@ func TestErase(t *testing.T) {
 		filepath.Join(p.Vault(), "token.sealed"), filepath.Join(p.Vault(), "identity.sealed"),
 		filepath.Join(p.Vault(), ".token.sealed-1"),
 		filepath.Join(p.WebView(), "EBWebView", "Cookies"), filepath.Join(p.Logs(), "agent.log"),
-		p.LegacyConfig() + ".old",
 	}
 	kept := []string{p.Config()}
 	for _, path := range append(append([]string{}, gone...), kept...) {

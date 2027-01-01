@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/retyc/retyc-desktop/internal/handover"
@@ -74,10 +73,3 @@ func restart(gate *handover.Gate) {
 		fatalBox(lang.Say("Retyc n'a pas pu redémarrer : lancez-le de nouveau.", "Retyc could not restart: start it again."))
 	}
 }
-
-// setExplorerMenu does nothing: the packages install the entries of the file
-// managers, which the setting does not show.
-func setExplorerMenu(bool, *log.Logger) error { return nil }
-
-// removeExplorerMenu does nothing, see setExplorerMenu.
-func removeExplorerMenu() error { return nil }

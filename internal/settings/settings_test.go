@@ -124,36 +124,6 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMigrate(t *testing.T) {
-	p := Paths{Root: t.TempDir()}
-	if ok, err := Migrate(p); ok || err != nil {
-		t.Fatalf("Migrate without old file = %v, %v", ok, err)
-	}
-	write(t, p.LegacyConfig(), "# dev\napi_url = https://api.example.test/\nautostart=false\n")
-	ok, err := Migrate(p)
-	if !ok || err != nil {
-		t.Fatalf("Migrate = %v, %v", ok, err)
-	}
-	c, err := Load(p.Config())
-	if err != nil || c.API.BaseURL != "https://api.example.test" || c.Desktop.Autostart {
-		t.Fatalf("migrated = %+v, %v", c, err)
-	}
-	if _, err := os.Stat(p.LegacyConfig() + ".old"); err != nil {
-		t.Fatalf("the old file is not kept: %v", err)
-	}
-	// Once only: the YAML file wins.
-	write(t, p.LegacyConfig(), "api_url = https://other.test\n")
-	if ok, _ := Migrate(p); ok {
-		t.Fatal("migrated over an existing YAML file")
-	}
-
-	q := Paths{Root: t.TempDir()}
-	write(t, q.LegacyConfig(), "proxy = x\n")
-	if _, err := Migrate(q); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("Migrate of a bad old file = %v", err)
-	}
-}
-
 func TestDurationString(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		time.Minute: "1m", 90 * time.Second: "1m30s", time.Hour: "1h", 0: "0s", time.Millisecond: "1ms",
@@ -169,7 +139,7 @@ func TestDurationString(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	p := Paths{Root: filepath.Join("x", "Retyc")}
-	for _, got := range []string{p.Config(), p.LegacyConfig(), p.Vault(), p.Logs(), p.WebView()} {
+	for _, got := range []string{p.Config(), p.Vault(), p.Logs(), p.WebView()} {
 		if filepath.Dir(got) != p.Root {
 			t.Fatalf("%s is not under %s", got, p.Root)
 		}
@@ -217,11 +187,6 @@ func TestAPIURLNeverQuoted(t *testing.T) {
 		write(t, path, "api:\n  base_url: \""+raw+"\"\n")
 		if _, err := Load(path); !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("Load = %v", err)
-		}
-		p := Paths{Root: t.TempDir()}
-		write(t, p.LegacyConfig(), "api_url = "+raw+"\n")
-		if _, err := Migrate(p); !errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("Migrate = %v", err)
 		}
 	}
 }

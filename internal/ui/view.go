@@ -634,7 +634,6 @@ func settingsLabels() FormLabels {
 		Defaults:       lang.Say("Valeurs par défaut", "Default values"),
 		OpenLogs:       lang.Say("Ouvrir le dossier des journaux", "Open the log folder"),
 		ConfirmRelogin: txtConfirmRelogBt.String(),
-		Default:        lang.Say("Par défaut : ", "Default: "),
 	}
 }
 

@@ -41,10 +41,6 @@ func DefaultPaths() (Paths, error) {
 // Config is the settings file.
 func (p Paths) Config() string { return filepath.Join(p.Root, "config.yaml") }
 
-// LegacyConfig is the settings file of the first version (key = value),
-// migrated to Config.
-func (p Paths) LegacyConfig() string { return filepath.Join(p.Root, "config") }
-
 // Lock is the file the running agent holds on macOS; Linux has SessionLock.
 func (p Paths) Lock() string { return filepath.Join(p.Root, "agent.lock") }
 

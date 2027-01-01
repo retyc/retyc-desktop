@@ -3,13 +3,10 @@
 package main
 
 import (
-	"log"
 	"os"
 
 	"golang.org/x/sys/windows"
 
-	"github.com/retyc/retyc-desktop/internal/buildinfo"
-	"github.com/retyc/retyc-desktop/internal/explorer"
 	"github.com/retyc/retyc-desktop/internal/handover"
 	"github.com/retyc/retyc-desktop/internal/ui"
 )
@@ -56,28 +53,6 @@ func newGate(l launch) (*handover.Gate, error) { return handover.NewGate(ui.Uniq
 
 // agentRuns is false: what uninstalls the agent closes it first.
 func agentRuns() bool { return false }
-
-// setExplorerMenu adds « Envoyer avec Retyc » to the menu of Explorer, or
-// removes it, under the rule of setAutostart for a development build.
-func setExplorerMenu(enabled bool, logger *log.Logger) error {
-	if buildinfo.Version == "dev" {
-		return nil
-	}
-	var err error
-	if enabled {
-		err = explorer.Enable()
-	} else {
-		err = explorer.Disable()
-	}
-	if err != nil {
-		logger.Printf("%v", err)
-	}
-
-	return err
-}
-
-// removeExplorerMenu removes it at the uninstallation.
-func removeExplorerMenu() error { return explorer.Disable() }
 
 // restart does nothing: no upgrade leaves the former agent running here.
 func restart(*handover.Gate) {}
