@@ -8,16 +8,12 @@ require (
 	filippo.io/age v1.4.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/retyc/retyc-cli v1.7.5
 	github.com/retyc/retyc-cli/core v1.7.5
 	github.com/tc-hib/winres v0.3.1
 	github.com/wailsapp/wails/v3 v3.2.0
-	github.com/winfsp/cgofuse v1.6.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.49.0
 )
 
 require (
@@ -36,4 +32,5 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/image v0.45.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
 )

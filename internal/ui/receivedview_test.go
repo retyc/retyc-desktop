@@ -48,7 +48,7 @@ func TestReceivedList(t *testing.T) {
 			t.Errorf("rows = %+v", rows)
 		}
 	}
-	v := DescribeReceived(agent.Status{State: agent.Disconnected, NoMount: true}, transfer.ReceivedSnapshot{}, now)
+	v := DescribeReceived(agent.Status{State: agent.Disconnected}, transfer.ReceivedSnapshot{}, now)
 	if v.Received != nil || !strings.Contains(ids(v), ActLogin) || !strings.Contains(v.Hint, "reçus") {
 		t.Errorf("logged out: %+v", v)
 	}
@@ -64,6 +64,10 @@ func TestReceivedKeyScreen(t *testing.T) {
 			(text == "") != (v.Error == "") {
 			t.Errorf("%q: %+v", p, v)
 		}
+	}
+	if v := openedView(transfer.Opened{NeedKey: true, KeyProblem: transfer.ProblemKeyChanged}, nil); !v.Passphrase ||
+		!strings.Contains(v.Message, "a changé") {
+		t.Errorf("key changed: %+v", v)
 	}
 	if v := openedView(transfer.Opened{NeedKey: true, Unlocking: true}, nil); !v.Spinner || v.Passphrase {
 		t.Errorf("unlocking: %+v", v)

@@ -35,7 +35,7 @@ linters:
     - wrapcheck # %w wrapping is applied where callers inspect errors
     - err113 # dynamic errors are fine for user-facing messages
     - contextcheck # false positives on helpers that must not take a context
-    - containedctx # long-lived components (mount, sync) keep lifecycle contexts on purpose
+    - containedctx # long-lived components (agent, transfers) keep lifecycle contexts on purpose
     - goconst # package-wide since v2.15: noisy on repeated JSON keys and labels
     # One complexity metric is enough: cyclop.
     - gocyclo

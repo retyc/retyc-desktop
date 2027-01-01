@@ -7,28 +7,31 @@ Légende : **[décidé]** = tranché par le porteur du projet ; **[proposé]** =
 rédacteur, non contredit, modifiable ; **[à vérifier]** = fait non contrôlé, à mesurer
 avant de s'appuyer dessus.
 
+**Montage retiré [décidé, 2027-01-01].** Le lecteur Windows (WinFsp) est retiré du code : trop
+compliqué pour ce qu'il apportait. Il sera repensé plus tard, dans une spec à part. Le client ne
+fait que des transferts sur les trois OS. Ce document décrit l'état sans lecteur ; § 8.4 dit ce
+qui a été retiré et où le retrouver.
+
 ## 1. Intention
 
 La CLI `retyc` (dépôt `github.com/retyc/retyc-cli`, Go) n'est pas utilisable par des
 profils non techniques, surtout sous Windows. On veut un client graphique qui :
 
-- monte automatiquement le stockage (les datarooms) dans l'explorateur de fichiers ;
-- permet d'envoyer des fichiers depuis le menu contextuel ;
+- permet d'envoyer des fichiers depuis le menu contextuel, et de recevoir des transferts ;
+- à terme, présente le stockage (les datarooms) dans l'explorateur de fichiers (§ 8.4) ;
 - ne demande aucune ligne de commande, aucun fichier de configuration.
 
 Cibles **[décidé]** : Windows, macOS et Linux ; toutes tailles d'entreprise (postes
-gérés par une DSI comme postes personnels). L'installation demande des droits
-administrateur **[décidé, 2026-11-20]** : le pilote de système de fichiers (WinFsp sous
-Windows) ne s'installe pas sans eux ; un installeur par machine qui l'embarque est
-acceptable (voir § 8.5).
+gérés par une DSI comme postes personnels). L'installation se fait sans droits
+administrateur **[décidé, 2026-12-30]** (§ 14.1).
 Critère directeur **[décidé]** : « il faut un truc simple ».
 
 ## 2. Objectifs, non-objectifs, anti-objectifs
 
 Objectifs :
 
-- Installer, se connecter, saisir sa passphrase une fois, et voir ses datarooms dans un
-  lecteur. Aux démarrages suivants : rien à faire.
+- Installer, se connecter, envoyer. La passphrase n'est demandée qu'une fois, pour ouvrir un
+  transfert reçu. Aux démarrages suivants : rien à faire.
 - Un seul cœur métier, celui de `retyc-cli` : aucune réimplémentation du chiffrement,
   de l'API ni de l'arborescence.
 - Le secret de l'utilisateur stocké « de manière hyper sécurisée » **[décidé]**, et le
@@ -36,6 +39,7 @@ Objectifs :
 
 Non-objectifs :
 
+- Lecteur ou montage des datarooms : retiré, à repenser **[décidé, 2027-01-01]** (§ 8.4).
 - Synchronisation hors-ligne, fichiers à la demande à la OneDrive (approche B) : pas
   dans les premiers lots, mais visée à terme **[décidé]** (voir § 4).
 - Création de compte, création ou rotation de clé, gestion des membres, commandes
@@ -92,8 +96,9 @@ Façon de présenter les fichiers à l'utilisateur :
 | B | Synchronisation native (Cloud Files API, File Provider) | Meilleure expérience, hors-ligne, sans pilote | Trois bases de code natives, moteur de synchro et conflits à écrire |
 | C | Pas de montage : fenêtre + glisser-déposer + menu contextuel | Identique partout | Ne répond pas à « monter le stockage » |
 
-**A est retenue [décidé]** pour les premiers lots. **B est visée à terme [décidé]**, OS par
-OS, derrière le même agent.
+**C est retenue [décidé, 2027-01-01]** : c'est ce que fait le client sur les trois OS. A, retenue
+en 2026-11 et écrite pour Windows, est retirée (§ 8.4). **B reste visée à terme [décidé]**, OS par
+OS, derrière le même agent ; la façon de présenter les datarooms sera redécidée à ce moment-là.
 
 Façon d'obtenir le cœur métier :
 
@@ -111,14 +116,14 @@ Façon d'obtenir le cœur métier :
 │  Coquilles natives fines            Agent Retyc Desktop (un processus Go) │
 │  ───────────────────────            ──────────────────────────────────── │
 │  icône de notification  ──┐         UI (icône, fenêtres)                  │
-│  menu contextuel (lot 3) ─┼─ IPC ─▶ état : session, identité, montage     │
+│  menu contextuel (lot 3) ─┼─ IPC ─▶ état : session, identité, transferts  │
 │  lancement à l'ouverture ─┘         coffre de l'OS (identité + jeton)     │
-│                                     adaptateur de montage ──▶ vfs         │
+│                                     envoi et réception des transferts     │
 │                                                              │            │
 └──────────────────────────────────────────────────────────────┼────────────┘
                                                                ▼
                                               cœur importé de retyc-cli
-                                              (service, vfs, api, auth, crypto)
+                                              (service, api, auth, crypto)     
                                                                │ HTTPS
                                                                ▼
                                                            API Retyc
@@ -126,29 +131,8 @@ Façon d'obtenir le cœur métier :
 
 - **Un agent par session utilisateur**, lancé à l'ouverture de session, une seule
   instance. Il porte tout l'état ; les coquilles natives ne contiennent pas de logique.
-- **Adaptateur de montage** : une interface interne (monter, démonter, état) avec une
-  implémentation par mécanisme. Ordre de préférence par OS **[décidé]** :
-
-  | OS | Principal | Repli |
-  |---|---|---|
-  | Windows | WinFsp, embarqué dans l'installeur (droits admin) | Aucun : WebDAV abandonné comme montage **[décidé, 2026-11-20]** |
-  | macOS | Aucun : pas de lecteur **[décidé, 2026-12-31]** (§ 15) | — |
-  | Linux | Aucun : pas de lecteur **[décidé, 2026-12-31]** (§ 16) | — |
-
-  Windows **[décidé, 2026-11-20]** : pas de repli pour un poste sans droits admin ;
-  les mesures du WebDAV natif de Windows ont montré une lecture plafonnée à
-  50 000 000 d'octets sans modification admin du registre, l'authentification Basic
-  refusée en HTTP clair (HTTPS local et certificat dans le magasin utilisateur
-  requis) et un service WebClient vieillissant (§ 8.4).
-- **Adaptateur WinFsp [proposé]** : `github.com/winfsp/cgofuse` (API de type FUSE à
-  chemins au-dessus de WinFsp ; se compile sans cgo sous Windows ; licence MIT), posé
-  sur `vfs`. Il s'inspire de la façon dont `pkg/dav` projette les chemins sur `vfs`
-  (un dossier par dataroom) et suit les règles de `retycfs` : pas de cache de
-  données, écritures par `vfs.Spool`, table d'erreurs unique. Linux et macOS n'ont pas
-  de lecteur (§ 15 et § 16).
-
-- **Un seul lecteur, un dossier par dataroom [proposé]** (c'est ce qu'expose déjà
-  l'adaptateur WebDAV de la CLI).
+- **Pas de lecteur [décidé, 2027-01-01]**, sur aucun OS : ni pilote, ni serveur local (§ 8.4,
+  § 15.1, § 16.1).
 - Technologie d'interface **[proposé, laissé au constructeur]** : Go, un seul binaire,
   icône de notification + petites fenêtres ; Wails est le candidat, à valider par un
   essai sur les trois OS. Contrainte : pas de runtime à installer séparément par
@@ -166,16 +150,13 @@ lots 0 et 1, détaillés ici.
 | Lot | Contenu |
 |---|---|
 | 0 | Prérequis dans `retyc-cli` : cœur importable |
-| 1 | Socle sous Windows : agent, connexion, coffre, lecteur via WinFsp (cgofuse), installeur par machine signé embarquant WinFsp **[décidé, 2026-11-20]** |
-| 2 | *Fusionné dans le lot 1* (ancien « adaptateur WinFsp ») ; numéro conservé pour ne pas décaler les références des lots suivants |
-| 3 | Menu contextuel et transferts (§ 14) ; prioritaire sur le lecteur **[décidé, 2026-12-30]** |
+| 1 | Socle sous Windows : agent, connexion, coffre, installeur. Le lecteur WinFsp en faisait partie ; il est retiré **[décidé, 2027-01-01]** (§ 8.4) |
+| 2 | *Sans objet* (ancien « adaptateur WinFsp », fusionné dans le lot 1 puis retiré) ; numéro conservé pour ne pas décaler les références des lots suivants |
+| 3 | Menu contextuel et transferts (§ 14) |
 | 4 | macOS : transferts seulement, sans lecteur **[décidé, 2026-12-31]** (§ 15) |
 | 5 | Linux : transferts seulement, sans lecteur **[décidé, 2026-12-31]** (§ 16) |
 
-Le lot 1 écrit donc l'adaptateur WinFsp en même temps que le reste de la chaîne
-(dépôt, import du cœur, agent, coffre, installeur) : WebDAV n'est plus un moyen de
-la valider d'abord, puisqu'il est abandonné sous Windows (§ 8.4). Windows d'abord :
-c'est là que la CLI pose le plus de problèmes.
+Windows d'abord : c'est là que la CLI pose le plus de problèmes.
 
 ## 7. Lot 0 — rendre le cœur de `retyc-cli` importable
 
@@ -186,7 +167,8 @@ client épingle la version `v1.7.5`.
 `internal/` est devenu `pkg/`, puis `core/` (sauf `pkg/dav`) ; la section « Core module
 (`core/`) » du `CLAUDE.md` de `retyc-cli` décrit les règles et les points d'entrée (`pkg/dav`, `core/diag`,
 `auth.SetTokenStore`, `service.SetIdentityCache`, `auth.Watch`) : c'est la référence
-à lire avant le lot 1. Les tests n'ont pas été exécutés sous Windows ni macOS (code
+à lire avant le lot 1. Le client n'utilise plus ni `core/vfs` ni `pkg/dav` depuis le retrait du
+lecteur (§ 8.4). Les tests n'ont pas été exécutés sous Windows ni macOS (code
 compilé et vérifié par `go vet` seulement).
 
 Ce que l'agent graphique doit savoir en plus, pour le lot 1 :
@@ -234,22 +216,23 @@ Exigences (le « comment » est laissé au constructeur) :
 ### 8.1 Parcours
 
 ```
-1. Installation : un installeur signé (droits admin) ; une icône Retyc apparaît près de l'horloge.
+1. Installation, sans droits admin ; une icône Retyc apparaît près de l'horloge.
 2. Premier lancement : fenêtre « Se connecter » → le navigateur s'ouvre →
    l'utilisateur s'identifie → retour automatique à l'application.
-3. « Saisissez la passphrase de votre clé » (une seule fois sur ce poste).
-4. Un lecteur « Retyc » apparaît dans l'Explorateur : un dossier par dataroom.
-5. Démarrages suivants : l'agent se lance avec la session, le lecteur est là,
-   sans rien demander.
+3. L'agent est « Prêt » : envoyer et recevoir des transferts (§ 14).
+4. « Saisissez la passphrase de votre clé », une seule fois sur ce poste, à
+   l'ouverture du premier transfert reçu qui en a besoin.
+5. Démarrages suivants : l'agent se lance avec la session, sans rien demander.
 
-Menu de l'icône : Ouvrir le lecteur · État · Réglages · Se déconnecter · Quitter
+Menu de l'icône : État · Nouveau transfert · Transferts envoyés et reçus · Ouvrir Retyc ·
+Réglages · Se déconnecter · Quitter
 ```
 
-Fenêtre d'état **[décidé, 2026-11-23]** : une fois le lecteur monté, la fenêtre montre
-l'état (« Lecteur monté sur R: », compte connecté) et les actions de tous les jours ; la
+Fenêtre d'état **[décidé, 2026-11-23]** : une fois connecté, la fenêtre montre
+l'état (« Prêt », compte connecté) et les actions de tous les jours ; la
 fermer la masque, l'agent reste dans la zone de notification. Disposition **[décidé,
 2026-12-31]** : Réglages est un engrenage en haut à gauche ; Se déconnecter et Quitter
-sont en bas, en texte discret ; sans le lecteur, les transferts reçus et envoyés sont
+sont en bas, en texte discret ; les transferts reçus et envoyés sont
 derrière « Mes transferts ». Quitter demande toujours confirmation, menu de l'icône
 compris. Elle s'ouvre au lancement par l'utilisateur, à un second
 lancement et au clic sur l'icône ; seul le lancement à l'ouverture de session
@@ -257,7 +240,7 @@ lancement et au clic sur l'icône ; seul le lancement à l'ouverture de session
 rendue visible près de l'horloge au premier lancement (`IsPromoted` sous
 `HKCU\Control Panel\NotifyIconSettings`), sauf si l'utilisateur a déjà choisi.
 L'icône est celle de la charte (`brand-assets/Icon`) et porte une pastille d'état : verte
-(lecteur monté), orange (action attendue ou en cours), rouge (déconnecté) ; grisée avec
+(prêt), orange (action attendue ou en cours), rouge (déconnecté) ; grisée avec
 pastille orange hors ligne, rouge en erreur.
 
 Mémoire de la fenêtre **[décidé, 2026-12-31]** : son WebView2 pèse plusieurs fois l'agent.
@@ -279,13 +262,14 @@ entre refus permanent et échec passager du rafraîchissement est celle du cœur
 
 | État | Ce que voit l'utilisateur | Sortie |
 |---|---|---|
-| Déconnecté | Fenêtre « Se connecter » | Connexion réussie → Verrouillé |
-| Verrouillé | Demande de passphrase | Passphrase correcte → Monté |
-| Monté | Lecteur présent, icône normale | — |
-| Hors ligne | Lecteur présent, icône grisée, opérations en échec propre | Retour du réseau → Monté |
+| Déconnecté | Fenêtre « Se connecter » | Connexion réussie → Prêt |
+| Prêt | Écran d'état, icône normale | — |
+| Hors ligne | Icône grisée, opérations en échec propre | Retour du réseau → Prêt |
 | Erreur | Message compréhensible + action proposée | Selon le cas |
 
-Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
+La clé verrouillée n'est pas un état de l'agent : la passphrase n'est demandée que par l'écran
+d'un transfert reçu. Il n'y a plus d'états « Verrouillé » ni « Monté » **[décidé, 2027-01-01]**.
+Une passphrase fausse laisse cet écran en place avec un message clair
 (`service.ErrWrongKeyPassphrase`) ; pas de verrouillage de compte côté agent.
 
 ### 8.3 Secrets **[décidé dans son principe, § 2]**
@@ -308,15 +292,15 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
   | Constat | Réaction |
   |---|---|
-  | Empreinte de `PrivateKeyEnc` différente, même clé publique (passphrase changée) | Effacer l'identité, démonter, repasser en « Verrouillé » |
+  | Empreinte de `PrivateKeyEnc` différente, même clé publique (passphrase changée) | Effacer l'identité ; l'agent reste « Prêt », la passphrase est redemandée au prochain transfert reçu |
   | Clé publique différente (clé remplacée) | Idem |
-  | Jeton de rafraîchissement refusé de façon permanente (compte désactivé, session révoquée) | Effacer identité et jeton, démonter, repasser en « Déconnecté » |
+  | Jeton de rafraîchissement refusé de façon permanente (compte désactivé, session révoquée) | Effacer identité et jeton, repasser en « Déconnecté » |
   | API injoignable | Ne rien effacer ; état « Hors ligne » |
 
   Dans le premier cas l'ancienne identité fonctionnerait encore techniquement ; on la
   redemande quand même, parce que c'est ce qu'attend quelqu'un qui change sa passphrase.
 - « Se déconnecter » révoque le jeton côté serveur (`auth.Revoke`), efface identité et
-  jeton, démonte. La clé du coffre (TPM, Trousseau) est supprimée aussi : une copie
+  jeton. La clé du coffre (TPM, Trousseau) est supprimée aussi : une copie
   antérieure des fichiers ne s'ouvre plus. Si la révocation échoue (hors ligne), la
   déconnexion locale a tout de même lieu et l'utilisateur est averti que la connexion
   peut rester valide côté serveur jusqu'à son expiration : l'application web ne permet
@@ -328,7 +312,7 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   redirections comprises.
 - TPM effacé ou remplacé : les secrets sont perdus, l'utilisateur se reconnecte. TPM
   momentanément en panne : rien n'est effacé.
-- Déverrouillage **[décidé]** : silencieux par défaut (le lecteur est là au démarrage) ;
+- Déverrouillage **[décidé]** : silencieux par défaut ;
   en option dans les réglages, déverrouillage par Windows Hello à chaque ouverture de
   session. Phasage **[proposé]** : le lot 1 livre le mode silencieux seulement ;
   l'option Windows Hello est un incrément séparé, hors critères d'acceptation du
@@ -336,13 +320,11 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   mode = ré-envelopper l'identité, sans redemander la passphrase).
 - Rien de secret dans les journaux : ni passphrase, ni identité, ni jeton, ni nom de
   fichier ou de dataroom (même règle de confidentialité que les traces de `retyc-cli`).
-  Attention : la sortie de diagnostic du cœur (`pkg/diag`) et le `Logf` par défaut de
-  `pkg/dav` contiennent des noms de fichiers (erreurs de téléchargement, nœuds
-  ignorés, verrous, progression des envois). L'agent fournit donc son propre
-  `vfs.Options.Logf` et ne recopie jamais la sortie `diag` telle quelle dans ses
-  journaux : il la jette ou la filtre.
+  Attention : la sortie de diagnostic du cœur (`core/diag`) contient des noms de
+  fichiers (erreurs de téléchargement, progression des envois). L'agent ne la recopie
+  jamais telle quelle dans ses journaux : il la jette ou la filtre.
 - Limite assumée : aucun coffre ne protège d'un logiciel malveillant exécuté dans la
-  session de l'utilisateur pendant que le lecteur est monté. Le modèle protège contre
+  session de l'utilisateur. Le modèle protège contre
   le vol du poste, la copie du disque, les sauvegardes et les autres comptes.
 - Limites assumées après l'audit du 2026-12-31 :
   - **Serveur compromis, contenu.** Un transfert ou une dataroom n'est pas signé par son
@@ -358,63 +340,28 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
     d'annuler une navigation. La CSP stricte, sans script ni style extérieur, et
     l'absence de lien dans la page en tiennent lieu : ne pas les assouplir.
 
-### 8.4 Montage (lot 1 : WinFsp) **[décidé, 2026-11-20]**
+### 8.4 Montage : retiré **[décidé, 2027-01-01]**
 
-- L'agent monte les datarooms par l'adaptateur WinFsp (§ 5, cgofuse au-dessus de
-  `vfs`) comme lecteur nommé « Retyc ». À l'arrêt ou à la déconnexion : démontage
-  propre.
-- Cycle de vie : montage une fois l'agent en état « Monté » (§ 8.2) ; démontage au
-  passage en « Verrouillé », « Déconnecté » ou à la sortie de l'agent ; remontage
-  au retour de l'état « Monté ». Un démontage refusé parce que des fichiers sont
-  ouverts est signalé à l'utilisateur, jamais forcé en silence **[proposé]**.
-- Lettre de lecteur : première libre en partant de `R:` **[proposé]**, mémorisée.
-- **Pas de serveur local, donc pas de port ni de secret d'authentification à
-  protéger** : la préoccupation « un autre compte joint `127.0.0.1` » disparaît. Elle
-  devient : le lecteur n'est visible que dans la session de l'utilisateur qui l'a
-  monté **[à vérifier]** pour WinFsp (montage fait par l'agent de la session ; à
-  contrôler sur un poste multi-sessions, RDS compris).
-- Contraintes de l'adaptateur **[proposé]** : un dossier par dataroom ; pas de cache
-  de données ; écritures par `vfs.Spool` ; table d'erreurs unique (règles de
-  `retycfs`).
-- **Fichiers non envoyés [décidé, 2026-12-31]** : un fichier qui n'a pas pu être envoyé à
-  sa fermeture ou au démontage est gardé en clair, sous son nom, dans
-  `%LOCALAPPDATA%\Retyc\Unsent`, nom fixe quelle que soit la langue. Une notification,
-  sans nom de fichier, prévient l'utilisateur ; la fenêtre propose d'ouvrir le dossier. Pas de nouvel essai
-  automatique. Ni la déconnexion ni la désinstallation n'effacent ce dossier. Si la copie
-  échoue, le fichier reste dans le dossier tampon, protégé de la purge ; le démarrage
-  suivant le déplace, y compris depuis un dossier tampon que les réglages ne désignent
-  plus, à condition que ce dossier appartienne à l'utilisateur. Un contenu qui n'a jamais
-  été téléchargé n'est pas gardé : si seule la taille du fichier avait changé, la
-  notification dit que rien n'a changé sur Retyc.
-- Un fichier dont une écriture a échoué n'est jamais envoyé comme nouvelle version ; il
-  est gardé avec la mention « (incomplete) ». Si l'écriture interrompue devait remplacer
-  tout le fichier, seuls les octets écrits sont gardés.
-- Les noms que Windows ne peut pas ouvrir (caractères de contrôle, `NUL`, `COM1`,
-  `aux.txt`…) ne sont pas présentés sur le lecteur.
-- Dans un dossier tampon choisi par l'utilisateur, l'agent n'écrit et ne purge que dans un
-  sous-dossier à lui, fermé aux autres comptes. Un volume sans droits d'accès (FAT, exFAT)
-  est refusé.
-- **Disque local, risque assumé [décidé, 2026-12-31]** : Windows voit le lecteur comme un
-  disque local. Les fichiers déposés par d'autres membres d'une dataroom n'ont pas de
-  marque de provenance, et les programmes s'y lancent sans avertissement.
-- Note historique (WebDAV abandonné sous Windows). Le montage par WebDAV local a été
-  mesuré sur Windows 11 (`docs/measurements/2026-11-windows-webdav-results.md`) : lecture
-  plafonnée à 50 000 000 d'octets sans modification admin du registre, Basic refusé
-  sur `http://127.0.0.1` (HTTPS local et certificat dans le magasin utilisateur
-  nécessaires), service WebClient vieillissant. Ces limites ont fait écarter WebDAV
-  comme montage Windows ; le fichier de résultats reste la référence.
-- **[à vérifier]** par le constructeur, sur Windows 10 et 11 : débit, comportement
-  sur un dossier de quelques milliers d'entrées, fichiers de plus de 50 Mo en lecture
-  et en écriture, ouverture et enregistrement depuis les applications bureautiques.
+- Le lecteur Windows (WinFsp par cgofuse, au-dessus de `core/vfs`), désactivé par défaut depuis
+  le 2026-12-30, est retiré avec tout ce qui ne servait qu'à lui : état « Monté », lettre de
+  lecteur, démontage et fichiers ouverts, dossier tampon, fichiers non envoyés (`Unsent`),
+  réglages du cache et du montage, `RETYC_DESKTOP_MOUNT`, outils de mesure. Motif : code trop
+  compliqué. Il n'a jamais été publié.
+- Il sera repensé, dans une spec à part, sans obligation de reprendre ces choix. L'ancien code et
+  ses règles détaillées sont dans l'historique git (commit `51f4c9d`).
+- Pas de compatibilité **[décidé, 2027-01-01]** : un `config.yaml` qui porte encore les clés
+  retirées (`cache`, `mount`, `api.unsafe_write`, `api.concurrency.list`, `desktop.drive`) est
+  refusé au démarrage, comme toute clé inconnue. L'agent ne nettoie plus les anciens `spool`,
+  `state.json` et `Unsent`.
+- Acquis à garder pour la suite : le WebDAV natif de Windows est écarté **[décidé, 2026-11-20]**
+  (`docs/measurements/2026-11-windows-webdav-results.md`) : lecture plafonnée à 50 000 000
+  d'octets sans modification admin du registre, Basic refusé en HTTP clair, service WebClient
+  vieillissant. WinFsp demande une installation avec droits admin.
 
 ### 8.5 Installation et mise à jour
 
-- Installeur Windows signé (le certificat de signature de code est à fournir par le
-  porteur du projet). **Installation par machine, avec droits admin [décidé,
-  2026-11-20]** : l'installeur embarque le MSI de WinFsp et l'installe (ou le met à
-  jour) ; plus d'installation par utilisateur sans droits admin.
-- **[à vérifier]** : que l'exception « logiciel libre » de la licence de WinFsp
-  autorise la redistribution du MSI dans cet installeur (voir § 12).
+- Installeur Windows : un MSI par utilisateur, sans droits admin (§ 14.1), signé quand le
+  certificat de signature de code sera fourni par le porteur du projet.
 - Lancement automatique à l'ouverture de session, désactivable dans les réglages.
 - Mise à jour **[proposé]** : l'agent vérifie la présence d'une version plus récente
   et la signale ; la mise à jour automatique silencieuse n'est pas dans le lot 1.
@@ -423,35 +370,27 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
   « mise à jour requise ».
 - Réglages **[décidé, 2026-11-21]** : un menu « Réglages… » de l'icône ouvre un écran
   qui reprend les réglages de la CLI utiles au client graphique (démarrage automatique,
-  lettre de lecteur, lecture seule, concurrence et rejeu, cache, dossier tampon,
-  fichiers locaux) ; l'URL de l'API (production par défaut) est dans une section
+  menu de l'Explorateur, concurrence et rejeu) ; l'URL de l'API (production par défaut) est dans une section
   « Avancé » et impose une reconnexion. Le fichier de configuration sous
   `%LOCALAPPDATA%\Retyc` reste la source, éditable aussi par une stratégie
   d'entreprise.
 
 ### 8.6 Critères d'acceptation du lot 1
 
-1. Sur un Windows 11 vierge, un utilisateur non technique obtient son lecteur en
-   suivant uniquement les écrans, l'installation (droits admin) étant faite une fois
-   par un administrateur.
-2. Après redémarrage du poste, le lecteur est présent sans saisie.
-3. Ouvrir, modifier et enregistrer un document bureautique depuis le lecteur
-   fonctionne ; copier un dossier vers le lecteur fonctionne.
-4. Changer la passphrase dans l'application web fait redemander la passphrase à
+1. Sur un Windows 11 vierge, un utilisateur non technique se connecte et envoie un
+   transfert en suivant uniquement les écrans.
+2. Après redémarrage du poste, l'agent est « Prêt » sans saisie.
+3. *Retiré avec le lecteur.*
+4. Changer la passphrase dans l'application web fait effacer l'identité gardée par
    l'agent en moins de 5 minutes ; une rotation de clé aussi.
-5. « Se déconnecter » ne laisse ni identité ni jeton dans le coffre, ni lecteur.
+5. « Se déconnecter » ne laisse ni identité ni jeton dans le coffre.
 6. Aucun secret ni nom de fichier dans les journaux de l'agent (test automatisé).
-7. Un autre compte Windows de la même machine ne voit pas le lecteur ni son contenu
-   **[à vérifier]** pour WinFsp (§ 8.4).
-8. Un fichier de plus de 50 Mo (par exemple 200 Mo) est lisible et inscriptible
-   depuis le lecteur, contenu intact.
+7. *Retiré avec le lecteur.*
+8. *Retiré avec le lecteur.*
 
 ## 9. Lots suivants (cadrage, à spécifier séparément)
 
-- **Lot 2 — fusionné dans le lot 1** **[décidé, 2026-11-20]** : l'adaptateur WinFsp
-  (`cgofuse` au-dessus de `vfs`, § 5) est livré dans le lot 1 ; le pilote `retycfs`
-  (go-fuse, Linux) sert de référence de comportement, pas de code à porter tel quel.
-  Plus de choix automatique WinFsp / WebDAV : WinFsp est le seul montage Windows.
+- **Lecteur, ou synchronisation (approche B)** : à repenser, sans date (§ 8.4).
 - **Lot 3 — menu contextuel et transferts** : parcours défini le 2026-12-30, voir § 14.
 - **Lot 4 — macOS** : transferts seulement, défini le 2026-12-31, voir § 15.
 - **Lot 5 — Linux** : transferts seulement, défini le 2026-12-31, voir § 16.
@@ -477,35 +416,15 @@ Une passphrase fausse laisse l'agent en « Verrouillé » avec un message clair
 
 ## 12. Décisions issues de la relecture « constructeur » (2026-11-20)
 
-- **Cache de Windows [décidé, corrigé le 2026-11-20].** Une version précédente de ce
-  document attribuait à tort au porteur du projet l'interdiction d'un montage qui fait
-  écrire Windows en clair sur le disque. Ce n'est pas le cas : le poste appartient à
-  l'utilisateur, ce que Windows y met en cache (par exemple `TfsStore` du client
-  WebDAV) est de son ressort, pas de celui de l'agent. Conséquences :
-  - Ce que Windows met en cache n'est donc jamais un motif de refuser un montage
-    (sans avertissement ni confirmation pour l'utilisateur).
-  - Le WebDAV natif de Windows est malgré tout abandonné, pour d'autres raisons
-    (plafond de lecture de 50 Mo, authentification, service vieillissant) : voir la
-    décision « WebDAV abandonné sous Windows » ci-dessous et § 8.4.
-  - Même logique pour la synchronisation visée à terme (approche B) : les fichiers
-    déchiffrés sur le disque du poste sont attendus.
-  - Reste interdit : secrets (passphrase, identité, jeton) en clair, et noms de
-    fichiers ou de datarooms dans les journaux de l'agent (§ 8.3).
-- **WebDAV abandonné sous Windows [décidé, 2026-11-20].** Les mesures
-  (`docs/measurements/2026-11-windows-webdav-results.md`) montrent : lecture plafonnée
-  à 50 000 000 d'octets sans changement admin du registre ; Basic refusé en HTTP clair
-  (HTTPS local et certificat dans le magasin utilisateur nécessaires) ; service
-  WebClient vieillissant. WinFsp devient le seul montage Windows, dès le lot 1 (le
-  lot 2 est fusionné dans le 1), sans repli non-admin.
-- **Installation avec droits admin [décidé, 2026-11-20].** Un installeur par machine
-  qui embarque le MSI de WinFsp est acceptable (précédemment : installation par
-  utilisateur sans droits admin).
-- **Adaptateur WinFsp [proposé].** `github.com/winfsp/cgofuse` (MIT, sans cgo sous
-  Windows) sur `vfs`, selon § 5 et § 8.4. Linux n'a pas de lecteur (§ 16.1).
+- **Contenu en clair sur le poste [décidé, corrigé le 2026-11-20].** Le poste appartient à
+  l'utilisateur : des fichiers déchiffrés sur son disque, ou mis en cache par Windows, ne
+  sont jamais un motif de refus ni d'avertissement. Même logique pour la synchronisation
+  visée à terme (approche B). Reste interdit : secrets (passphrase, identité, jeton) en
+  clair, et noms de fichiers ou de datarooms dans les journaux de l'agent (§ 8.3).
+- **WebDAV puis WinFsp sous Windows** : le premier est écarté **[décidé, 2026-11-20]**, le
+  second retiré **[décidé, 2027-01-01]** ; voir § 8.4.
 - **Licence [décidé].** Le client graphique est ouvert, sous licence MIT, comme
-  `retyc-cli`. **[à vérifier]** par le constructeur : que l'exception « logiciel
-  libre » de WinFsp couvre bien un client MIT redistribuant WinFsp dans son
-  installeur.
+  `retyc-cli`.
 - **Version minimale côté API [décidé].** Le client graphique est un client distinct
   pour le backend, avec son propre minimum. Il s'annonce par son propre `User-Agent`
   (nom et version du client graphique, pas ceux de la CLI). Voir § 13.
@@ -542,24 +461,18 @@ Question restante :
 Intention **[décidé]** : envoyer un transfert depuis le poste, sans passer par
 l'application web. Cette section prévaut sur les précédentes en cas de contradiction.
 
-### 14.1 Lecteur derrière un flag **[décidé]**
+### 14.1 Périmètre **[décidé]**
 
-- Le montage (§ 8.4) est désactivé par défaut. `RETYC_DESKTOP_MOUNT=1` l'active, sous
-  Windows uniquement. Son code reste tel quel : une vraie synchronisation (approche B)
-  le remplacera à terme.
-- Sans le flag, l'agent connecté est « Prêt » au lieu de « Monté », et l'interface
-  masque ce qui ne concerne que le lecteur.
+- Pas de lecteur **[décidé, 2027-01-01]** (§ 8.4) : l'agent connecté est « Prêt ».
 - La passphrase de la clé n'est pas demandée pour envoyer : `service.SendTransfer`
   n'utilise que la clé publique. Il faut une connexion et une clé active.
-- L'installation par défaut se fait sans droits admin, WinFsp n'étant plus requis (ceci
-  revient sur les décisions du 2026-11-20, § 1, § 8.5 et § 12).
+- L'installation se fait sans droits admin.
 - Installeur **[décidé, 2026-12-31]** : un MSI par utilisateur (`packaging/windows`,
-  construit par wixl), x64 seulement, sans WinFsp. Il n'est pas signé tant que le
+  construit par wixl), x64 seulement. Il n'est pas signé tant que le
   certificat manque.
 - Désinstallation **[décidé, 2026-12-31]** : elle révoque le jeton côté serveur (10 s au
-  plus, sans bloquer hors ligne), puis efface le coffre, le spool, les données du
-  WebView2, les journaux et l'état. Seuls restent `config.yaml`, sans secret, et les
-  fichiers non envoyés (§ 8.4). Une mise à jour n'efface rien.
+  plus, sans bloquer hors ligne), puis efface le coffre, les données du
+  WebView2 et les journaux. Seul reste `config.yaml`, sans secret. Une mise à jour n'efface rien.
 
 ### 14.2 Parcours d'envoi **[décidé]**
 
@@ -658,7 +571,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 
 - Transferts seulement : connexion, envoi, transferts envoyés et reçus, réglages, icône
   dans la barre des menus. Pas de lecteur : ni FUSE-T, ni WebDAV, ni extension noyau, ni
-  droits admin. `RETYC_DESKTOP_MOUNT` y est sans effet.
+  droits admin.
 - Le code commun de l'interface et du lancement est partagé avec Windows ; seul ce qui
   parle au système est écrit par OS.
 
@@ -704,7 +617,7 @@ Cette section prévaut sur les précédentes en cas de contradiction.
 ### 16.1 Périmètre **[décidé, 2026-12-31]**
 
 - Transferts seulement, comme sous macOS (§ 15.1) : pas de lecteur, donc ni FUSE ni
-  WebDAV. `RETYC_DESKTOP_MOUNT` y est sans effet.
+  WebDAV.
 - amd64 et arm64. Essayé sur les sessions GNOME (images live) d'Ubuntu 24.04 et de Fedora 45,
   seules distributions testées **[décidé, 2026-12-31]** ; les autres qui ont GTK 4.8 et
   WebKitGTK 6.0 (2.40) peuvent marcher, sans essai.

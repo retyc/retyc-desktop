@@ -38,10 +38,9 @@ func TestWithoutTray(t *testing.T) {
 	} {
 		states = append(states, agent.Status{State: agent.Error, Problem: p, WebURL: "https://example.com"})
 	}
-	states = append(states, agent.Status{State: agent.Ready}, agent.Status{State: agent.Locked},
+	states = append(states, agent.Status{State: agent.Ready},
 		agent.Status{State: agent.Offline, Problem: agent.ProblemUnreachable})
 	for _, st := range states {
-		st.NoMount = true
 		v := WithoutTray(DescribeWindow(st, NoOverlay, transfer.Snapshot{}, NothingCopied), st)
 		want := []string{ActSettings, ActQuit}
 		if st.State != agent.Disconnected {
@@ -64,7 +63,7 @@ func TestWithoutTray(t *testing.T) {
 
 // The questions keep to their answers; the other screens lead back.
 func TestWithoutTrayOverlays(t *testing.T) {
-	ready := agent.Status{State: agent.Ready, NoMount: true}
+	ready := agent.Status{State: agent.Ready}
 	for _, o := range []Overlay{ConfirmLogout, ConfirmQuit, ConfirmQuitTransfer} {
 		v := DescribeWindow(ready, o, transfer.Snapshot{}, NothingCopied)
 		if got := WithoutTray(v, ready); got.Gear != nil || len(got.Footer) != 0 {
@@ -83,7 +82,7 @@ func TestWithoutTrayOverlays(t *testing.T) {
 }
 
 func TestWithStaleFileManager(t *testing.T) {
-	ready := agent.Status{State: agent.Ready, NoMount: true}
+	ready := agent.Status{State: agent.Ready}
 	v := DescribeWindow(ready, NoOverlay, transfer.Snapshot{}, NothingCopied)
 	if got := WithStaleFileManager(v, ""); got.Hint != v.Hint {
 		t.Errorf("without one: %q", got.Hint)
@@ -100,7 +99,7 @@ func TestWithStaleFileManager(t *testing.T) {
 }
 
 func TestWithRestart(t *testing.T) {
-	for _, st := range []agent.Status{{State: agent.Ready, NoMount: true}, {State: agent.Disconnected, NoMount: true}} {
+	for _, st := range []agent.Status{{State: agent.Ready}, {State: agent.Disconnected}} {
 		v := DescribeWindow(st, NoOverlay, transfer.Snapshot{}, NothingCopied)
 		before := len(v.Buttons)
 		got := WithRestart(v)

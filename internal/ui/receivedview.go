@@ -162,23 +162,45 @@ func DescribeReceived(st agent.Status, r transfer.ReceivedSnapshot, now time.Tim
 	return v
 }
 
-// describeReceivedKey is the unlock screen of the agent, for a transfer.
+// describeReceivedKey asks for the passphrase of the key, which opens a transfer.
 func describeReceivedKey(o transfer.Opened) View {
 	if o.Unlocking {
 		return busy(lang.Say("Déverrouillage de votre clé…", "Unlocking your key…"))
 	}
-	p := agent.NoProblem
-	switch o.KeyProblem {
+	v := describePassphrase(o.KeyProblem)
+	v.Buttons = append(v.Buttons, Button{ActReceivedBack, txtBack.String(), false})
+
+	return v
+}
+
+// describePassphrase is the screen that unlocks the key, p telling why it is asked
+// or asked again.
+func describePassphrase(p transfer.Problem) View {
+	v := View{
+		Screen: "passphrase", Title: lang.Say("Saisissez la passphrase de votre clé",
+			"Enter your key's passphrase"),
+		Message: lang.Say("Elle déverrouille votre clé de chiffrement sur ce poste. "+
+			"Elle n'est demandée qu'une fois et n'est jamais enregistrée.",
+			"It unlocks your encryption key on this computer. It is asked for only once and is never saved."),
+		Passphrase: true,
+		Reveal:     lang.Say("Afficher la passphrase", "Show the passphrase"),
+		Buttons:    []Button{{ActUnlock, txtUnlock.String(), true}},
+		Hint: lang.Say("C'est la passphrase choisie à la création de votre clé dans l'application web.",
+			"This is the passphrase you chose when you created your key in the web app."),
+	}
+	switch p {
 	case transfer.ProblemPassphrase:
-		p = agent.ProblemWrongPassphrase
+		v.Error = lang.Say("Passphrase incorrecte. Vérifiez la saisie et réessayez.",
+			"Incorrect passphrase. Check what you typed and try again.")
 	case transfer.ProblemUnreachable:
-		p = agent.ProblemUnreachable
+		v.Error = lang.Say("Retyc ne répond pas. Vérifiez votre connexion à Internet et réessayez.",
+			"Retyc is not responding. Check your Internet connection and try again.")
 	case transfer.ProblemKeyChanged:
-		p = agent.ProblemKeyChanged
+		v.Message = lang.Say(
+			"Votre passphrase ou votre clé a changé dans l'application web. Saisissez votre passphrase actuelle.",
+			"Your passphrase or your key changed in the web app. Enter your current passphrase.")
 	default:
 	}
-	v := describeLocked(p)
-	v.Buttons = append(v.Buttons, Button{ActReceivedBack, txtBack.String(), false})
 
 	return v
 }

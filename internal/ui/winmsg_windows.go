@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"context"
 	"sync"
 	"time"
 	"unsafe"
@@ -33,11 +32,6 @@ const (
 	tpmRightButton = 0x0002
 	tpmBottomAlign = 0x0020
 )
-
-// endSessionTimeout bounds the unmount at the end of the Windows session,
-// whatever the drain time of the settings: Windows waits on the reason
-// shown, but not forever.
-const endSessionTimeout = 30 * time.Second
 
 // keySelectGap is the time within which a second NIN_KEYSELECT is the same
 // key press (the shell sends it twice).
@@ -191,23 +185,18 @@ func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 }
 
 // querySession answers that the session may end: the agent is not closed
-// here (the end may still be cancelled), but while a drive is mounted or a
-// transfer sent a reason is shown, so that Windows waits for WM_ENDSESSION's
-// unmount, or for the send to be cancelled.
+// here (the end may still be cancelled), but while a transfer is sent a reason is
+// shown, so that Windows waits for WM_ENDSESSION to cancel it.
 func (a *App) querySession(hwnd uintptr) {
-	text := ShutdownReason.String()
-	if a.cfg.Agent.Status().Drive == "" {
-		if !a.sending() {
-			return
-		}
-		text = ShutdownReasonSending.String()
+	if !a.sending() {
+		return
 	}
 	a.platform.mu.Lock()
 	defer a.platform.mu.Unlock()
 	if a.platform.blockHwnd != 0 {
 		return
 	}
-	reason, err := windows.UTF16PtrFromString(text)
+	reason, err := windows.UTF16PtrFromString(ShutdownReasonSending.String())
 	if err != nil {
 		return
 	}
@@ -216,9 +205,9 @@ func (a *App) querySession(hwnd uintptr) {
 	}
 }
 
-// endSession follows WM_ENDSESSION: when the session ends, the files still
-// open are sent and the drive unmounted, within endSessionTimeout; when the
-// end was cancelled, the reason is withdrawn and the agent runs on.
+// endSession follows WM_ENDSESSION: when the session ends, what runs is
+// cancelled and the agent stops; when the end was cancelled, the reason is
+// withdrawn and the agent runs on.
 func (a *App) endSession(ending bool) {
 	a.platform.mu.Lock()
 	hwnd := a.platform.blockHwnd
@@ -238,15 +227,11 @@ func (a *App) endSession(ending bool) {
 		return
 	}
 	a.quitting.Store(true)
-	a.cfg.Logf("ui: session ending, unmounting")
-	ctx, cancel := context.WithTimeout(context.Background(), endSessionTimeout)
-	defer cancel()
+	a.cfg.Logf("ui: session ending")
 	a.cfg.Received.Cancel() // both end meanwhile
 	a.stopSending()
 	a.stopDownload()
-	if err := a.cfg.Agent.Close(ctx); err != nil {
-		a.cfg.Logf("ui: unmount at the end of the session did not complete")
-	}
+	a.cfg.Agent.Close()
 }
 
 // AllowForeground lets the agent that already runs take the foreground: only

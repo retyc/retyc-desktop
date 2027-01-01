@@ -1,7 +1,8 @@
 # Client WebDAV de Windows 11 face à un serveur local — résultats
 
 Date : 2026-11-20. Protocole suivi : `docs/measurements/2026-11-windows-webdav-protocol.md`
-(sections 0 à 6 non modifiées). Référence : `docs/specs/2026-11-20-retyc-desktop-design.md`,
+(sections 0 à 6 non modifiées), retiré du dépôt le 2027-01-01 avec l'outil `davprobe` : les deux
+sont dans l'historique git (commit `51f4c9d`). Référence : `docs/specs/2026-11-20-retyc-desktop-design.md`,
 § 8.4 (points 1 à 5) et § 12.
 
 Statut : M1 et M2 complètes ; M5 **partielle** (P1 seulement, dépriorisée en cours de

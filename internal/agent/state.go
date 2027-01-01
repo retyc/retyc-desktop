@@ -1,15 +1,13 @@
 // Package agent is the state machine of the Retyc Desktop agent (spec § 8.2):
-// one session of one user, from the login to the mounted drive. It knows
-// nothing of the interface, which follows it through Subscribe and drives it
-// through its methods, nor of the API: a Backend logs in, keeps the secrets
-// and mounts (package session).
+// one session of one user, from the login to the logout. It knows nothing of
+// the interface, which follows it through Subscribe and drives it through its
+// methods, nor of the API: a Backend logs in and keeps the secrets (package
+// session).
 package agent
 
 import (
 	"errors"
 	"fmt"
-
-	"github.com/retyc/retyc-desktop/internal/mount"
 )
 
 // State is the state of the agent (spec § 8.2).
@@ -19,16 +17,10 @@ type State int
 const (
 	// Disconnected: no login. The interface offers to log in.
 	Disconnected State = iota
-	// Locked: logged in, the key is not unlocked. The interface asks for
-	// the passphrase.
-	Locked
-	// Mounted: the drive is there.
-	Mounted
-	// Ready: logged in, without a drive (Options.NoMount). The key may be
-	// locked: nothing the agent does then needs it.
+	// Ready: logged in. The key may be locked: nothing the agent does by itself
+	// needs it.
 	Ready
-	// Offline: the API cannot be reached. The drive stays if it was
-	// mounted (its operations fail cleanly); the agent tries again.
+	// Offline: the API cannot be reached; the agent tries again.
 	Offline
 	// Error: something the user has to act on (Problem says what).
 	Error
@@ -39,10 +31,6 @@ func (s State) String() string {
 	switch s {
 	case Disconnected:
 		return "disconnected"
-	case Locked:
-		return "locked"
-	case Mounted:
-		return "mounted"
 	case Ready:
 		return "ready"
 	case Offline:
@@ -53,10 +41,6 @@ func (s State) String() string {
 
 	return fmt.Sprintf("State(%d)", int(s))
 }
-
-// settled reports whether the agent runs normally in s: Mounted, or Ready
-// without the drive.
-func (s State) settled() bool { return s == Mounted || s == Ready }
 
 // Activity is what the agent is doing in its state.
 type Activity int
@@ -70,12 +54,6 @@ const (
 	// WaitingLogin: the login is to be approved in the browser
 	// (Status.Login).
 	WaitingLogin
-	// Unlocking: the key is being unlocked (a scrypt, about a second).
-	Unlocking
-	// Mounting: the drive is being mounted.
-	Mounting
-	// Unmounting: the drive is being unmounted.
-	Unmounting
 )
 
 // String names the activity, for the logs.
@@ -87,12 +65,6 @@ func (a Activity) String() string {
 		return "starting"
 	case WaitingLogin:
 		return "waiting-login"
-	case Unlocking:
-		return "unlocking"
-	case Mounting:
-		return "mounting"
-	case Unmounting:
-		return "unmounting"
 	}
 
 	return fmt.Sprintf("Activity(%d)", int(a))
@@ -119,12 +91,6 @@ const (
 	// ProblemNoKey: the account has no active key (Error): it is created
 	// in the web application (Status.WebURL).
 	ProblemNoKey Problem = "no-key"
-	// ProblemWrongPassphrase: the passphrase did not unlock the key
-	// (Locked).
-	ProblemWrongPassphrase Problem = "wrong-passphrase"
-	// ProblemKeyChanged: the passphrase or the key changed in the web
-	// application; the passphrase is asked again (Locked).
-	ProblemKeyChanged Problem = "key-changed"
 	// ProblemSessionEnded: the login was refused for good (account
 	// disabled, session revoked): log in again (Disconnected).
 	ProblemSessionEnded Problem = "session-ended"
@@ -140,23 +106,9 @@ const (
 	ProblemUnreachable Problem = "unreachable"
 	// ProblemUpgrade: the API refuses this version (Error).
 	ProblemUpgrade Problem = "upgrade-required"
-	// ProblemDriver: the mount driver (WinFsp) is not installed (Error).
-	ProblemDriver Problem = "driver-missing"
-	// ProblemMount: the drive could not be mounted (Error).
-	ProblemMount Problem = "mount-failed"
-	// ProblemFilesOpen: the drive is to be unmounted (key changed, session
-	// ended) but files are open for writing; the agent tries again
-	// (Mounted).
-	ProblemFilesOpen Problem = "files-open"
-	// ProblemUnmount: the drive did not unmount (WinFsp not stopping);
-	// it may still be there (Error, the drive kept). The agent tries again.
-	ProblemUnmount Problem = "unmount-failed"
 	// ProblemForbidden: the API refuses the account although the login is
-	// valid (403): the drive is unmounted (Error).
+	// valid (403) (Error).
 	ProblemForbidden Problem = "forbidden"
-	// ProblemSpool: the folder of the files being written cannot be
-	// created or written (Error): no write could work.
-	ProblemSpool Problem = "spool-dir"
 	// ProblemRevoke: logged out of this machine, but the login could not be
 	// ended on the server, where it may still be valid (Disconnected).
 	ProblemRevoke Problem = "revoke-failed"
@@ -178,14 +130,9 @@ type Status struct {
 	State    State
 	Activity Activity
 	Problem  Problem
-	// NoMount: the agent runs without the drive (Options.NoMount). It never
-	// changes; the interface leaves out what only concerns the drive.
-	NoMount bool
 	// LoginProblem is why the login that was to replace an unreadable one failed,
 	// with ProblemOtherKeyring; "" when it did not, or was cancelled.
 	LoginProblem Problem
-	// Drive is the mount point ("R:") while a drive is mounted.
-	Drive string
 	// Login is set while Activity is WaitingLogin.
 	Login *LoginPrompt
 	// WebURL is the web application, set with ProblemNoKey when known.
@@ -228,19 +175,8 @@ var (
 	ErrLoginExpired = errors.New("login expired")
 	// ErrLoginDenied: the user refused the login.
 	ErrLoginDenied = errors.New("login denied")
-	// ErrDriverMissing: the mount driver is not installed.
-	ErrDriverMissing = errors.New("mount driver missing")
 	// ErrForbidden: the API refuses the account (403) with a valid login.
 	ErrForbidden = errors.New("access forbidden")
-	// ErrUnmountFailed: the drive did not unmount and may still be there.
-	ErrUnmountFailed = errors.New("unmount failed")
-	// ErrSpool: the folder of the files being written is unusable.
-	ErrSpool = errors.New("spool directory unusable")
-	// ErrLocalFiles: local files (mount.local_files) hold something an
-	// unmount would lose.
-	ErrLocalFiles = errors.New("local files would be lost")
-	// ErrBusy: files are open for writing on the drive.
-	ErrBusy = mount.ErrBusy
 	// ErrNotNow: the call does not apply to the current state.
 	ErrNotNow = errors.New("not possible in this state")
 )

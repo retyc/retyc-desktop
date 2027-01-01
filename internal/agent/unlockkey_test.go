@@ -6,9 +6,9 @@ import (
 )
 
 func TestUnlockKeyStaysReady(t *testing.T) {
-	s := noDriveSession()
+	s := lockedSession()
 	s.passphrase = "right"
-	a := newNoMountAgent(t, &fakeBackend{session: s})
+	a, _ := newAgent(t, &fakeBackend{session: s})
 	if err := a.UnlockKey(nil); !errors.Is(err, ErrNotNow) {
 		t.Fatalf("before the login = %v", err)
 	}
@@ -32,23 +32,5 @@ func TestUnlockKeyStaysReady(t *testing.T) {
 	}
 	if st := a.Status(); st.State != Ready || st.Activity != Idle || len(seen()) != 0 {
 		t.Errorf("status = %+v, states seen %v", st, seen())
-	}
-	if s.Mounted() {
-		t.Error("the unlock mounted a drive")
-	}
-}
-
-func TestUnlockKeyWithTheDrive(t *testing.T) {
-	s := &fakeSession{unlockErr: ErrNeedPassphrase, passphrase: "right"}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if err := a.UnlockKey(nil); !errors.Is(err, ErrNeedPassphrase) || a.Status().State != Locked {
-		t.Fatalf("locked = %v, %+v", err, a.Status())
-	}
-	if err := a.UnlockKey([]byte("right")); err != nil || a.Status().State != Mounted {
-		t.Fatalf("unlock = %v, %+v", err, a.Status())
-	}
-	if err := a.UnlockKey(nil); err != nil {
-		t.Fatalf("mounted = %v", err)
 	}
 }

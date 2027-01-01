@@ -129,21 +129,16 @@ func (a *App) reapplyTrayIcon() {
 	}
 }
 
-// openDrive opens Explorer on the drive.
-func (a *App) openDrive() {
-	a.explore(a.cfg.Agent.Status().Drive + `\`)
-}
-
 // explore opens Explorer on dir.
 func (a *App) explore(dir string) {
-	if dir == `\` || dir == "" {
+	if dir == "" {
 		return
 	}
 	// By its path: a name is looked for in PATH, which others may change.
 	windir, err := windows.GetSystemWindowsDirectory()
 	if err == nil {
 		// explorer.exe exits with 1 even when it opened the folder.
-		//nolint:gosec // G204: the drive letter the mount chose, or the agent's own folder
+		//nolint:gosec // G204: the agent's own folder
 		err = exec.CommandContext(context.Background(), filepath.Join(windir, "explorer.exe"), dir).Start()
 	}
 	if err != nil {
@@ -225,16 +220,6 @@ func knownFolder(id *windows.KNOWNFOLDERID) string {
 	}
 
 	return dir
-}
-
-// driveInUse reports whether a volume uses the letter of drive ("R:").
-func driveInUse(drive string) bool {
-	used, err := windows.GetLogicalDrives()
-	if err != nil {
-		return false
-	}
-
-	return used&(1<<(drive[0]-'A')) != 0
 }
 
 // trayMissing reports whether the desktop shows no icon: it always does here.

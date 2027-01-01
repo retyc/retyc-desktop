@@ -389,7 +389,7 @@ func describeMembers(f transfer.Found) MembersView {
 // logged in. Its key may be locked, the send does not need it.
 func ShowsTransfer(st agent.Status) bool {
 	switch st.State {
-	case agent.Ready, agent.Mounted, agent.Locked, agent.Offline:
+	case agent.Ready, agent.Offline:
 		return true
 	case agent.Disconnected, agent.Error:
 	}
@@ -468,16 +468,12 @@ func describeQuit(tr transfer.Snapshot) View {
 
 // describeConfirmQuit asks whether to quit when nothing is running. A draft is
 // not kept: the question says so.
-func describeConfirmQuit(st agent.Status, tr transfer.Snapshot) View {
+func describeConfirmQuit(tr transfer.Snapshot) View {
 	v := View{
 		Screen: "message", Tone: "warning", Title: lang.Say("Quitter Retyc ?", "Quit Retyc?"),
-		Message: lang.Say("Le lecteur Retyc sera retiré de ce poste jusqu'au prochain lancement de Retyc.",
-			"The Retyc drive will be removed from this computer until Retyc is next started."),
+		Message: lang.Say("Pour envoyer ou recevoir des transferts depuis ce poste, il faudra relancer Retyc.",
+			"To send or receive transfers from this computer, you will have to start Retyc again."),
 		Buttons: []Button{{ActQuitConfirm, MenuQuit.String(), true}, {ActCancel, txtCancel.String(), false}},
-	}
-	if st.NoMount {
-		v.Message = lang.Say("Pour envoyer ou recevoir des transferts depuis ce poste, il faudra relancer Retyc.",
-			"To send or receive transfers from this computer, you will have to start Retyc again.")
 	}
 	if tr.Phase == transfer.Editing && tr.Active() {
 		v.Message += lang.Say(" Le transfert en préparation ne sera pas gardé.",
@@ -567,9 +563,8 @@ func DescribeWindow(st agent.Status, overlay Overlay, tr transfer.Snapshot, copi
 // transfer.
 func describeAround(st agent.Status, overlay Overlay, tr transfer.Snapshot) View {
 	switch {
-	// Once the user agreed to quit, the window shows the drive being unmounted.
-	case overlay == ConfirmQuit && st.Activity != agent.Unmounting:
-		return describeConfirmQuit(st, tr)
+	case overlay == ConfirmQuit:
+		return describeConfirmQuit(tr)
 	case overlay == TransfersOverlay && ShowsTransfer(st):
 		return describeTransfers()
 	}

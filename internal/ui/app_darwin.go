@@ -118,9 +118,6 @@ func (a *App) guardWebview(*application.Options) {}
 // discard forgets a window that could not be made. Main thread.
 func (a *App) discard(w *window) { a.app.Window.Remove(w.ID()) }
 
-// openDrive does nothing: there is no drive on macOS.
-func (a *App) openDrive() {}
-
 // explore opens the Finder on dir, a folder of the agent or of the user, never
 // one a sender named.
 func (a *App) explore(dir string) {
@@ -183,10 +180,6 @@ func inHome(name string) string {
 
 	return filepath.Join(home, name)
 }
-
-// driveInUse reports whether a volume uses the letter of a drive: macOS has
-// none.
-func driveInUse(string) bool { return false }
 
 // authorize asks the user for the notifications, once (macOS). It waits for the
 // answer.

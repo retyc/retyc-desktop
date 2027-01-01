@@ -53,7 +53,7 @@ func TestEraseLeavesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := p.Erase(""); err != nil {
+	if err := p.Erase(); err != nil {
 		t.Fatal(err)
 	}
 	var left []string

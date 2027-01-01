@@ -9,7 +9,7 @@ import (
 )
 
 func TestReadyScreen(t *testing.T) {
-	ready := agent.Status{State: agent.Ready, NoMount: true, Account: "alice@example.test"}
+	ready := agent.Status{State: agent.Ready, Account: "alice@example.test"}
 	v := Describe(ready, NoOverlay)
 	ids := []string{}
 	for _, b := range append(append(v.Buttons, *v.Gear), v.Footer...) {
@@ -38,25 +38,13 @@ func TestReadyScreen(t *testing.T) {
 	}
 }
 
-func TestNoMountMenuHidesTheDrive(t *testing.T) {
-	for _, state := range []agent.State{agent.Disconnected, agent.Ready, agent.Offline, agent.Error} {
-		for _, noMount := range []bool{false, true} {
-			for _, e := range MenuEntries(agent.Status{State: state, NoMount: noMount}, transfer.Snapshot{}) {
-				if e.ID == MenuIDOpenDrive && e.Hidden != noMount {
-					t.Errorf("%s, NoMount %t: open-drive hidden = %t", state, noMount, e.Hidden)
-				}
-			}
-		}
-	}
-}
-
-// TestNoMountTextsNameNoDrive walks what an agent without the drive can
-// show: none of it speaks of the drive, nor of a passphrase.
-func TestNoMountTextsNameNoDrive(t *testing.T) {
+// TestTextsNameNoDrive walks what the agent can show, the transfers left out:
+// none of it speaks of a drive, nor of a passphrase.
+func TestTextsNameNoDrive(t *testing.T) {
 	var statuses []agent.Status
 	add := func(state agent.State, activity agent.Activity, problems ...agent.Problem) {
 		for _, p := range problems {
-			statuses = append(statuses, agent.Status{State: state, Activity: activity, Problem: p, NoMount: true})
+			statuses = append(statuses, agent.Status{State: state, Activity: activity, Problem: p})
 		}
 	}
 	add(agent.Disconnected, agent.Idle, agent.NoProblem, agent.ProblemSessionEnded, agent.ProblemLoginExpired,
@@ -69,7 +57,7 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 	add(agent.Error, agent.Idle, agent.ProblemVault, agent.ProblemKeyring, agent.ProblemNoKey, agent.ProblemUpgrade,
 		agent.ProblemOtherKeyring, agent.ProblemForbidden, agent.ProblemInternal)
 	statuses = append(statuses, agent.Status{
-		State: agent.Error, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginExpired, NoMount: true,
+		State: agent.Error, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginExpired,
 	})
 
 	check := func(what string, st agent.Status, texts ...string) {
@@ -92,7 +80,7 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 				check("button", st, b.Label)
 			}
 		}
-		check("notice", st, Tooltip(st), AttentionNotice(st), ConfirmReloginText(st, transfer.Snapshot{}))
+		check("notice", st, Tooltip(st), AttentionNotice(st), ConfirmReloginText(transfer.Snapshot{}))
 		for _, e := range MenuEntries(st, transfer.Snapshot{}) {
 			if !e.Hidden {
 				check("menu", st, e.Label)
@@ -102,9 +90,9 @@ func TestNoMountTextsNameNoDrive(t *testing.T) {
 }
 
 func TestReactToReady(t *testing.T) {
-	ready := agent.Status{State: agent.Ready, NoMount: true}
-	starting := agent.Status{State: agent.Disconnected, Activity: agent.Starting, NoMount: true}
-	offline := agent.Status{State: agent.Offline, Problem: agent.ProblemUnreachable, NoMount: true}
+	ready := agent.Status{State: agent.Ready}
+	starting := agent.Status{State: agent.Disconnected, Activity: agent.Starting}
+	offline := agent.Status{State: agent.Offline, Problem: agent.ProblemUnreachable}
 	cases := []struct {
 		name   string
 		before agent.Status
@@ -121,7 +109,7 @@ func TestReactToReady(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
-	ended := agent.Status{State: agent.Disconnected, Problem: agent.ProblemSessionEnded, NoMount: true}
+	ended := agent.Status{State: agent.Disconnected, Problem: agent.ProblemSessionEnded}
 	if r := ReactTo(ready, ended, WindowState{Started: true}); !r.Show || r.Notice == "" {
 		t.Errorf("session ended: %+v", r)
 	}

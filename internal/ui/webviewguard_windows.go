@@ -15,8 +15,8 @@ import (
 )
 
 // Wails ends the process when the WebView2 of a new window does not start (its
-// runtime being updated, its data folder unusable): the drive would go with it,
-// and the files still open. The window is made while the agent runs, so such a
+// runtime being updated, its data folder unusable): a transfer being sent
+// would go with it. The window is made while the agent runs, so such a
 // failure must only cost the window.
 //
 // Wails has no option for it. It reports the failure to ErrorHandler, or, for

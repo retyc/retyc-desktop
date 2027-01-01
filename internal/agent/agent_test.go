@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/retyc/retyc-desktop/internal/mount"
 )
 
 // fakeBackend and fakeSession script the answers of the backend. Each field
@@ -156,16 +154,9 @@ type fakeSession struct {
 	unlockErr   error // for a nil passphrase
 	passphrase  string
 	passErr     error // for a passphrase, when not nil
-	mountErr    error
-	unmountErr  error
 	checkErr    error
-	unmountFail error // a failure that is not ErrBusy
-	localFiles  int
-	busy        int
-	ended       bool // the mount ended on its own
 	unlocked    bool
-	mounted     bool
-	unmounts    []bool
+	forgets     int // calls of ForgetKey
 	revoked     int
 	revokeErr   error
 	closed      int
@@ -216,56 +207,11 @@ func (s *fakeSession) Prepare(context.Context) error {
 	return s.prepareErr
 }
 
-func (s *fakeSession) Mount(context.Context) (string, error) {
+func (s *fakeSession) ForgetKey() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.mountErr != nil {
-		return "", s.mountErr
-	}
-	s.mounted = true
-
-	return "R:", nil
-}
-
-func (s *fakeSession) Unmount(_ context.Context, force bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.unmounts = append(s.unmounts, force)
-	if !s.mounted || s.ended {
-		s.mounted, s.ended, s.unlocked = false, false, false
-
-		return mount.ErrNotMounted
-	}
-	if s.unmountFail != nil {
-		return fmt.Errorf("%w: %w", ErrUnmountFailed, s.unmountFail)
-	}
-	if s.unmountErr != nil && !force {
-		return s.unmountErr
-	}
-	s.mounted, s.unlocked = false, false
-
-	return nil
-}
-
-func (s *fakeSession) LocalFiles() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.localFiles
-}
-
-func (s *fakeSession) Busy() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.busy
-}
-
-func (s *fakeSession) Mounted() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.mounted && !s.ended
+	s.forgets++
+	s.unlocked = false
 }
 
 func (s *fakeSession) CheckKey(context.Context) error {
@@ -316,11 +262,10 @@ func newAgentWith(t *testing.T, b *fakeBackend, opts Options) (*Agent, *strings.
 	var mu sync.Mutex
 	var log strings.Builder
 	a := New(b, Options{
-		NoMount:       opts.NoMount,
 		OnSessionEnd:  opts.OnSessionEnd,
 		CheckInterval: 20 * time.Millisecond,
 		RetryInterval: 10 * time.Millisecond,
-		WatchInterval: 2 * time.Millisecond,
+		TickInterval:  2 * time.Millisecond,
 		MinCheckGap:   time.Millisecond,
 		Logf: func(format string, args ...any) {
 			mu.Lock()
@@ -328,7 +273,7 @@ func newAgentWith(t *testing.T, b *fakeBackend, opts Options) (*Agent, *strings.
 			fmt.Fprintf(&log, format+"\n", args...)
 		},
 	})
-	t.Cleanup(func() { _ = a.Close(context.Background()) })
+	t.Cleanup(func() { a.Close() })
 
 	return a, &log
 }
@@ -364,39 +309,14 @@ func TestStartWithoutLogin(t *testing.T) {
 	}
 }
 
-func TestStartSilentMount(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	var mu sync.Mutex
-	var seen []State
-	a.Subscribe(func(st Status) {
-		mu.Lock()
-		defer mu.Unlock()
-		if len(seen) == 0 || seen[len(seen)-1] != st.State {
-			seen = append(seen, st.State)
-		}
-	})
-	a.Start()
-	st := a.Status()
-	if !is(Mounted, NoProblem)(st) || st.Drive != "R:" {
-		t.Fatalf("status = %+v", st)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(seen) != 2 || seen[1] != Mounted {
-		t.Fatalf("states seen = %v", seen)
-	}
-}
-
 func TestAccountShownWhileLoggedIn(t *testing.T) {
 	b := &fakeBackend{session: &fakeSession{account: "alice@example.test"}}
 	a, _ := newAgent(t, b)
 	a.Start()
-	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Account != "alice@example.test" {
+	if st := a.Status(); !is(Ready, NoProblem)(st) || st.Account != "alice@example.test" {
 		t.Fatalf("status = %+v", st)
 	}
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	if st := a.Status(); st.State != Disconnected || st.Account != "" {
@@ -404,18 +324,18 @@ func TestAccountShownWhileLoggedIn(t *testing.T) {
 	}
 }
 
-func TestSetAccountWhenMounted(t *testing.T) {
+func TestSetAccountWhenReady(t *testing.T) {
 	b := &fakeBackend{session: &fakeSession{}}
 	a, _ := newAgent(t, b)
 	a.Start()
-	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Account != "" {
+	if st := a.Status(); !is(Ready, NoProblem)(st) || st.Account != "" {
 		t.Fatalf("status = %+v", st)
 	}
 	a.SetAccount("alice@example.test")
 	if st := a.Status(); st.Account != "alice@example.test" {
 		t.Fatalf("after SetAccount: %+v", st)
 	}
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	a.SetAccount("late@example.test")
@@ -448,7 +368,7 @@ func TestStartWithAnotherKeyring(t *testing.T) {
 		t.Fatalf("Login = %v", err)
 	}
 	close(login.release)
-	waitFor(t, a, "the new login", is(Mounted, NoProblem))
+	waitFor(t, a, "the new login", is(Ready, NoProblem))
 	if all, _ := b.counts(); all != 0 {
 		t.Error("the new login is wiped")
 	}
@@ -456,7 +376,7 @@ func TestStartWithAnotherKeyring(t *testing.T) {
 	// The former login cannot be read, so not revoked either.
 	b = &fakeBackend{revokeErr: fmt.Errorf("%w: %w", ErrVault, ErrOtherKeyring)}
 	a = start(b)
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatalf("Logout = %v", err)
 	}
 	if all, _ := b.counts(); all != 1 || !is(Disconnected, ProblemRevoke)(a.Status()) {
@@ -529,7 +449,7 @@ func TestStartVaultFailureKeepsSecrets(t *testing.T) {
 		b.resumeErr, b.session = nil, &fakeSession{}
 	})
 	a.Retry()
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
+	if st := a.Status(); !is(Ready, NoProblem)(st) {
 		t.Fatalf("after Retry: %+v", st)
 	}
 	b.set(func(b *fakeBackend) {
@@ -548,92 +468,6 @@ func TestStartSessionEnded(t *testing.T) {
 	}
 	if all, _ := b.counts(); all != 1 {
 		t.Fatalf("ForgetAll calls = %d", all)
-	}
-}
-
-func TestStartOfflineThenBack(t *testing.T) {
-	b := &fakeBackend{resumeErr: ErrOffline}
-	a, _ := newAgent(t, b)
-	a.Start()
-	if st := a.Status(); !is(Offline, ProblemUnreachable)(st) {
-		t.Fatalf("status = %+v", st)
-	}
-	b.set(func(b *fakeBackend) { b.resumeErr, b.session = nil, &fakeSession{} })
-	waitFor(t, a, "mounted after the network is back", is(Mounted, NoProblem))
-}
-
-func TestPassphraseFlow(t *testing.T) {
-	s := &fakeSession{unlockErr: ErrNeedPassphrase, passphrase: "right"}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if st := a.Status(); !is(Locked, NoProblem)(st) {
-		t.Fatalf("status = %+v", st)
-	}
-
-	wrong := []byte("wrong")
-	if err := a.Unlock(wrong); !errors.Is(err, ErrWrongPassphrase) {
-		t.Fatalf("Unlock(wrong) = %v", err)
-	}
-	if st := a.Status(); !is(Locked, ProblemWrongPassphrase)(st) {
-		t.Fatalf("after a wrong passphrase: %+v", st)
-	}
-	if string(wrong) != "\x00\x00\x00\x00\x00" {
-		t.Fatalf("the passphrase was not wiped: %q", wrong)
-	}
-	if err := a.Unlock(nil); !errors.Is(err, ErrWrongPassphrase) {
-		t.Fatalf("Unlock(empty) = %v", err)
-	}
-
-	if err := a.Unlock([]byte("right")); err != nil {
-		t.Fatalf("Unlock(right) = %v", err)
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Drive != "R:" {
-		t.Fatalf("after the right passphrase: %+v", st)
-	}
-	if err := a.Unlock([]byte("right")); !errors.Is(err, ErrNotNow) {
-		t.Fatalf("Unlock while mounted = %v", err)
-	}
-}
-
-func TestUnlockOfflineStaysLocked(t *testing.T) {
-	s := &fakeSession{unlockErr: ErrNeedPassphrase, passErr: ErrOffline}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if err := a.Unlock([]byte("x")); !errors.Is(err, ErrOffline) {
-		t.Fatalf("Unlock = %v", err)
-	}
-	if st := a.Status(); !is(Locked, ProblemUnreachable)(st) {
-		t.Fatalf("status = %+v", st)
-	}
-}
-
-func TestNoActiveKey(t *testing.T) {
-	s := &fakeSession{unlockErr: ErrNoActiveKey}
-	a, _ := newAgent(t, &fakeBackend{session: s, webURL: "https://app.test/"})
-	a.Start()
-	st := a.Status()
-	if !is(Error, ProblemNoKey)(st) || st.WebURL != "https://app.test/" {
-		t.Fatalf("status = %+v", st)
-	}
-	// The key is created in the web application, then Retry.
-	s.set(func(s *fakeSession) { s.unlockErr = ErrNeedPassphrase })
-	a.Retry()
-	if st := a.Status(); !is(Locked, NoProblem)(st) || st.WebURL != "" {
-		t.Fatalf("after Retry: %+v", st)
-	}
-}
-
-func TestDriverMissing(t *testing.T) {
-	s := &fakeSession{mountErr: fmt.Errorf("mount: %w", ErrDriverMissing)}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if st := a.Status(); !is(Error, ProblemDriver)(st) {
-		t.Fatalf("status = %+v", st)
-	}
-	s.set(func(s *fakeSession) { s.mountErr = errors.New("WinFsp refused") })
-	a.Retry()
-	if st := a.Status(); !is(Error, ProblemMount)(st) {
-		t.Fatalf("status = %+v", st)
 	}
 }
 
@@ -658,7 +492,7 @@ func TestLoginFlow(t *testing.T) {
 	}
 
 	close(login.release)
-	st = waitFor(t, a, "locked after the login", is(Locked, NoProblem))
+	st = waitFor(t, a, "ready after the login", is(Ready, NoProblem))
 	if st.Login != nil {
 		t.Fatalf("the prompt outlived the login: %+v", st)
 	}
@@ -716,38 +550,6 @@ func TestLoginStartFails(t *testing.T) {
 	}
 }
 
-func TestLogout(t *testing.T) {
-	s := &fakeSession{unmountErr: fmt.Errorf("unmount: %w (1)", mount.ErrBusy)}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-
-	if err := a.Logout(false); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Logout with files open = %v", err)
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
-		t.Fatalf("a refused logout changed the status: %+v", st)
-	}
-	if all, _ := b.counts(); all != 0 {
-		t.Fatal("a refused logout wiped the vault")
-	}
-
-	if err := a.Logout(true); err != nil {
-		t.Fatalf("forced Logout = %v", err)
-	}
-	if st := a.Status(); !is(Disconnected, NoProblem)(st) || st.Drive != "" {
-		t.Fatalf("after Logout: %+v", st)
-	}
-	s.get(func(s *fakeSession) {
-		if s.revoked != 1 || s.closed != 1 || s.mounted {
-			t.Fatalf("session after Logout: %+v", s)
-		}
-	})
-	if all, _ := b.counts(); all != 1 {
-		t.Fatalf("ForgetAll calls = %d", all)
-	}
-}
-
 func TestLogoutRevokeFailure(t *testing.T) {
 	offline := fmt.Errorf("revoke: %w", ErrOffline)
 	check := func(t *testing.T, a *Agent, b *fakeBackend) {
@@ -761,7 +563,7 @@ func TestLogoutRevokeFailure(t *testing.T) {
 		b := &fakeBackend{session: &fakeSession{revokeErr: offline}}
 		a, _ := newAgent(t, b)
 		a.Start()
-		if err := a.Logout(false); err != nil {
+		if err := a.Logout(); err != nil {
 			t.Fatalf("Logout = %v", err)
 		}
 		check(t, a, b)
@@ -770,21 +572,9 @@ func TestLogoutRevokeFailure(t *testing.T) {
 		b := &fakeBackend{resumeErr: fmt.Errorf("%w: CryptUnprotectData", ErrVault), revokeErr: offline}
 		a, _ := newAgent(t, b)
 		a.Start()
-		if err := a.Logout(false); err != nil {
+		if err := a.Logout(); err != nil {
 			t.Fatalf("Logout = %v", err)
 		}
-		check(t, a, b)
-	})
-	t.Run("after a pending unmount", func(t *testing.T) {
-		s := &fakeSession{revokeErr: offline, unmountFail: errors.New("winfsp does not stop")}
-		b := &fakeBackend{session: s}
-		a, _ := newAgent(t, b)
-		a.Start()
-		if err := a.Logout(false); !errors.Is(err, ErrUnmountFailed) {
-			t.Fatalf("Logout = %v", err)
-		}
-		s.set(func(s *fakeSession) { s.unmountFail = nil })
-		a.Retry()
 		check(t, a, b)
 	})
 }
@@ -793,7 +583,7 @@ func TestLogoutVaultFailure(t *testing.T) {
 	b := &fakeBackend{session: &fakeSession{}, forgetErr: errors.New("access denied")}
 	a, _ := newAgent(t, b)
 	a.Start()
-	if err := a.Logout(false); !errors.Is(err, ErrVault) {
+	if err := a.Logout(); !errors.Is(err, ErrVault) {
 		t.Fatalf("Logout = %v", err)
 	}
 	if st := a.Status(); !is(Error, ProblemVault)(st) {
@@ -808,7 +598,7 @@ func TestLogoutWhileWaitingLogin(t *testing.T) {
 	if _, err := a.Login(); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	close(login.release)
@@ -818,214 +608,17 @@ func TestLogoutWhileWaitingLogin(t *testing.T) {
 	}
 }
 
-func TestKeyCheckPassphraseChanged(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrKeyChanged })
-	waitFor(t, a, "locked after the key changed", is(Locked, ProblemKeyChanged))
-	if _, id := b.counts(); id == 0 {
-		t.Fatal("the identity was not wiped")
-	}
-	s.get(func(s *fakeSession) {
-		if s.mounted || s.closed != 0 {
-			t.Fatalf("session = %+v; want unmounted and kept", s)
-		}
-	})
-}
-
-func TestKeyCheckWaitsForOpenFiles(t *testing.T) {
-	s := &fakeSession{unmountErr: mount.ErrBusy}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrKeyChanged })
-	waitFor(t, a, "the unmount waiting for files", is(Mounted, ProblemFilesOpen))
-	s.get(func(s *fakeSession) {
-		for _, force := range s.unmounts {
-			if force {
-				t.Fatal("an unmount was forced in silence")
-			}
-		}
-	})
-	s.set(func(s *fakeSession) { s.unmountErr = nil })
-	waitFor(t, a, "locked once the files are closed", is(Locked, ProblemKeyChanged))
-}
-
-func TestKeyCheckSessionEnded(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = fmt.Errorf("refresh: %w", ErrSessionEnded) })
-	waitFor(t, a, "disconnected after the session ended", is(Disconnected, ProblemSessionEnded))
-	if all, _ := b.counts(); all == 0 {
-		t.Fatal("the vault was not wiped")
-	}
-	s.get(func(s *fakeSession) {
-		if s.closed != 1 {
-			t.Fatalf("session closed %d times", s.closed)
-		}
-	})
-}
-
-func TestKeyCheckOffline(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrOffline })
-	st := waitFor(t, a, "offline", is(Offline, ProblemUnreachable))
-	if st.Drive != "R:" {
-		t.Fatalf("the drive left while offline: %+v", st)
-	}
-	if all, id := b.counts(); all != 0 || id != 0 {
-		t.Fatal("going offline wiped the vault")
-	}
-	s.set(func(s *fakeSession) { s.checkErr = nil })
-	waitFor(t, a, "mounted again", is(Mounted, NoProblem))
-}
-
-func TestCloseUnmountsForcedAndKeepsSecrets(t *testing.T) {
-	s := &fakeSession{unmountErr: mount.ErrBusy}
-	b := &fakeBackend{session: s}
-	a := New(b, Options{})
-	a.Start()
-	if err := a.Close(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	s.get(func(s *fakeSession) {
-		if s.mounted || len(s.unmounts) != 1 || !s.unmounts[0] || s.closed != 1 || s.revoked != 0 {
-			t.Fatalf("session after Close: %+v", s)
-		}
-	})
-	if all, id := b.counts(); all != 0 || id != 0 {
-		t.Fatal("Close wiped the vault")
-	}
-	if err := a.Logout(true); !errors.Is(err, ErrNotNow) {
-		t.Fatalf("Logout after Close = %v", err)
-	}
-}
-
 func TestLogsCarryNoErrorText(t *testing.T) {
 	secret := "dataroom-Confidential-Name"
-	s := &fakeSession{mountErr: errors.New("mount of " + secret)}
+	s := &fakeSession{prepareErr: errors.New("preparing " + secret)}
 	a, log := newAgent(t, &fakeBackend{session: s})
 	a.Start()
-	_ = a.Close(context.Background())
+	a.Close()
 	if strings.Contains(log.String(), secret) {
 		t.Fatalf("the log quotes an error text: %s", log.String())
 	}
 	if !strings.Contains(log.String(), "error") {
 		t.Fatalf("log = %q", log.String())
-	}
-}
-
-func TestStopRefusedWhileFilesOpen(t *testing.T) {
-	s := &fakeSession{unmountErr: mount.ErrBusy}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	if err := a.Stop(false); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Stop with files open = %v", err)
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
-		t.Fatalf("a refused Stop changed the status: %+v", st)
-	}
-	if err := a.Stop(true); err != nil {
-		t.Fatalf("forced Stop = %v", err)
-	}
-	s.get(func(s *fakeSession) {
-		if s.mounted || s.closed != 1 || s.revoked != 0 {
-			t.Fatalf("session after Stop: %+v", s)
-		}
-	})
-	if all, _ := b.counts(); all != 0 {
-		t.Fatal("Stop wiped the vault")
-	}
-}
-
-func TestRemount(t *testing.T) {
-	s := &fakeSession{}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if err := a.Remount(false); err != nil {
-		t.Fatalf("Remount = %v", err)
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) || st.Drive != "R:" {
-		t.Fatalf("after Remount: %+v", st)
-	}
-	s.set(func(s *fakeSession) { s.unmountErr = mount.ErrBusy })
-	if err := a.Remount(false); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Remount with files open = %v", err)
-	}
-	if err := a.Remount(true); err != nil {
-		t.Fatalf("forced Remount = %v", err)
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
-		t.Fatalf("after forced Remount: %+v", st)
-	}
-}
-
-func TestUnmountFailureKeepsTheDrive(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	s.set(func(s *fakeSession) { s.unmountFail = errors.New("WinFsp did not stop") })
-	if err := a.Logout(true); !errors.Is(err, ErrUnmountFailed) {
-		t.Fatalf("Logout = %v", err)
-	}
-	st := a.Status()
-	if st.State != Error || st.Problem != ProblemUnmount || st.Drive != "R:" {
-		t.Fatalf("status = %+v; want Error with the drive kept", st)
-	}
-	if all, _ := b.counts(); all != 0 {
-		t.Fatal("the vault was wiped while the drive is still there")
-	}
-	// WinFsp stops: the retry unmounts and finishes the logout.
-	s.set(func(s *fakeSession) { s.unmountFail = nil })
-	waitFor(t, a, "the logout finished", is(Disconnected, NoProblem))
-	if all, _ := b.counts(); all != 1 {
-		t.Fatalf("ForgetAll calls = %d", all)
-	}
-}
-
-func TestMountEndedOnItsOwn(t *testing.T) {
-	s := &fakeSession{}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	s.set(func(s *fakeSession) { s.ended = true })
-	st := waitFor(t, a, "the end of the mount noticed", is(Error, ProblemMount))
-	if st.Drive != "" {
-		t.Fatalf("status = %+v", st)
-	}
-	a.Retry()
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
-		t.Fatalf("after Retry: %+v", st)
-	}
-}
-
-func TestCheckSoon(t *testing.T) {
-	s := &fakeSession{}
-	b := &fakeBackend{session: s}
-	a := New(b, Options{CheckInterval: time.Hour, WatchInterval: time.Hour, MinCheckGap: time.Millisecond})
-	t.Cleanup(func() { _ = a.Close(context.Background()) })
-	a.Start()
-	time.Sleep(5 * time.Millisecond)
-	s.set(func(s *fakeSession) { s.checkErr = ErrKeyChanged })
-	a.CheckSoon()
-	waitFor(t, a, "locked after a check asked for", is(Locked, ProblemKeyChanged))
-}
-
-func TestForbidden(t *testing.T) {
-	s := &fakeSession{}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrForbidden })
-	st := waitFor(t, a, "the refusal reported", is(Error, ProblemForbidden))
-	if st.Drive != "" {
-		t.Fatalf("the drive stayed: %+v", st)
 	}
 }
 
@@ -1065,81 +658,13 @@ func TestLogoutWithoutSessionRevokesStored(t *testing.T) {
 	b := &fakeBackend{resumeErr: fmt.Errorf("%w: CryptUnprotectData", ErrVault)}
 	a, _ := newAgent(t, b)
 	a.Start()
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.revokedRaw != 1 || b.forgotAll != 1 {
 		t.Fatalf("RevokeStored %d, ForgetAll %d", b.revokedRaw, b.forgotAll)
-	}
-}
-
-func TestLocalFilesAreAskedAbout(t *testing.T) {
-	s := &fakeSession{localFiles: 2}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	for _, op := range []struct {
-		name string
-		fn   func(bool) error
-	}{{"Logout", a.Logout}, {"Remount", a.Remount}, {"Stop", a.Stop}} {
-		if err := op.fn(false); !errors.Is(err, ErrLocalFiles) {
-			t.Fatalf("%s with local files = %v", op.name, err)
-		}
-	}
-	if st := a.Status(); !is(Mounted, NoProblem)(st) {
-		t.Fatalf("status = %+v", st)
-	}
-	if err := a.Logout(true); err != nil {
-		t.Fatalf("forced Logout = %v", err)
-	}
-}
-
-func TestRemountRefusedOffline(t *testing.T) {
-	s := &fakeSession{}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrOffline })
-	waitFor(t, a, "offline", is(Offline, ProblemUnreachable))
-	if err := a.Remount(true); !errors.Is(err, ErrOffline) {
-		t.Fatalf("Remount offline = %v", err)
-	}
-	s.get(func(s *fakeSession) {
-		if !s.mounted {
-			t.Fatal("a refused remount unmounted")
-		}
-	})
-}
-
-func TestSessionEndedWithFilesOpenThenRemount(t *testing.T) {
-	// The crash path of the review: the session ends while files are open
-	// (eviction pending), then a forced remount; the files close, and the
-	// session that ended goes, without a nil session on the way.
-	s := &fakeSession{unmountErr: mount.ErrBusy}
-	b := &fakeBackend{session: s}
-	a, _ := newAgent(t, b)
-	a.Start()
-	s.set(func(s *fakeSession) { s.checkErr = ErrSessionEnded })
-	waitFor(t, a, "the unmount waiting", is(Mounted, ProblemFilesOpen))
-	if err := a.Remount(true); err != nil {
-		t.Fatalf("Remount = %v", err)
-	}
-	s.set(func(s *fakeSession) { s.unmountErr = nil })
-	waitFor(t, a, "the session ended", is(Disconnected, ProblemSessionEnded))
-	a.Retry()
-	time.Sleep(30 * time.Millisecond)
-	if st := a.Status(); st.State != Disconnected {
-		t.Fatalf("status = %+v", st)
-	}
-}
-
-func TestSpoolProblem(t *testing.T) {
-	s := &fakeSession{mountErr: fmt.Errorf("%w: spool is not writable", ErrSpool)}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	a.Start()
-	if st := a.Status(); !is(Error, ProblemSpool)(st) {
-		t.Fatalf("status = %+v", st)
 	}
 }
 
@@ -1155,7 +680,7 @@ func TestSessionFollowsTheLogin(t *testing.T) {
 	if a.Session() != Session(s) {
 		t.Fatalf("Session() = %v once logged in", a.Session())
 	}
-	if err := a.Logout(false); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	if a.Session() != nil {
@@ -1166,7 +691,7 @@ func TestSessionFollowsTheLogin(t *testing.T) {
 // TestSessionEndIsTold: whoever ends it, the user or the server.
 func TestSessionEndIsTold(t *testing.T) {
 	for name, end := range map[string]func(*Agent, *fakeSession){
-		"logout": func(a *Agent, _ *fakeSession) { _ = a.Logout(false) },
+		"logout": func(a *Agent, _ *fakeSession) { _ = a.Logout() },
 		"revoked": func(a *Agent, s *fakeSession) {
 			s.mu.Lock()
 			s.checkErr = ErrSessionEnded
@@ -1178,7 +703,7 @@ func TestSessionEndIsTold(t *testing.T) {
 			var ended atomic.Int32
 			s := &fakeSession{}
 			a, _ := newAgentWith(t, &fakeBackend{session: s}, Options{
-				NoMount: true, OnSessionEnd: func() { ended.Add(1) },
+				OnSessionEnd: func() { ended.Add(1) },
 			})
 			a.Start()
 			if ended.Load() != 0 {
@@ -1195,57 +720,22 @@ func TestSessionEndIsTold(t *testing.T) {
 	}
 }
 
-// TestCheckUnmountChangesNothing: it says what would refuse a logout, and the
-// drive stays.
-func TestCheckUnmountChangesNothing(t *testing.T) {
-	s := &fakeSession{}
-	a, _ := newAgent(t, &fakeBackend{session: s})
-	if err := a.CheckUnmount(false); err != nil {
-		t.Fatalf("without a session: %v", err)
-	}
-	a.Start()
-	for _, tt := range []struct {
-		local, busy int
-		force       bool
-		want        error
-	}{
-		{}, {busy: 1, want: ErrBusy}, {local: 1, busy: 1, want: ErrLocalFiles}, {local: 1, busy: 1, force: true},
-	} {
-		s.mu.Lock()
-		s.localFiles, s.busy = tt.local, tt.busy
-		s.mu.Unlock()
-		if err := a.CheckUnmount(tt.force); !errors.Is(err, tt.want) {
-			t.Errorf("%+v: %v", tt, err)
-		}
-	}
-	if st := a.Status(); st.State != Mounted || st.Drive == "" || len(s.unmounts) != 0 {
-		t.Fatalf("status = %+v, unmounts %v", st, s.unmounts)
-	}
-}
-
-// TestStopWhileTheVaultAsks: the key of the vault may wait for the user, who
+// TestCloseWhileTheVaultAsks: the key of the vault may wait for the user, who
 // quits instead of answering.
-func TestStopWhileTheVaultAsks(t *testing.T) {
+func TestCloseWhileTheVaultAsks(t *testing.T) {
 	b := &fakeBackend{asking: make(chan struct{}), asked: make(chan struct{})}
-	a, _ := newAgentWith(t, b, Options{NoMount: true})
+	a, _ := newAgent(t, b)
 	go a.Start()
 	<-b.asked
-	stopped := make(chan error, 1)
+	closed := make(chan struct{})
 	go func() { // as « Quitter » does
-		if err := a.CheckUnmount(false); err != nil {
-			stopped <- err
-
-			return
-		}
-		stopped <- a.Stop(false)
+		a.Close()
+		close(closed)
 	}()
 	select {
-	case err := <-stopped:
-		if err != nil {
-			t.Error(err)
-		}
+	case <-closed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Stop waits for the user")
+		t.Fatal("Close waits for the user")
 	}
 	if all, id := b.counts(); all != 0 || id != 0 {
 		t.Error("the stored login was erased")

@@ -8,7 +8,7 @@
 #   internal/ui/icons/tray-<badge>.ico notification area icons, 16 to 64 px,
 #                                      with a status dot (see TrayIcon in
 #                                      internal/ui/view.go):
-#       ok         blue icon, green dot  (drive mounted, all is well)
+#       ok         blue icon, green dot  (ready, all is well)
 #       warn       blue icon, orange dot (passphrase, login or work in progress)
 #       off        blue icon, red dot    (disconnected)
 #       offline    grey icon, orange dot (network unreachable)

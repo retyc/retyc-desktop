@@ -251,7 +251,7 @@ input.invalid { border-color: var(--error); }
   outline-offset: 2px;
 }
 
-/* Status screen: the drive mounted, or ready without it. The primary action
+/* Status screen. The primary action
    takes the whole width; the others go two by two, one left over at the end
    taking the whole width too. */
 [data-screen="status"] .logo { margin-bottom: 16px; }
@@ -355,13 +355,12 @@ body.scroll {
   margin-bottom: 4px;
 }
 
-.field-hint, .field-warning, .field-error {
+.field-hint, .field-error {
   font-size: 12px;
   margin: 4px 0 0;
 }
 
 .field-hint { color: var(--muted); }
-.field-warning { color: var(--warning); }
 .field-error { color: var(--error); }
 
 .check {
@@ -402,27 +401,8 @@ body.scroll {
 }
 
 .settings input.short { width: 140px; }
-.settings input.wide, .with-button input { width: 100%; }
+.settings input.wide { width: 100%; }
 .settings input[type="number"] { width: 90px; }
-
-.with-button {
-  display: flex;
-  gap: 8px;
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.list-row {
-  display: flex;
-  gap: 6px;
-}
-
-.list-row input { flex: 1; }
 
 .settings button {
   font: inherit;

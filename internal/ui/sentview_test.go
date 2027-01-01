@@ -33,14 +33,14 @@ func TestSentScreenStates(t *testing.T) {
 			t.Errorf("%s: %+v, %+v", tt.name, v, v.Sent)
 		}
 	}
-	v := DescribeSent(agent.Status{State: agent.Disconnected, NoMount: true}, transfer.SentSnapshot{}, time.Now())
+	v := DescribeSent(agent.Status{State: agent.Disconnected}, transfer.SentSnapshot{}, time.Now())
 	if v.Sent != nil || !strings.Contains(ids(v), ActLogin) || !strings.Contains(v.Hint, "Connectez-vous") {
 		t.Errorf("logged out: %+v", v)
 	}
-	// The key is not needed.
-	v = DescribeSent(agent.Status{State: agent.Locked}, transfer.SentSnapshot{}, time.Now())
+	// The key is not asked for.
+	v = DescribeSent(agent.Status{State: agent.Offline}, transfer.SentSnapshot{}, time.Now())
 	if v.Sent == nil || v.Passphrase {
-		t.Errorf("locked: %+v", v)
+		t.Errorf("offline: %+v", v)
 	}
 }
 
