@@ -27,6 +27,9 @@ var allowed = map[string]bool{
 	// dateText, for French only.
 	"janvier": true, "février": true, "août": true, "décembre": true, " à ": true, "1er": true,
 	"AUX": true, // a device of Windows
+	// The accented letters a search of members ignores.
+	"àáâãäåāăą": true, "çćĉċč": true, "èéêëēĕėęě": true, "ìíîïĩīĭįı": true, "òóôõöøōŏő": true,
+	"ùúûüũūŭůűų": true, "æ": true, "œ": true,
 	// The arguments of UnsentNotice's own count, with their English beside.
 	"n'a pas pu être envoyé.": true, "n'ont pas pu être envoyés.": true,
 	"n'a pu être ni envoyé, ni copié.": true, "n'ont pu être ni envoyés, ni copiés.": true,

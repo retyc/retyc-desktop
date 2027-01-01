@@ -127,10 +127,10 @@ const (
 // TransferView is the transfer screen. It is JSON for the page, which shows
 // every text of it as text, never as HTML.
 type TransferView struct {
-	Step string `json:"step"`
-	// Draft changes with each new transfer: the page then empties the form.
-	Draft uint64         `json:"draft"`
+	Step  string         `json:"step"`
 	Items []TransferItem `json:"items"`
+	// Others counts the items after the first one.
+	Others string `json:"others,omitempty"`
 	// Summary is the number of files and their size.
 	Summary string `json:"summary"`
 	Adding  bool   `json:"adding"`
@@ -142,6 +142,9 @@ type TransferView struct {
 	// "title", "expiration", or "" for the whole).
 	Error      string `json:"error,omitempty"`
 	ErrorField string `json:"errorField,omitempty"`
+	// Members: the page offers the members of the organization.
+	Members       bool `json:"members"`
+	MaxRecipients int  `json:"maxRecipients"`
 	// Expirations are the choices; Expiration is the one to take when the
 	// choice made is not one of them.
 	Expirations []Option `json:"expirations"`
@@ -169,48 +172,217 @@ type Option struct {
 	Label string `json:"label"`
 }
 
-// TransferLabels are the fixed texts of the transfer screen.
+// TransferLabels are the fixed texts of the transfer screen. In the ones the page
+// completes, {n} stands for a number and {name} for what the user typed.
 type TransferLabels struct {
-	Drop           string `json:"drop"`
-	Adding         string `json:"adding"`
-	AddFiles       string `json:"addFiles"`
-	AddFolders     string `json:"addFolders"`
-	Remove         string `json:"remove"`
-	Skipped        string `json:"skipped"`
+	Drop       string `json:"drop"`
+	Adding     string `json:"adding"`
+	AddFiles   string `json:"addFiles"`
+	AddFolders string `json:"addFolders"`
+	Add        string `json:"add"`
+	Show       string `json:"show"`
+	Hide       string `json:"hide"`
+	Remove     string `json:"remove"`
+	Skipped    string `json:"skipped"`
+
 	Recipients     string `json:"recipients"`
 	RecipientsHint string `json:"recipientsHint"`
+	Correct        string `json:"correct"`
 	Title          string `json:"title"`
+	Optional       string `json:"optional"`
+	TitleSide      string `json:"titleSide"`
 	TitleHint      string `json:"titleHint"`
 	Message        string `json:"message"`
 	Expiration     string `json:"expiration"`
-	Link           string `json:"link"`
-	Passphrase     string `json:"passphrase"`
+
+	// What the send will do: a link to share; a mail to recipients who all have
+	// a key, may have none, or for one at least have none.
+	OutcomeLink       string `json:"outcomeLink"`
+	OutcomeKeys       Counts `json:"outcomeKeys"`
+	OutcomeUnknown    Counts `json:"outcomeUnknown"`
+	OutcomePassphrase Counts `json:"outcomePassphrase"`
+	// What prevents it.
+	NotAddress string `json:"notAddress"`
+	TooMany    string `json:"tooMany"`
+	// CheckFailed: what was typed could not be read.
+	CheckFailed string `json:"checkFailed"`
+	// The button that sends.
+	SendLink string `json:"sendLink"`
+	Send     Counts `json:"send"`
+
+	Members MembersLabels `json:"members"`
+
+	Link       string `json:"link"`
+	Passphrase string `json:"passphrase"`
 	// Reveal names the button that shows the passphrase, hidden at first.
 	Reveal string `json:"reveal"`
 }
 
+// Counts is a text for one and for several.
+type Counts struct {
+	One  string `json:"one"`
+	Many string `json:"many"`
+}
+
+// MembersLabels are the texts of the choice of members of the organization.
+type MembersLabels struct {
+	Open        string `json:"open"`
+	Suggestions string `json:"suggestions"`
+	Heading     string `json:"heading"`
+	Search      string `json:"search"`
+	Loading     string `json:"loading"`
+	None        string `json:"none"`
+	Failed      string `json:"failed"`
+	More        string `json:"more"`
+	Retry       string `json:"retry"`
+	NoKey       string `json:"noKey"`
+	Added       string `json:"added"`
+	Count       string `json:"count"`
+	Cancel      string `json:"cancel"`
+	Add         string `json:"add"`
+	AddSome     string `json:"addSome"`
+}
+
 func transferLabels() TransferLabels {
+	limit := strconv.Itoa(transfer.MaxRecipients)
+
 	return TransferLabels{
 		Drop:       lang.Say("Déposez ici des fichiers ou des dossiers", "Drop files or folders here"),
 		Adding:     lang.Say("Lecture des fichiers…", "Reading the files…"),
 		AddFiles:   lang.Say("Ajouter des fichiers…", "Add files…"),
 		AddFolders: lang.Say("Ajouter des dossiers…", "Add folders…"),
+		Add:        lang.Say("Ajouter…", "Add…"),
+		Show:       lang.Say("Voir", "View"),
+		Hide:       lang.Say("Masquer", "Hide"),
 		Remove:     lang.Say("Retirer", "Remove"),
 		Skipped:    lang.Say("Éléments laissés de côté :", "Items left out:"),
-		Recipients: lang.Say("Destinataires (facultatif)", "Recipients (optional)"),
-		RecipientsHint: lang.Say("Jusqu'à ", "Up to ") + strconv.Itoa(transfer.MaxRecipients) +
-			lang.Say(" adresses e-mail, séparées par des virgules. "+
-				"Sans destinataire, vous partagez vous-même le lien.",
-				" email addresses, separated by commas. Without recipients, you share the link yourself."),
-		TitleHint: lang.Say("Le titre n'est pas chiffré, contrairement au message et aux fichiers.",
-			"The title is not encrypted, unlike the message and the files."),
-		Title:      lang.Say("Titre (facultatif)", "Title (optional)"),
+
+		Recipients:     lang.Say("À", "To"),
+		RecipientsHint: lang.Say("Nom ou e-mail (facultatif)", "Name or email (optional)"),
+		Correct:        lang.Say("Corriger", "Correct"),
+		Title:          lang.Say("Objet", "Subject"),
+		Optional:       lang.Say("Facultatif", "Optional"),
+		TitleSide:      lang.Say("non chiffré", "not encrypted"),
+		TitleHint: lang.Say("L'objet n'est pas chiffré, contrairement au message et aux fichiers.",
+			"The subject is not encrypted, unlike the message and the files."),
 		Message:    lang.Say("Message (facultatif)", "Message (optional)"),
 		Expiration: lang.Say("Expiration", "Expiration"),
+
+		OutcomeLink: lang.Say("Sans destinataire, vous obtenez un lien et une passphrase à partager vous-même.",
+			"Without recipients, you get a link and a passphrase to share yourself."),
+		OutcomeKeys: Counts{
+			lang.Say("Retyc prévient votre destinataire par e-mail. Le transfert s'ouvre avec son compte.",
+				"Retyc notifies your recipient by email. The transfer opens with their account."),
+			lang.Say("Retyc prévient vos destinataires par e-mail. Le transfert s'ouvre avec leur compte.",
+				"Retyc notifies your recipients by email. The transfer opens with their accounts."),
+		},
+		OutcomeUnknown: Counts{
+			lang.Say("Retyc prévient votre destinataire par e-mail. S'il n'a pas de compte, une passphrase sera à lui "+
+				"transmettre.",
+				"Retyc notifies your recipient by email. If they have no account, you will have to give them a passphrase."),
+			lang.Say("Retyc prévient vos destinataires par e-mail. Si l'un d'eux n'a pas de compte, une passphrase sera à lui "+
+				"transmettre.",
+				"Retyc notifies your recipients by email. If one of them has no account, you will have to give them a "+
+					"passphrase."),
+		},
+		OutcomePassphrase: Counts{
+			lang.Say("Retyc prévient votre destinataire par e-mail. Une passphrase, affichée après l'envoi, sera à lui "+
+				"transmettre.",
+				"Retyc notifies your recipient by email. You will have to give them a passphrase, shown after sending."),
+			lang.Say("Retyc prévient vos destinataires par e-mail. Une passphrase, affichée après l'envoi, sera à leur "+
+				"transmettre.",
+				"Retyc notifies your recipients by email. You will have to give them a passphrase, shown after sending."),
+		},
+		NotAddress: quote("{name}") + lang.Say(" n'est pas une adresse e-mail. Cliquez dessus pour la corriger.",
+			" is not an email address. Click it to correct it."),
+		TooMany: limit + lang.Say(" destinataires au plus : retirez-en {n}.", " recipients at most: remove {n}."),
+		CheckFailed: lang.Say("Les destinataires n'ont pas pu être vérifiés. Réessayez dans un instant.",
+			"The recipients could not be checked. Try again in a moment."),
+		SendLink: lang.Say("Créer le lien", "Create the link"),
+		Send: Counts{
+			lang.Say("Envoyer à 1 personne", "Send to 1 person"), lang.Say("Envoyer à {n} personnes", "Send to {n} people"),
+		},
+
+		Members: membersLabels(limit),
+
 		Link:       lang.Say("Lien", "Link"),
 		Passphrase: lang.Say("Passphrase du transfert", "Transfer passphrase"),
 		Reveal:     lang.Say("Afficher la passphrase", "Show the passphrase"),
 	}
+}
+
+var txtMembersFailed = lang.T("Les membres de votre organisation n'ont pas pu être chargés. Réessayez dans un instant.",
+	"The members of your organization could not be loaded. Try again in a moment.")
+
+func membersLabels(limit string) MembersLabels {
+	return MembersLabels{
+		Open:        lang.Say("Organisation…", "Organization…"),
+		Suggestions: lang.Say("Membres de l'organisation", "Members of the organization"),
+		Heading:     lang.Say("Choisir dans l'organisation", "Choose from the organization"),
+		Search:      lang.Say("Nom ou adresse e-mail", "Name or email address"),
+		Loading:     lang.Say("Chargement…", "Loading…"),
+		None:        lang.Say("Aucun membre ne correspond.", "No member matches."),
+		Failed:      txtMembersFailed.String(),
+		More: lang.Say("Tous les membres ne sont pas affichés : précisez la recherche.",
+			"Not all members are shown: refine the search."),
+		Retry:   txtRetry.String(),
+		NoKey:   lang.Say("passphrase nécessaire", "passphrase needed"),
+		Added:   lang.Say("déjà ajouté", "already added"),
+		Count:   "{n}" + lang.Say(" sur ", " of ") + limit + lang.Say(" destinataires", " recipients"),
+		Cancel:  txtCancel.String(),
+		Add:     lang.Say("Ajouter", "Add"),
+		AddSome: lang.Say("Ajouter ({n})", "Add ({n})"),
+	}
+}
+
+// RecipientsView is the answer to what was typed or pasted as recipients.
+type RecipientsView struct {
+	Recipients []transfer.Recipient `json:"recipients"`
+	// Error is why none was read.
+	Error string `json:"error,omitempty"`
+}
+
+func describeRecipients(found []transfer.Recipient, ok bool) RecipientsView {
+	v := RecipientsView{Recipients: found}
+	if found == nil {
+		v.Recipients = []transfer.Recipient{}
+	}
+	if !ok {
+		v.Error = lang.Say("Ce texte est trop long pour être une liste de destinataires : rien n'en a été ajouté.",
+			"This text is too long to be a list of recipients: nothing was added from it.")
+	}
+
+	return v
+}
+
+// MembersView is the answer to a search of members of the organization.
+type MembersView struct {
+	Members []transfer.Member `json:"members"`
+	// Whole: a search costs no request.
+	Whole bool `json:"whole"`
+	// More: the server has others.
+	More bool `json:"more"`
+	// Address: what was searched is an address, to be taken as it is.
+	Address bool   `json:"address"`
+	Error   string `json:"error,omitempty"`
+}
+
+func describeMembers(f transfer.Found) MembersView {
+	v := MembersView{Members: f.Members, Whole: f.Whole, More: f.More, Address: f.Address}
+	if v.Members == nil {
+		v.Members = []transfer.Member{}
+	}
+	switch f.Problem {
+	case "":
+	case transfer.ProblemUnreachable, transfer.ProblemUpgrade:
+		v.Error = sentProblemText(f.Problem)
+	case transfer.ProblemSession:
+		v.Error = commonProblemText(f.Problem)
+	default:
+		v.Error = txtMembersFailed.String()
+	}
+
+	return v
 }
 
 // ShowsTransfer reports whether a transfer can be prepared for st: the user is
@@ -467,7 +639,7 @@ func TransferNotice(e transfer.Event, onScreen bool) string {
 
 func describeTransfer(tr transfer.Snapshot, copied Copied) View {
 	t := &TransferView{
-		Draft: tr.Draft, Labels: transferLabels(),
+		Labels: transferLabels(), Members: tr.Members, MaxRecipients: transfer.MaxRecipients,
 		Skipped: []string{}, Expirations: []Option{},
 	}
 	if tr.Waiting > 0 {
@@ -501,6 +673,10 @@ func describeDraft(v *View, tr transfer.Snapshot) {
 		}
 		t.Items[i] = TransferItem{ID: it.ID, Name: it.Name, Detail: detail}
 	}
+	if n := len(tr.Items) - 1; n > 0 {
+		t.Others = lang.Say("et ", "and ") +
+			lang.N("autre élément", "autres éléments", "other item", "other items").Count(n)
+	}
 	if files > 0 {
 		t.Summary = nounFile.Count(files) + ", " + formatSize(tr.Size())
 	}
@@ -521,9 +697,10 @@ func describeDraft(v *View, tr transfer.Snapshot) {
 	if tr.Failure != nil {
 		t.ErrorField, t.Error = failureText(*tr.Failure)
 	}
-	v.Buttons = []Button{
-		{ActTransferSend, lang.Say("Envoyer", "Send"), true},
-		{ActTransferReset, txtCancel.String(), false},
+	v.Buttons = []Button{{ActTransferReset, txtCancel.String(), false}}
+	if len(tr.Items) > 0 || tr.Adding {
+		// The page names it after the recipients, which it alone knows.
+		v.Buttons = append(v.Buttons, Button{ActTransferSend, t.Labels.SendLink, true})
 	}
 }
 

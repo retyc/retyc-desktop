@@ -1,6 +1,7 @@
 # Étude : création d'un transfert et choix des destinataires
 
-Date : 2027-01-01. Statut : **proposition, rien n'est implémenté.** Complète la spec § 14.2.
+Date : 2027-01-01. Statut : **option A retenue, lots 1 à 3 implémentés** ; le lot 4 et les
+destinataires récents ne le sont pas. Ce que fait l'écran est décrit dans la spec § 14.2.
 
 Maquette cliquable : ouvrir [`maquette.html`](2027-01-creation-transfert/maquette.html) dans un
 navigateur, depuis le dépôt (elle utilise la feuille de style de l'application). Données fictives.

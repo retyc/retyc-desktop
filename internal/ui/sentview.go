@@ -91,7 +91,7 @@ func DescribeSent(st agent.Status, l transfer.SentSnapshot, now time.Time) View 
 func describeSentRow(it transfer.Listed, l transfer.SentSnapshot, now time.Time) SentRow {
 	r := SentRow{ID: it.ID, Title: it.Title, Busy: it.Busy, Dates: sentDates(it, now), Actions: []Button{}}
 	if r.Title == "" {
-		r.Title = lang.Say("Sans titre", "Untitled")
+		r.Title = lang.Say("Sans objet", "No subject")
 	}
 	status := it.StatusAt(now)
 	r.Status, r.Tone = sentStatus(status)

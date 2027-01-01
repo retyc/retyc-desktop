@@ -22,7 +22,7 @@ func ids(v View) string {
 func TestTransferDraft(t *testing.T) {
 	limit := 43200
 	tr := transfer.Snapshot{
-		Draft: 3, Waiting: 1, Limits: &transfer.Limits{MaxExpiration: &limit},
+		Waiting: 1, Limits: &transfer.Limits{MaxExpiration: &limit},
 		Items: []transfer.Item{
 			{ID: 1, Name: "<b>a</b>.txt", Files: 1, Size: 1536}, {ID: 2, Name: "D", Dir: true, Files: 2, Size: 512},
 		},
@@ -33,13 +33,16 @@ func TestTransferDraft(t *testing.T) {
 	}
 	v := DescribeWindow(readyStatus, TransferOverlay, tr, NothingCopied)
 	w := v.Transfer
-	if v.Screen != "transfer" || w == nil || w.Step != StepForm || w.Draft != 3 ||
-		ids(v) != "transfer-send,transfer-reset" {
+	if v.Screen != "transfer" || w == nil || w.Step != StepForm ||
+		ids(v) != "transfer-reset,transfer-send" {
 		t.Fatalf("view = %+v", v)
 	}
 	if w.Summary != "3 fichiers, 2 Ko" || w.Items[0].Name != "<b>a</b>.txt" || w.Items[0].Detail != "1,5 Ko" ||
 		w.Items[1].Detail != "Dossier, 2 fichiers, 512 octets" {
 		t.Errorf("items = %+v, summary %q", w.Items, w.Summary)
+	}
+	if w.Others != "et 1 autre élément" || w.Members || w.MaxRecipients != transfer.MaxRecipients {
+		t.Errorf("others %q, members %t, %d recipients at most", w.Others, w.Members, w.MaxRecipients)
 	}
 	if w.ErrorField != fieldRecipients || !strings.Contains(w.Error, "bob") {
 		t.Errorf("error = %q about %q", w.Error, w.ErrorField)
@@ -52,6 +55,42 @@ func TestTransferDraft(t *testing.T) {
 	}
 	if !strings.HasPrefix(w.Waiting, "1 élément attend ") {
 		t.Errorf("waiting = %q", w.Waiting)
+	}
+}
+
+// TestTransferWithoutFiles: there is nothing to send yet.
+func TestTransferWithoutFiles(t *testing.T) {
+	if v := DescribeWindow(readyStatus, TransferOverlay, transfer.Snapshot{}, NothingCopied); ids(v) != ActTransferReset {
+		t.Errorf("empty: %+v", v.Buttons)
+	}
+	v := DescribeWindow(readyStatus, TransferOverlay, transfer.Snapshot{Adding: true, Members: true}, NothingCopied)
+	if ids(v) != "transfer-reset,transfer-send" || !v.Transfer.Members {
+		t.Errorf("being read: %+v, %+v", v.Buttons, v.Transfer)
+	}
+}
+
+func TestDescribeRecipients(t *testing.T) {
+	if v := describeRecipients(nil, true); v.Recipients == nil || v.Error != "" {
+		t.Errorf("nothing: %+v", v)
+	}
+	if v := describeRecipients(nil, false); v.Recipients == nil || v.Error == "" {
+		t.Errorf("too long: %+v", v)
+	}
+}
+
+func TestDescribeMembers(t *testing.T) {
+	v := describeMembers(transfer.Found{Whole: true})
+	if v.Members == nil || !v.Whole || v.More || v.Error != "" {
+		t.Errorf("nobody: %+v", v)
+	}
+	v = describeMembers(transfer.Found{Members: []transfer.Member{{Address: "a@x.fr"}}, More: true, Address: true})
+	if len(v.Members) != 1 || !v.More || !v.Address {
+		t.Errorf("found: %+v", v)
+	}
+	unknown := describeMembers(transfer.Found{Problem: transfer.ProblemInternal}).Error
+	if v = describeMembers(transfer.Found{Problem: transfer.ProblemUnreachable}); unknown == "" || v.Error == "" ||
+		v.Error == unknown {
+		t.Errorf("errors: %q, %q", v.Error, unknown)
 	}
 }
 

@@ -45,10 +45,12 @@ func (f *failed) Error() string { return "transfer: " + string(f.Problem) }
 func fail(f Failure) error { return &failed{f} }
 
 // send sends sources. total receives the size of the files as they are now,
-// then progress the bytes sent since its last call. It returns a *failed, or
+// then progress the bytes sent since its last call. own returns the address of
+// the user. It returns a *failed, or
 // the error of ctx.
 func send(
-	ctx context.Context, s Session, sources []source, r request, total func(int64), progress func(int),
+	ctx context.Context, client *api.Client, own func() (string, error), sources []source, r request,
+	total func(int64), progress func(int),
 ) (*Result, error) {
 	size, release, failure := hold(sources)
 	if failure != nil {
@@ -56,8 +58,7 @@ func send(
 	}
 	defer release()
 	total(size)
-	client := s.TransferClient()
-	generate, others, err := prepare(ctx, s, client, size, r)
+	generate, others, err := prepare(ctx, client, own, size, r)
 	if err != nil {
 		return nil, sendError(ctx, err, sources)
 	}
@@ -93,7 +94,7 @@ func send(
 // transfer needs a passphrase at once (nobody but the sender could open it
 // otherwise) and its recipients without the sender, whom the API skips.
 func prepare(
-	ctx context.Context, s Session, client *api.Client, size int64, r request,
+	ctx context.Context, client *api.Client, own func() (string, error), size int64, r request,
 ) (generate bool, others []string, err error) {
 	limits, err := fetchLimits(ctx, client)
 	if err != nil {
@@ -113,18 +114,43 @@ func prepare(
 		return false, nil, fail(Failure{Problem: ProblemNoKey})
 	}
 	if len(r.recipients) > 0 {
-		own := s.Account()
-		if own == "" {
-			me, err := client.GetMe(ctx)
-			if err != nil {
-				return false, nil, err
-			}
-			own = me.Email
+		own, err := own()
+		if err != nil {
+			return false, nil, err
 		}
 		others = slices.DeleteFunc(slices.Clone(r.recipients), func(a string) bool { return strings.EqualFold(a, own) })
 	}
 
 	return len(others) == 0, others, nil
+}
+
+// ownAddress returns the address of the user, and keeps the one it asked for,
+// unless the login account ended meanwhile.
+func (m *Manager) ownAddress(ctx context.Context, s Session, client *api.Client, account int) (string, error) {
+	if own := s.Account(); own != "" {
+		return own, nil
+	}
+	m.mu.Lock()
+	own := m.own
+	if m.account != account {
+		own = ""
+	}
+	m.mu.Unlock()
+	if own != "" {
+		return own, nil
+	}
+	me, err := client.GetMe(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	m.mu.Lock()
+	if m.account == account {
+		m.own = me.Email
+	}
+	m.mu.Unlock()
+
+	return me.Email, nil
 }
 
 // sendError turns err into a *failed, or into the error of ctx when it ended.

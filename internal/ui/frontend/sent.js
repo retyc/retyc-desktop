@@ -1,18 +1,6 @@
 // The list of the sent transfers. Its texts, its state and the actions of each
 // row come from Go (internal/ui/sentview.go). Titles are only ever set as text.
-const $ = (id) => document.getElementById(id);
-
-const node = (tag, className, text) => {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-};
-
-const show = (el, text) => {
-  el.hidden = !text;
-  el.textContent = text || "";
-};
+import { $, node, show } from "./dom.js";
 
 export function createSent(call) {
   const rows = $("s-items");

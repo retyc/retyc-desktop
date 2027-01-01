@@ -51,11 +51,17 @@ type server struct {
 	files               int
 	complete            bool
 	deleted             bool
+	org                 organization
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/file/") {
 		s.upload(w, r)
+
+		return
+	}
+	if r.URL.Path == "/organization/members" {
+		s.organization(w, r)
 
 		return
 	}
@@ -271,6 +277,13 @@ func (e *env) saw(ev Event) bool {
 	defer e.mu.Unlock()
 
 	return slices.Contains(e.events, ev)
+}
+
+func (e *env) logged() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.log.String()
 }
 
 // logIsClean checks that the log names nothing of a transfer.

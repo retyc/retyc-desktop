@@ -504,17 +504,33 @@ body.scroll {
 .transfer [hidden] { display: none; }
 .transfer .status:not(:has(> :not([hidden]))) { display: none; }
 
+.settings button.small { padding: 4px 10px; font-size: 13px; }
+
 .t-files-box {
   border: 1px dashed var(--line);
   border-radius: 10px;
-  padding: 10px 12px 12px;
-  margin-bottom: 14px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
 }
+
+.t-files-box.empty { padding: 48px 20px; text-align: center; }
+.t-files-box.empty .row-buttons { justify-content: center; }
+.t-files-box.empty .t-drop { font-size: inherit; margin-bottom: 14px; }
 
 .transfer.file-drop-target-active .t-files-box {
   border-color: var(--brand);
   background: var(--brand-soft);
 }
+
+.t-files-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.t-files-line p { margin: 0; }
+.t-files-line b { font-weight: 600; }
+.t-files-line .t-summary { display: block; }
 
 .t-items {
   list-style: none;
@@ -545,12 +561,219 @@ body.scroll {
 }
 
 .t-detail { white-space: nowrap; }
-.t-summary { font-weight: 600; margin: 6px 0 0; }
+p.t-summary { font-weight: 600; margin: 6px 0 0; }
 .t-drop { margin: 6px 0 8px; }
 
-.transfer .field input, .transfer textarea { width: 100%; }
-.transfer textarea { resize: vertical; }
-.transfer .invalid { border-color: var(--error); }
+/* Recipients, subject and message share one frame, as in a mail. */
+.t-mail {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.t-mail:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.t-mail-row {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 10px;
+}
+
+.t-mail-row:has(.invalid) { box-shadow: inset 3px 0 var(--error); }
+
+.t-mail-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.t-tag {
+  flex: 0 0 52px;
+  color: var(--muted);
+  padding-top: 4px;
+}
+
+.t-side {
+  color: var(--muted);
+  font-size: 12px;
+  padding-top: 6px;
+  white-space: nowrap;
+}
+
+.settings .t-mail input, .settings .t-mail textarea {
+  flex: 1;
+  min-width: 60px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 4px 0;
+}
+
+.settings .t-mail textarea {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  resize: none;
+}
+
+.t-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.t-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  background: var(--brand-soft);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 2px 4px 2px 10px;
+  font-size: 13px;
+}
+
+.t-chip.bad {
+  background: var(--error-soft);
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.t-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings .t-chip button {
+  border: 0;
+  border-radius: 8px;
+  padding: 0 6px;
+  line-height: 1.5;
+  color: inherit;
+  background: transparent;
+}
+
+.settings .t-chip button.t-chip-text { padding: 0; cursor: text; }
+.settings .t-chip button.t-chip-remove:hover { background: var(--card); }
+
+.t-suggestions {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 52px;
+  right: 10px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, .18);
+}
+
+.t-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.t-person:hover { background: var(--bg); }
+.t-person[aria-selected="true"] { background: var(--brand-soft); }
+.t-person.off { opacity: .6; cursor: default; }
+
+.t-person input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.t-avatar {
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--line);
+}
+
+.t-who { flex: 1; min-width: 0; line-height: 1.3; }
+
+.t-who > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t-who small { color: var(--muted); }
+
+.t-pill {
+  font-size: 11px;
+  white-space: nowrap;
+  border-radius: 8px;
+  padding: 2px 7px;
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.t-pill.muted { color: var(--muted); background: var(--bg); }
+
+.t-expiration {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings .t-expiration select { padding: 4px 8px; }
+
+/* Two lines, whatever it says: the buttons under it do not move. */
+.t-outcome {
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 39px;
+  margin: 8px 2px 12px;
+  overflow-wrap: anywhere;
+}
+
+.t-outcome.error { color: var(--error); }
+
+/* The members of the organization. */
+#t-search { width: 100%; }
+
+.t-people {
+  height: min(372px, 100vh - 280px);
+  overflow-y: auto;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.t-people-status { color: var(--muted); font-size: 13px; margin: 10px 0; }
+.t-people-status.error { color: var(--error); }
+
+.t-picker-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0 8px;
+  margin-top: 10px;
+}
 
 .t-skipped-item { font-size: 12px; overflow-wrap: anywhere; }
 .transfer .notice .t-skipped-item { margin: 0 0 2px; }
@@ -596,7 +819,11 @@ body.scroll {
   padding: 10px 0 8px;
 }
 
-.transfer[data-step="form"] .t-buttons { margin-top: 0; }
+.transfer[data-step="form"] .t-buttons {
+  flex-direction: row;
+  justify-content: flex-end;
+  margin-top: 0;
+}
 
 /* The sent transfers. */
 
