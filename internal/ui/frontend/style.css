@@ -381,7 +381,7 @@ body.scroll {
 /* The web view of macOS only: the colour chosen in the System Settings. It may
    also draw nothing for a control on that has another one. */
 @supports (font: -apple-system-body) {
-  .check input, progress { accent-color: auto !important; }
+  .check input, .t-person input, progress { accent-color: auto !important; }
 }
 
 .settings input[type="text"], .settings input[type="number"], .settings select, .settings textarea {
