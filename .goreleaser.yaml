@@ -190,6 +190,7 @@ checksum:
     - glob: ./packages/*.dmg
 
 # Keyless cosign signature of the checksum file, which covers every archive.
+# Off for now: put `artifacts: checksum` back to sign the releases.
 signs:
   - cmd: cosign
     signature: "${artifact}.sigstore.json"
@@ -198,7 +199,7 @@ signs:
       - "--bundle=${signature}"
       - "${artifact}"
       - "--yes"
-    artifacts: checksum
+    artifacts: none
 
 # The release is usually created by hand on GitHub (which creates the tag);
 # goreleaser then updates it and always sends the pre-release flag. "auto"
