@@ -34,7 +34,7 @@ New-Item $verb -Force | Out-Null
 
 # What it keeps for the user: only the settings outlive it.
 $data = Join-Path $env:LOCALAPPDATA 'Retyc'
-foreach ($f in 'vault\token.sealed', 'spool\retyc-spool-1', 'webview\x', 'logs\agent.log', 'state.json') {
+foreach ($f in 'vault\token.sealed', 'webview\x', 'logs\agent.log') {
     New-Item (Join-Path $data $f) -ItemType File -Force | Out-Null
 }
 $config = Join-Path $data 'config.yaml'

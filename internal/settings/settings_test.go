@@ -27,7 +27,7 @@ func TestLoadMissingGivesDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, Defaults()) {
 		t.Fatalf("Load = %+v", c)
 	}
-	if c.API.BaseURL != buildinfo.ProdAPIBaseURL || !c.Desktop.Autostart || c.Desktop.Drive != DriveAuto {
+	if c.API.BaseURL != buildinfo.ProdAPIBaseURL || !c.Desktop.Autostart {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if errs := Defaults().Validate(); len(errs) != 0 {
@@ -42,12 +42,8 @@ api:
   base_url: https://api.example.test/
   concurrency:
     upload: 8
-cache:
-  ttl: 2m
-mount:
-  local_files: ["~$*", " "]
 desktop:
-  drive: s
+  explorer_menu: false
 `)
 	c, err := Load(path)
 	if err != nil {
@@ -56,9 +52,7 @@ desktop:
 	want := Defaults()
 	want.API.BaseURL = "https://api.example.test"
 	want.API.Concurrency.Upload = 8
-	want.Cache.TTL = Duration(2 * time.Minute)
-	want.Mount.LocalFiles = []string{"~$*"}
-	want.Desktop.Drive = "S:"
+	want.Desktop.ExplorerMenu = false
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("Load = %+v\nwant %+v", c, want)
 	}
@@ -66,15 +60,12 @@ desktop:
 
 func TestLoadRefuses(t *testing.T) {
 	for name, content := range map[string]string{
-		"unknown key":   "keyring:\n  enabled: true\n",
-		"bad duration":  "cache:\n  ttl: 60\n",
-		"out of range":  "api:\n  concurrency:\n    list: 64\n",
-		"plain http":    "api:\n  base_url: http://api.example.test\n",
-		"wrong type":    "mount:\n  read_only: maybe\n",
-		"path pattern":  "mount:\n  local_files: [\"a/b\"]\n",
-		"bad drive":     "desktop:\n  drive: C\n",
-		"not yaml":      "api_url = https://x\n",
-		"relative path": "mount:\n  spool_dir: spool\n",
+		"unknown key":  "keyring:\n  enabled: true\n",
+		"bad duration": "api:\n  retry:\n    max_wait: 60\n",
+		"out of range": "api:\n  concurrency:\n    upload: 64\n",
+		"plain http":   "api:\n  base_url: http://api.example.test\n",
+		"wrong type":   "desktop:\n  autostart: maybe\n",
+		"not yaml":     "api_url = https://x\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
@@ -91,47 +82,30 @@ func TestValidateBounds(t *testing.T) {
 	c.API.Concurrency.Download = 0
 	c.API.Retry.MaxAttempts = 101
 	c.API.Retry.MaxWait = Duration(11 * time.Minute)
-	c.Cache.TTL = Duration(500 * time.Millisecond)
-	c.Cache.MaxStale = Duration(time.Millisecond)
-	c.Cache.NegativeTTL = Duration(time.Microsecond)
-	c.Mount.DrainTimeout = Duration(time.Millisecond)
-	c.Mount.LocalFiles = []string{"[", "ok*"}
 	keys := map[string]ErrorKind{}
 	for _, e := range c.Validate() {
 		keys[e.Key] = e.Kind
 	}
 	want := map[string]ErrorKind{
 		"api.concurrency.download": ErrRange, "api.retry.max_attempts": ErrRange,
-		"api.retry.max_wait": ErrDurationSpan, "cache.ttl": ErrDurationMin,
-		"cache.max_stale": ErrDurationZero, "cache.negative_ttl": ErrDurationZero,
-		"mount.drain_timeout": ErrDurationZero, "mount.local_files": ErrPattern,
+		"api.retry.max_wait": ErrDurationSpan,
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Fatalf("Validate = %v\nwant %v", keys, want)
-	}
-	// Zero is a value for these.
-	c = Defaults()
-	c.Cache.MaxStale, c.Cache.NegativeTTL, c.Mount.DrainTimeout = 0, 0, 0
-	c.Mount.SpoolDir = `D:\Spool`
-	if errs := c.Validate(); len(errs) != 0 {
-		t.Fatalf("Validate = %v", errs)
 	}
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "config.yaml")
 	c := Defaults()
-	c.API.UnsafeWrite = true
 	c.API.Retry.MaxWait = Duration(90 * time.Second)
-	c.Cache.MaxStale = Duration(5 * time.Minute)
-	c.Mount.ReadOnly = true
-	c.Mount.LocalFiles = []string{"*.tmp"}
-	c.Desktop.Drive = "T:"
+	c.API.Concurrency.Upload = 16
+	c.Desktop.Autostart = false
 	if err := Save(path, c); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path) //nolint:gosec // G304: the test's temporary directory
-	for _, want := range []string{"max_wait: 1m30s", "max_stale: 5m", "ttl: 1m", "read_only: true", "T:"} {
+	for _, want := range []string{"max_wait: 1m30s", "upload: 16", "autostart: false"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the file lacks %q:\n%s", want, b)
 		}
@@ -141,7 +115,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		t.Fatalf("Load = %+v, %v\nwant %+v", got, err, c)
 	}
 	bad := c
-	bad.API.Concurrency.List = 0
+	bad.API.Concurrency.Upload = 0
 	if err := Save(path, bad); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("Save of invalid settings = %v", err)
 	}
@@ -180,36 +154,6 @@ func TestMigrate(t *testing.T) {
 	}
 }
 
-func TestParseDrive(t *testing.T) {
-	for in, want := range map[string]string{"": "", "Auto": "", "r": "R:", "R:": "R:", `z:\`: "Z:"} {
-		if got, err := ParseDrive(in); err != nil || got != want {
-			t.Errorf("ParseDrive(%q) = %q, %v", in, got, err)
-		}
-	}
-	for _, in := range []string{"C", "A:", "RR", "1"} {
-		if _, err := ParseDrive(in); err == nil {
-			t.Errorf("ParseDrive(%q) accepted", in)
-		}
-	}
-}
-
-func TestState(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
-	if st := LoadState(path); st.LastDrive != "" {
-		t.Fatalf("LoadState = %+v", st)
-	}
-	if err := SaveState(path, State{LastDrive: "S:"}); err != nil {
-		t.Fatal(err)
-	}
-	if st := LoadState(path); st.LastDrive != "S:" {
-		t.Fatalf("LoadState = %+v", st)
-	}
-	write(t, path, `{"last_drive":"C:"}`)
-	if st := LoadState(path); st.LastDrive != "" {
-		t.Fatalf("a bad letter was kept: %+v", st)
-	}
-}
-
 func TestDurationString(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		time.Minute: "1m", 90 * time.Second: "1m30s", time.Hour: "1h", 0: "0s", time.Millisecond: "1ms",
@@ -225,7 +169,7 @@ func TestDurationString(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	p := Paths{Root: filepath.Join("x", "Retyc")}
-	for _, got := range []string{p.Config(), p.LegacyConfig(), p.State(), p.Vault(), p.Logs(), p.Spool(), p.WebView()} {
+	for _, got := range []string{p.Config(), p.LegacyConfig(), p.Vault(), p.Logs(), p.WebView()} {
 		if filepath.Dir(got) != p.Root {
 			t.Fatalf("%s is not under %s", got, p.Root)
 		}
@@ -236,97 +180,16 @@ func TestStore(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(filepath.Join(dir, "config.yaml"), Defaults())
 	c := s.Get()
-	c.Mount.LocalFiles[0] = "changed"
-	if s.Get().Mount.LocalFiles[0] == "changed" {
-		t.Fatal("Get shares the list of the store")
-	}
-	c = Defaults()
-	c.API.Concurrency.List = 0
-	if err := s.Save(c); !errors.Is(err, ErrInvalid) || s.Get().API.Concurrency.List != 4 {
+	c.API.Concurrency.Upload = 0
+	if err := s.Save(c); !errors.Is(err, ErrInvalid) || s.Get().API.Concurrency.Upload != 4 {
 		t.Fatalf("Save of invalid settings = %v, in force %+v", err, s.Get().API.Concurrency)
 	}
-	c.API.Concurrency.List = 8
-	if err := s.Save(c); err != nil || s.Get().API.Concurrency.List != 8 {
+	c.API.Concurrency.Upload = 8
+	if err := s.Save(c); err != nil || s.Get().API.Concurrency.Upload != 8 {
 		t.Fatalf("Save = %v", err)
 	}
-	if got, err := Load(filepath.Join(dir, "config.yaml")); err != nil || got.API.Concurrency.List != 8 {
+	if got, err := Load(filepath.Join(dir, "config.yaml")); err != nil || got.API.Concurrency.Upload != 8 {
 		t.Fatalf("Load = %+v, %v", got.API.Concurrency, err)
-	}
-
-	d := NewDrives(filepath.Join(dir, "state.json"))
-	d.SetLastDrive("S:")
-	if got := NewDrives(filepath.Join(dir, "state.json")).LastDrive(); got != "S:" {
-		t.Fatalf("LastDrive = %q", got)
-	}
-}
-
-func TestCheckSpoolDir(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "a", "spool")
-	if err := CheckSpoolDir(dir); err != nil {
-		t.Fatalf("CheckSpoolDir of a missing directory = %v", err)
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		t.Fatalf("not created: %v", err)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatalf("the probe was left: %v", entries)
-	}
-	file := filepath.Join(t.TempDir(), "file")
-	write(t, file, "x")
-	err := CheckSpoolDir(file)
-	if !errors.Is(err, ErrSpoolDir) || strings.Contains(err.Error(), filepath.Dir(file)) {
-		t.Fatalf("CheckSpoolDir of a file = %v (no full path wanted)", err)
-	}
-}
-
-func TestPurgeSpool(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "retyc-spool-123"), "plaintext")
-	write(t, filepath.Join(dir, "keep.txt"), "x")
-	if n := PurgeSpool(dir); n != 1 {
-		t.Fatalf("PurgeSpool = %d", n)
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != "keep.txt" {
-		t.Fatalf("left %v", entries)
-	}
-	if n := PurgeSpool(filepath.Join(dir, "missing")); n != 0 {
-		t.Fatalf("PurgeSpool of a missing directory = %d", n)
-	}
-}
-
-func TestLocalFilesPatterns(t *testing.T) {
-	for _, p := range []string{"*", "*.*", "*.docx", "*.PDF", "*.txt", "r*"} {
-		c := Defaults()
-		c.Mount.LocalFiles = []string{p}
-		errs := c.Validate()
-		if len(errs) != 1 || errs[0].Kind != ErrPatternBroad {
-			t.Errorf("pattern %q: %v", p, errs)
-		}
-	}
-	for _, p := range []string{".*.swp", "*~", "*.tmp", "~$*", "4913"} {
-		c := Defaults()
-		c.Mount.LocalFiles = []string{p}
-		if errs := c.Validate(); len(errs) != 0 {
-			t.Errorf("pattern %q refused: %v", p, errs)
-		}
-	}
-	c := Defaults()
-	c.Mount.LocalFiles = []string{" None "}
-	if got := c.Normalized().Mount.LocalFiles; got == nil || len(got) != 0 {
-		t.Fatalf("none = %#v", got)
-	}
-}
-
-func TestEmptyLocalFilesSurvivesSave(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	c := Defaults()
-	c.Mount.LocalFiles = []string{}
-	if err := Save(path, c); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Load(path)
-	if err != nil || len(got.Mount.LocalFiles) != 0 {
-		t.Fatalf("Load = %v, %v; an empty list must not fall back to the defaults", got.Mount.LocalFiles, err)
 	}
 }
 

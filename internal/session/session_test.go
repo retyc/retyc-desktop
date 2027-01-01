@@ -23,10 +23,8 @@ import (
 	"github.com/retyc/retyc-cli/core/api"
 	"github.com/retyc/retyc-cli/core/config"
 	"github.com/retyc/retyc-cli/core/crypto"
-	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
-	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
@@ -298,91 +296,11 @@ func (s *gcmSealer) Open(purpose string, sealed []byte) ([]byte, error) {
 	return s.aead.Open(nil, sealed[:n], sealed[n:], []byte(purpose))
 }
 
-// fakeMounter mounts nothing.
-type fakeMounter struct {
-	mu      sync.Mutex
-	mounted bool
-	busy    bool
-	// stuck makes Unmount time out with WinFsp not stopping.
-	stuck bool
-	opts  MountOptions
-	point string // the point asked by the last Mount
-}
-
-func (m *fakeMounter) Mount(_ context.Context, point string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.mounted, m.point = true, point
-	if point == "" {
-		point = string(m.opts.FirstDrive) + ":"
-	}
-
-	return point, nil
-}
-
-func (m *fakeMounter) Unmount(_ context.Context, force bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.mounted {
-		return mount.ErrNotMounted
-	}
-	if m.busy && !force {
-		return mount.ErrBusy
-	}
-	if m.stuck {
-		return errors.New("unmount: WinFsp did not stop")
-	}
-	m.mounted = false
-
-	return nil
-}
-
-func (m *fakeMounter) State() (mount.State, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	switch {
-	case m.mounted && m.stuck:
-		return mount.Unmounting, nil
-	case m.mounted:
-		return mount.Mounted, nil
-	}
-
-	return mount.Unmounted, nil
-}
-
-// memDrives is a DriveMemory in memory.
-type memDrives struct {
-	mu   sync.Mutex
-	last string
-	dirs []string
-}
-
-func (d *memDrives) UseSpoolDir(dir string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.dirs = append(d.dirs, dir)
-}
-
-func (d *memDrives) LastDrive() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	return d.last
-}
-
-func (d *memDrives) SetLastDrive(drive string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.last = drive
-}
-
 // env is a Backend over a fake identity provider and a vault.
 type env struct {
 	idp     *fakeIDP
 	vault   *vault.Vault
 	backend *Backend
-	mounter *fakeMounter
-	drives  *memDrives
 	cfg     settings.Config
 	cfgMu   sync.Mutex
 	log     *strings.Builder
@@ -402,7 +320,7 @@ func newEnv(t *testing.T, idp *fakeIDP, v *vault.Vault) *env {
 		v = vault.New(filepath.Join(t.TempDir(), "vault"), newSealer(t))
 	}
 	e := &env{
-		idp: idp, vault: v, mounter: &fakeMounter{}, drives: &memDrives{}, cfg: settings.Defaults(),
+		idp: idp, vault: v, cfg: settings.Defaults(),
 		log: &strings.Builder{}, logMu: &sync.Mutex{},
 	}
 	e.backend = New(Config{
@@ -410,14 +328,6 @@ func newEnv(t *testing.T, idp *fakeIDP, v *vault.Vault) *env {
 		HTTPClient:   &http.Client{Timeout: 5 * time.Second},
 		PollInterval: time.Millisecond,
 		Settings:     e.settings,
-		Drives:       e.drives,
-		NewMounter: func(_ *vfs.FS, opts MountOptions) mount.Mounter {
-			e.mounter.mu.Lock()
-			e.mounter.opts = opts
-			e.mounter.mu.Unlock()
-
-			return e.mounter
-		},
 		Logf: func(format string, args ...any) {
 			e.logMu.Lock()
 			defer e.logMu.Unlock()
@@ -451,7 +361,7 @@ func (e *env) login(t *testing.T) *Session {
 	return s.(*Session)
 }
 
-func TestLoginUnlockMount(t *testing.T) {
+func TestLoginUnlock(t *testing.T) {
 	idp := newFakeIDP(t)
 	idp.with(func(f *fakeIDP) { f.pending = 2 })
 	e := newEnv(t, idp, nil)
@@ -513,18 +423,14 @@ func TestLoginUnlockMount(t *testing.T) {
 		t.Fatalf("stored identity = %+v, %v", id, err)
 	}
 
-	point, err := s.Mount(ctx(t))
-	if err != nil || point != "R:" {
-		t.Fatalf("Mount = %q, %v", point, err)
-	}
 	if err := s.CheckKey(ctx(t)); err != nil {
 		t.Fatalf("CheckKey = %v", err)
 	}
-	if err := s.Unmount(ctx(t), false); err != nil {
-		t.Fatalf("Unmount = %v", err)
-	}
-	if _, err := s.Mount(ctx(t)); !errors.Is(err, agent.ErrNeedPassphrase) {
-		t.Fatalf("Mount after Unmount = %v; the identity must be dropped", err)
+	s.ForgetKey()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.identity != nil || s.key != nil {
+		t.Fatal("ForgetKey keeps the identity")
 	}
 }
 
@@ -545,9 +451,6 @@ func TestResumeSilent(t *testing.T) {
 	if err := as.Unlock(ctx(t), nil); err != nil {
 		t.Fatalf("silent Unlock = %v", err)
 	}
-	if _, err := as.Mount(ctx(t)); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestPassphraseChangedWipesIdentity(t *testing.T) {
@@ -555,9 +458,6 @@ func TestPassphraseChangedWipesIdentity(t *testing.T) {
 	e := newEnv(t, idp, nil)
 	s := e.login(t)
 	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -799,7 +699,7 @@ func TestAgentEndToEnd(t *testing.T) {
 			fmt.Fprintf(e.log, format+"\n", args...)
 		},
 	})
-	defer func() { _ = a.Close(context.Background()) }()
+	defer a.Close()
 	a.Start()
 	if st := a.Status(); st.State != agent.Disconnected {
 		t.Fatalf("first start: %+v", st)
@@ -808,26 +708,20 @@ func TestAgentEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for a.Status().State != agent.Locked && time.Now().Before(deadline) {
+	for a.Status().State != agent.Ready && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if err := a.Unlock([]byte("bad-horse-42")); !errors.Is(err, agent.ErrWrongPassphrase) {
+	if err := a.UnlockKey([]byte("bad-horse-42")); !errors.Is(err, agent.ErrWrongPassphrase) {
 		t.Fatalf("Unlock(wrong) = %v", err)
 	}
-	if err := a.Unlock([]byte(passphrase)); err != nil {
+	if err := a.UnlockKey([]byte(passphrase)); err != nil {
 		t.Fatal(err)
 	}
-	if st := a.Status(); st.State != agent.Mounted || st.Drive != "R:" {
+	if st := a.Status(); st.State != agent.Ready || st.Problem != agent.NoProblem {
 		t.Fatalf("after unlock: %+v", st)
 	}
 
-	e.mounter.mu.Lock()
-	e.mounter.busy = true
-	e.mounter.mu.Unlock()
-	if err := a.Logout(false); !errors.Is(err, agent.ErrBusy) {
-		t.Fatalf("Logout with files open = %v", err)
-	}
-	if err := a.Logout(true); err != nil {
+	if err := a.Logout(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.vault.LoadToken(); !errors.Is(err, os.ErrNotExist) {
@@ -946,161 +840,6 @@ func TestRevokeStored(t *testing.T) {
 			t.Fatalf("revoked = %v", f.revoked)
 		}
 	})
-}
-
-func TestMountFollowsTheSettings(t *testing.T) {
-	idp := newFakeIDP(t)
-	e := newEnv(t, idp, nil)
-	s := e.login(t)
-	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
-		t.Fatal(err)
-	}
-	// Automatic: from R:, then the letter remembered.
-	if p, err := s.Mount(ctx(t)); err != nil || p != "R:" || e.drives.LastDrive() != "R:" {
-		t.Fatalf("Mount = %q, %v; remembered %q", p, err, e.drives.LastDrive())
-	}
-	if err := s.Unmount(ctx(t), false); err != nil {
-		t.Fatal(err)
-	}
-	e.drives.SetLastDrive("S:")
-	e.cfgMu.Lock()
-	e.cfg.Mount.ReadOnly = true
-	e.cfg.Mount.LocalFiles = []string{"~$*"}
-	e.cfgMu.Unlock()
-	if err := s.Unlock(ctx(t), nil); err != nil {
-		t.Fatal(err)
-	}
-	if p, err := s.Mount(ctx(t)); err != nil || p != "S:" {
-		t.Fatalf("Mount = %q, %v; want the remembered S:", p, err)
-	}
-	e.mounter.mu.Lock()
-	opts := e.mounter.opts
-	e.mounter.mu.Unlock()
-	if !opts.ReadOnly || len(opts.LocalFiles) != 1 {
-		t.Fatalf("mount options = %+v", opts)
-	}
-	if err := s.Unmount(ctx(t), false); err != nil {
-		t.Fatal(err)
-	}
-	// A fixed letter is asked as is.
-	e.cfgMu.Lock()
-	e.cfg.Desktop.Drive = "T:"
-	e.cfgMu.Unlock()
-	if err := s.Unlock(ctx(t), nil); err != nil {
-		t.Fatal(err)
-	}
-	if p, err := s.Mount(ctx(t)); err != nil || p != "T:" || e.mounter.point != "T:" {
-		t.Fatalf("Mount = %q, %v", p, err)
-	}
-	if e.drives.LastDrive() != "S:" {
-		t.Fatal("a fixed letter was remembered as the automatic one")
-	}
-}
-
-func TestUnmountThatDoesNotStopKeepsTheDrive(t *testing.T) {
-	idp := newFakeIDP(t)
-	e := newEnv(t, idp, nil)
-	s := e.login(t)
-	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); err != nil {
-		t.Fatal(err)
-	}
-	e.mounter.mu.Lock()
-	e.mounter.stuck = true
-	e.mounter.mu.Unlock()
-	short, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	if err := s.Unmount(short, true); !errors.Is(err, agent.ErrUnmountFailed) {
-		t.Fatalf("Unmount = %v", err)
-	}
-	if _, err := s.Mount(ctx(t)); !errors.Is(err, mount.ErrAlreadyMounted) {
-		t.Fatalf("Mount while the drive may still be there = %v", err)
-	}
-	e.mounter.mu.Lock()
-	e.mounter.stuck = false
-	e.mounter.mu.Unlock()
-	if err := s.Unmount(ctx(t), true); err != nil {
-		t.Fatalf("Unmount again = %v", err)
-	}
-	if s.Mounted() {
-		t.Fatal("Mounted after Unmount")
-	}
-}
-
-func TestMountReportsAuthErrors(t *testing.T) {
-	idp := newFakeIDP(t)
-	e := newEnv(t, idp, nil)
-	s := e.login(t)
-	var asked int
-	e.backend.SetOnSuspect(func() { asked++ })
-	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); err != nil {
-		t.Fatal(err)
-	}
-	e.mounter.mu.Lock()
-	hook := e.mounter.opts.OnAuthError
-	e.mounter.mu.Unlock()
-	if hook == nil {
-		t.Fatal("the mount has no hook for authentication errors")
-	}
-	hook()
-	if asked != 1 {
-		t.Fatalf("asked %d times", asked)
-	}
-}
-
-func TestMountChecksTheSpoolDir(t *testing.T) {
-	idp := newFakeIDP(t)
-	e := newEnv(t, idp, nil)
-	s := e.login(t)
-	missing := filepath.Join(t.TempDir(), "spool")
-	e.backend.cfg.DefaultSpoolDir = missing
-	if err := s.Unlock(ctx(t), []byte(passphrase)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); err != nil {
-		t.Fatalf("Mount = %v", err)
-	}
-	if fi, err := os.Stat(missing); err != nil || !fi.IsDir() {
-		t.Fatalf("the spool directory was not created: %v", err)
-	}
-	chosen := t.TempDir()
-	e.cfgMu.Lock()
-	e.cfg.Mount.SpoolDir = chosen
-	e.cfgMu.Unlock()
-	if err := s.Unmount(ctx(t), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Unlock(ctx(t), nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); err != nil {
-		t.Fatalf("Mount = %v", err)
-	}
-	// Remembered, for what may wait there once the setting changes.
-	if got := e.drives.dirs; len(got) != 1 || got[0] != settings.PrivateSpoolDir(chosen) {
-		t.Fatalf("spool directories remembered: %v", got)
-	}
-	if err := s.Unmount(ctx(t), false); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.cfgMu.Lock()
-	e.cfg.Mount.SpoolDir = file
-	e.cfgMu.Unlock()
-	if err := s.Unlock(ctx(t), nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Mount(ctx(t)); !errors.Is(err, agent.ErrSpool) {
-		t.Fatalf("Mount over a file = %v", err)
-	}
 }
 
 // TestTransferClientTakesTheSettingsInForce changes the retries after the
@@ -1227,21 +966,5 @@ func TestRevokeStoredUnreadable(t *testing.T) {
 	}
 	if err := e.backend.RevokeStored(ctx(t)); err == nil {
 		t.Fatal("an unreadable login was taken for none")
-	}
-}
-
-// A chosen spool_dir may be shared: the mount is given the directory of the
-// agent in it.
-func TestSettingsOfTheSessionUseAPrivateSpoolDir(t *testing.T) {
-	e := newEnv(t, newFakeIDP(t), nil)
-	if got := e.backend.cfg.Settings().Mount.SpoolDir; got != "" {
-		t.Fatalf("default spool_dir = %q", got)
-	}
-	chosen := t.TempDir()
-	e.cfgMu.Lock()
-	e.cfg.Mount.SpoolDir = chosen
-	e.cfgMu.Unlock()
-	if got := e.backend.cfg.Settings().Mount.SpoolDir; got != settings.PrivateSpoolDir(chosen) {
-		t.Fatalf("spool_dir = %q", got)
 	}
 }

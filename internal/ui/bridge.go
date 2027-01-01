@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"errors"
 	"path/filepath"
 	"runtime"
 
@@ -26,51 +25,23 @@ func (b *Bridge) View() View { return b.a.view() }
 // Action runs an action of the window (the Act… IDs).
 func (b *Bridge) Action(id string) { b.a.action(id) }
 
-// Unlock unlocks the key with passphrase. The outcome comes as a new View.
+// Unlock unlocks the key with passphrase, for the received transfer on screen.
+// The outcome comes as a new View.
 func (b *Bridge) Unlock(passphrase string) {
-	p := []byte(passphrase)
 	if b.a.unlocksReceived() {
-		b.a.cfg.Received.Unlock(p)
-
-		return
-	}
-	if err := b.a.cfg.Agent.Unlock(p); err != nil && !errors.Is(err, agent.ErrWrongPassphrase) {
-		b.a.cfg.Logf("ui: unlock did not complete")
+		b.a.cfg.Received.Unlock([]byte(passphrase))
 	}
 }
 
 // Settings returns the settings screen, with the settings in force.
 func (b *Bridge) Settings() SettingsForm {
-	form := NewSettingsForm(b.a.cfg.Settings.Get(), b.a.cfg.DefaultSpoolDir).ForOS(runtime.GOOS)
-	if b.a.cfg.Agent.Status().NoMount {
-		return form.WithoutMount()
-	}
-
-	return form
+	return NewSettingsForm(b.a.cfg.Settings.Get()).ForOS(runtime.GOOS)
 }
 
 // SaveSettings checks and saves the settings of the form. A change of API
-// is only made with confirm (it logs out first, refused while files are
-// open).
+// is only made with confirm (it logs out first).
 func (b *Bridge) SaveSettings(values map[string]string, confirm bool) SaveResult {
 	return b.a.saveSettings(values, confirm)
-}
-
-// BrowseFolder asks for a folder, starting from current; "" when the user
-// cancelled.
-func (b *Bridge) BrowseFolder(current string) string {
-	d := b.a.app.Dialog.OpenFile().
-		CanChooseDirectories(true).CanChooseFiles(false).
-		SetTitle(BrowseTitle.String())
-	if current != "" {
-		d.SetDirectory(current)
-	}
-	dir, err := d.PromptForSingleSelection()
-	if err != nil {
-		return ""
-	}
-
-	return dir
 }
 
 // SendTransfer sends the transfer with what the user filled in. The outcome
@@ -148,9 +119,6 @@ func (b *Bridge) CloseSettings() { b.a.closeOverlay() }
 func (a *App) saveSettings(values map[string]string, confirm bool) SaveResult {
 	old := a.cfg.Settings.Get()
 	c, errs := ParseForm(old, values)
-	if len(errs) == 0 {
-		errs = a.checkMachine(old, c)
-	}
 	if len(errs) > 0 {
 		return SaveResult{Errors: errs}
 	}
@@ -172,7 +140,9 @@ func (a *App) saveSettings(values map[string]string, confirm bool) SaveResult {
 		return SaveResult{Error: txtSaveFailed.String()}
 	}
 
-	return a.applySaved(ch, c)
+	a.applySaved(ch, c)
+
+	return SaveResult{Saved: true}
 }
 
 // logoutForAPI logs out before a change of API, once confirmed. Logout
@@ -185,26 +155,17 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 		return SaveResult{}, false, true
 	}
 	if !confirm {
-		return SaveResult{Confirm: a.confirmRelogin(st)}, false, false
+		return SaveResult{Confirm: a.confirmRelogin()}, false, false
 	}
-	err := a.cfg.Agent.CheckUnmount(false)
-	if err == nil {
-		switch a.stopSending() {
-		case transfer.AlreadySent:
-			return SaveResult{Error: TransferSentMeanwhile.String()}, false, false
-		case transfer.StillStopping:
-			return SaveResult{Error: TransferStillStopping.String()}, false, false
-		case transfer.Stopped:
-		}
-		a.stopDownload()
-		err = a.cfg.Agent.Logout(false)
+	switch a.stopSending() {
+	case transfer.AlreadySent:
+		return SaveResult{Error: TransferSentMeanwhile.String()}, false, false
+	case transfer.StillStopping:
+		return SaveResult{Error: TransferStillStopping.String()}, false, false
+	case transfer.Stopped:
 	}
-	switch {
-	case errors.Is(err, agent.ErrLocalFiles):
-		return SaveResult{Error: txtReloginLocal.String()}, false, false
-	case errors.Is(err, agent.ErrBusy):
-		return SaveResult{Error: txtReloginBusy.String()}, false, false
-	case err != nil:
+	a.stopDownload()
+	if err := a.cfg.Agent.Logout(); err != nil {
 		return SaveResult{Error: txtSaveFailed.String()}, false, false
 	}
 
@@ -212,8 +173,8 @@ func (a *App) logoutForAPI(confirm bool) (res SaveResult, out, ok bool) {
 }
 
 // confirmRelogin asks to confirm a change of API, with what it interrupts.
-func (a *App) confirmRelogin(st agent.Status) string {
-	text := ConfirmReloginText(st, a.cfg.Transfers.Snapshot())
+func (a *App) confirmRelogin() string {
+	text := ConfirmReloginText(a.cfg.Transfers.Snapshot())
 	if a.cfg.Received.Snapshot().Downloading() {
 		text = txtDownloadLost.String() + " " + text
 	}
@@ -221,9 +182,8 @@ func (a *App) confirmRelogin(st agent.Status) string {
 	return text
 }
 
-// applySaved puts in force what the saved settings change at once, and
-// says what is left for the next mount.
-func (a *App) applySaved(ch Change, c settings.Config) SaveResult {
+// applySaved puts in force what the saved settings change.
+func (a *App) applySaved(ch Change, c settings.Config) {
 	if ch.Relogin {
 		a.cfg.Agent.CancelLogin()
 		a.cfg.SetAPIURL(c.API.BaseURL)
@@ -240,39 +200,4 @@ func (a *App) applySaved(ch Change, c settings.Config) SaveResult {
 			a.cfg.Logf("ui: explorer menu: %v", err)
 		}
 	}
-	res := SaveResult{Saved: true, Notice: txtSaved.String()}
-	switch st := a.cfg.Agent.Status(); {
-	case !ch.Remount || st.Drive == "":
-	case st.State == agent.Offline:
-		res.Notice = txtSavedOffline.String()
-	default:
-		res.Notice, res.Remount = txtSavedRemount.String(), true
-	}
-
-	return res
-}
-
-// checkMachine checks what the form cannot: that the spool folder can be
-// created and written, and that a fixed drive letter is free (or is the
-// drive's own). Without the drive there is nothing to check: these settings
-// are neither shown nor used.
-func (a *App) checkMachine(old, c settings.Config) map[string]string {
-	errs := map[string]string{}
-	if a.cfg.Agent.Status().NoMount {
-		return errs
-	}
-	spool := a.cfg.DefaultSpoolDir
-	if c.Mount.SpoolDir != "" {
-		spool = settings.PrivateSpoolDir(c.Mount.SpoolDir)
-	}
-	if err := settings.CheckSpoolDir(spool); err != nil {
-		a.cfg.Logf("ui: %v", err)
-		errs["mount.spool_dir"] = txtSpoolUnusable.String()
-	}
-	if fixed, _ := settings.ParseDrive(c.Desktop.Drive); fixed != "" && c.Desktop.Drive != old.Desktop.Drive &&
-		fixed != a.cfg.Agent.Status().Drive && driveInUse(fixed) {
-		errs["desktop.drive"] = DriveTaken(fixed)
-	}
-
-	return errs
 }

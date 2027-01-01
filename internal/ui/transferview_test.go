@@ -8,7 +8,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/transfer"
 )
 
-var readyStatus = agent.Status{State: agent.Ready, NoMount: true}
+var readyStatus = agent.Status{State: agent.Ready}
 
 func ids(v View) string {
 	var out []string
@@ -126,16 +126,14 @@ func TestTransferSent(t *testing.T) {
 }
 
 func TestTransferWaitsForTheLogin(t *testing.T) {
-	out := agent.Status{State: agent.Disconnected, NoMount: true}
+	out := agent.Status{State: agent.Disconnected}
 	draft := transfer.Snapshot{Items: []transfer.Item{{ID: 1, Name: "a", Files: 1}}}
 	v := DescribeWindow(out, TransferOverlay, draft, NothingCopied)
 	if v.Transfer != nil || !strings.Contains(v.Hint, "gardés") || !strings.Contains(ids(v), ActLogin) {
 		t.Fatalf("logged out: %+v", v)
 	}
-	for _, st := range []agent.State{agent.Ready, agent.Locked, agent.Mounted} {
-		if !ReactToTransfer(out, agent.Status{State: st}, draft) {
-			t.Errorf("%s: the draft is not shown after the login", st)
-		}
+	if !ReactToTransfer(out, readyStatus, draft) {
+		t.Error("the draft is not shown after the login")
 	}
 	if ReactToTransfer(out, readyStatus, transfer.Snapshot{}) || ReactToTransfer(readyStatus, readyStatus, draft) {
 		t.Error("the transfer is shown without a reason")
@@ -172,7 +170,7 @@ func TestTransferChangesTheOtherScreens(t *testing.T) {
 		if DescribeWindow(readyStatus, ConfirmLogout, tr, NothingCopied).Message == plain {
 			t.Errorf("phase %d: the logout does not say what it loses", tr.Phase)
 		}
-		if ConfirmReloginText(readyStatus, tr) == ConfirmReloginText(readyStatus, draft) {
+		if ConfirmReloginText(tr) == ConfirmReloginText(draft) {
 			t.Errorf("phase %d: a change of API does not say what it loses", tr.Phase)
 		}
 	}
@@ -287,7 +285,7 @@ func TestTransfersMenu(t *testing.T) {
 		t.Errorf("menu: %+v", v)
 	}
 	// Logged out meanwhile: the login screen.
-	out := agent.Status{State: agent.Disconnected, NoMount: true}
+	out := agent.Status{State: agent.Disconnected}
 	if v = DescribeWindow(out, TransfersOverlay, none, NothingCopied); v.Screen != "welcome" {
 		t.Errorf("logged out: %+v", v)
 	}
@@ -301,10 +299,6 @@ func TestQuitAlwaysAsks(t *testing.T) {
 	draft := transfer.Snapshot{Items: []transfer.Item{{}}}
 	if v = DescribeWindow(readyStatus, ConfirmQuit, draft, NothingCopied); !strings.Contains(v.Message, "préparation") {
 		t.Errorf("the draft lost is not told: %q", v.Message)
-	}
-	unmounting := agent.Status{State: agent.Mounted, Drive: "R:", Activity: agent.Unmounting}
-	if v = DescribeWindow(unmounting, ConfirmQuit, draft, NothingCopied); v.Screen != "busy" {
-		t.Errorf("unmounting: %+v", v)
 	}
 }
 
@@ -344,7 +338,7 @@ func TestKeepsPage(t *testing.T) {
 }
 
 func TestTakesDrop(t *testing.T) {
-	logged, out := agent.Status{State: agent.Mounted}, agent.Status{State: agent.Disconnected}
+	logged, out := readyStatus, agent.Status{State: agent.Disconnected}
 	for _, tt := range []struct {
 		name    string
 		st      agent.Status

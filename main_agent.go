@@ -23,7 +23,6 @@ import (
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
 	"github.com/retyc/retyc-desktop/internal/ui"
-	"github.com/retyc/retyc-desktop/internal/unsent"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -137,9 +136,6 @@ func runAgent(l launch, gate *handover.Gate) int {
 	}
 	store := settings.NewStore(paths.Config(), cfg)
 
-	mountDrive := settings.MountEnabled(logger.Printf)
-	logger.Printf("drive mount enabled: %t", mountDrive)
-
 	// The diagnostic output of the core names files: it is dropped, never
 	// copied to the log (spec § 8.3).
 	diag.SetOutput(io.Discard)
@@ -161,17 +157,12 @@ func runAgent(l launch, gate *handover.Gate) int {
 	if l.hidden {
 		secrets.AtSessionStart()
 	}
-	drives := settings.NewDrives(paths.State())
-	kept := unsent.New(paths.Unsent(), logger.Printf)
 	backend := session.New(session.Config{
-		Unsent:          kept,
-		APIURL:          cfg.API.BaseURL,
-		UserAgent:       buildinfo.UserAgent(),
-		Vault:           secrets,
-		Logf:            logger.Printf,
-		Settings:        store.Get,
-		DefaultSpoolDir: paths.Spool(),
-		Drives:          drives,
+		APIURL:    cfg.API.BaseURL,
+		UserAgent: buildinfo.UserAgent(),
+		Vault:     secrets,
+		Logf:      logger.Printf,
+		Settings:  store.Get,
 	})
 	session.ApplyLive(cfg)
 	var (
@@ -180,7 +171,7 @@ func runAgent(l launch, gate *handover.Gate) int {
 		received  *transfer.Receiver
 	)
 	ag := agent.New(backend, agent.Options{
-		NoMount: !mountDrive, Logf: logger.Printf,
+		Logf: logger.Printf,
 		// Only once the agent started, in ui.Run.
 		OnSessionEnd: func() {
 			transfers.Forget()
@@ -188,7 +179,6 @@ func runAgent(l launch, gate *handover.Gate) int {
 			received.Forget()
 		},
 	})
-	backend.SetOnSuspect(ag.CheckSoon)
 	backend.SetOnAccount(ag.SetAccount)
 
 	// Applied at every start: it also rewrites a Run value an older version
@@ -210,40 +200,23 @@ func runAgent(l launch, gate *handover.Gate) int {
 	received = transfer.NewReceiver(transfer.ReceiverOptions{ListOptions: lists, Unlock: ag.UnlockKey})
 
 	err = ui.Run(ui.Config{
-		Agent:       ag,
-		StartHidden: l.hidden,
-		Send:        l.send,
-		SendPaths:   l.paths,
-		Transfers:   transfers,
-		Sent:        sent,
-		Received:    received,
-		Unsent:      kept,
-		Quitting:    gate.SetClosing,
-		Restarting:  restarting.Store,
-		Listening:   gate.SetListening,
-		Stopped:     func() { logger.Printf("retyc-desktop stopped") },
-		// The spool files a crash left hold decrypted content: once this
-		// is the only agent of the session, nothing of it is mounted, they
-		// go. A second launch never gets here.
-		BeforeStart: func() {
-			spools := paths.SpoolDirs(store.Get().Mount.SpoolDir)
-			kept.Recover(spools...)
-			purged := 0
-			for _, dir := range spools {
-				purged += settings.PurgeSpool(dir)
-			}
-			drives.ForgetSpoolDirs()
-			if purged > 0 {
-				logger.Printf("spool: %d files left by a previous run removed", purged)
-			}
-		},
+		Agent:             ag,
+		StartHidden:       l.hidden,
+		Send:              l.send,
+		SendPaths:         l.paths,
+		Transfers:         transfers,
+		Sent:              sent,
+		Received:          received,
+		Quitting:          gate.SetClosing,
+		Restarting:        restarting.Store,
+		Listening:         gate.SetListening,
+		Stopped:           func() { logger.Printf("retyc-desktop stopped") },
 		Settings:          store,
 		SetAPIURL:         backend.SetAPIURL,
 		ApplyLive:         session.ApplyLive,
 		ApplyAutostart:    applyAutostart,
 		ApplyExplorerMenu: applyExplorerMenu,
 		LogsDir:           paths.Logs(),
-		DefaultSpoolDir:   paths.Spool(),
 		WebViewDir:        paths.WebView(),
 		Logger:            ui.NewWailsLogger(logger.Writer()),
 		Logf:              logger.Printf,
@@ -303,7 +276,7 @@ func uninstall() int {
 	}
 	// The WebView2 of an agent that was just closed holds its files a moment.
 	for try := 0; ; try++ {
-		eerr := paths.Erase(cfg.Mount.SpoolDir)
+		eerr := paths.Erase()
 		if eerr == nil {
 			break
 		}

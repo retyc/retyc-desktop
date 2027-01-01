@@ -1,7 +1,6 @@
 // Package session is the Backend of the agent over the core of retyc-cli: the
-// device login, the stored login (vault), the unlock of the user's key and
-// the mount of the datarooms. It maps the errors of the core to the ones of
-// package agent.
+// device login, the stored login (vault) and the unlock of the user's key. It
+// maps the errors of the core to the ones of package agent.
 //
 // The core keeps two settings process-wide, which New sets: the token store
 // (auth.SetTokenStore, the vault) and the identity cache
@@ -33,14 +32,11 @@ import (
 	"github.com/retyc/retyc-cli/core/auth"
 	"github.com/retyc/retyc-cli/core/config"
 	"github.com/retyc/retyc-cli/core/service"
-	"github.com/retyc/retyc-cli/core/vfs"
 
 	"github.com/retyc/retyc-desktop/internal/agent"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
-	"github.com/retyc/retyc-desktop/internal/mount"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
-	"github.com/retyc/retyc-desktop/internal/unsent"
 	"github.com/retyc/retyc-desktop/internal/vault"
 )
 
@@ -57,54 +53,17 @@ type Config struct {
 	UserAgent string
 	// Vault keeps the login token and the identity.
 	Vault *vault.Vault
-	// Logf receives the messages of the session and of the mount, which
-	// carry no name (fusefs.SafeLogf is applied). nil discards them.
+	// Logf receives the messages of the session, which carry no name. nil
+	// discards them.
 	Logf func(format string, args ...any)
-	// Settings returns the settings in force, read at each mount and
-	// unmount; nil means settings.Defaults.
+	// Settings returns the settings in force; nil means settings.Defaults.
 	Settings func() settings.Config
-	// DefaultSpoolDir is the directory of the write spools when the
-	// settings leave it empty; empty means the temporary directory.
-	DefaultSpoolDir string
-	// Drives remembers the letter of the last automatic mount; nil
-	// remembers nothing.
-	Drives DriveMemory
-	// Unsent keeps the files of the drive that could not be sent; nil keeps
-	// none.
-	Unsent *unsent.Store
 	// HTTPClient talks to the identity provider and the public login
 	// configuration; nil means NewHTTPClient(UserAgent).
 	HTTPClient *http.Client
-	// NewMounter returns the mounter of a tree; nil means the mount of the
-	// platform (WinFsp on Windows).
-	NewMounter func(tree *vfs.FS, opts MountOptions) mount.Mounter
 	// PollInterval replaces the polling interval of the device login when
 	// positive (tests).
 	PollInterval time.Duration
-}
-
-// MountOptions are what a mounter takes from the settings.
-type MountOptions struct {
-	// Logf receives the messages of the filesystem (names never).
-	Logf       func(format string, args ...any)
-	ReadOnly   bool
-	LocalFiles []string
-	// FirstDrive is the letter the search for a free drive starts from
-	// ('R' or the one remembered).
-	FirstDrive byte
-	// OnAuthError is called when the mount meets a refusal of the login or
-	// a decryption failure (fusefs.Options.OnAuthError).
-	OnAuthError func()
-	// Keep keeps a file that could not be sent (fusefs.Options.Keep).
-	Keep func(unsent.File) unsent.Outcome
-}
-
-// DriveMemory remembers the letter of the last automatic mount, and the spool
-// directories chosen in the settings: a file may wait there after they change.
-type DriveMemory interface {
-	LastDrive() string
-	SetLastDrive(drive string)
-	UseSpoolDir(dir string)
 }
 
 // NewHTTPClient returns the client of the requests made outside the API
@@ -147,7 +106,6 @@ type Backend struct {
 	apiURL    string
 	oidc      *config.OIDCConfig
 	webURL    string
-	onSuspect func()
 	onAccount func(email string)
 }
 
@@ -159,22 +117,8 @@ func New(cfg Config) *Backend {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = NewHTTPClient(cfg.UserAgent)
 	}
-	if cfg.NewMounter == nil {
-		cfg.NewMounter = platformMounter
-	}
 	if cfg.Settings == nil {
 		cfg.Settings = settings.Defaults
-	}
-	// A chosen spool_dir may be shared: the mount writes in the directory of
-	// the agent in it.
-	read := cfg.Settings
-	cfg.Settings = func() settings.Config {
-		c := read()
-		if c.Mount.SpoolDir != "" {
-			c.Mount.SpoolDir = settings.PrivateSpoolDir(c.Mount.SpoolDir)
-		}
-
-		return c
 	}
 	logf := cfg.Logf
 	if logf == nil {
@@ -233,16 +177,8 @@ func apiOrigin(raw string) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-// SetOnSuspect sets the function called when the mount meets an
-// authentication or decryption error (agent.CheckSoon).
-func (b *Backend) SetOnSuspect(fn func()) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.onSuspect = fn
-}
-
 // SetOnAccount sets the function called when the e-mail of the account
-// becomes known after the agent may already be Mounted or Ready
+// becomes known after the agent may already be Ready
 // (agent.SetAccount).
 func (b *Backend) SetOnAccount(fn func(email string)) {
 	b.mu.Lock()
@@ -260,22 +196,12 @@ func (b *Backend) accountKnown(email string) {
 	}
 }
 
-// suspect calls the function of SetOnSuspect.
-func (b *Backend) suspect() {
-	b.mu.Lock()
-	fn := b.onSuspect
-	b.mu.Unlock()
-	if fn != nil {
-		fn()
-	}
-}
-
 // ApplyLive applies the settings that take effect at once: the bounds on
 // concurrent requests of the core (process-wide).
 func ApplyLive(c settings.Config) {
-	service.SetConcurrency(config.ConcurrencyConfig{
-		List: c.API.Concurrency.List, Upload: c.API.Concurrency.Upload, Download: c.API.Concurrency.Download,
-	})
+	bounds := service.Concurrency()
+	bounds.Upload, bounds.Download = c.API.Concurrency.Upload, c.API.Concurrency.Download
+	service.SetConcurrency(bounds)
 }
 
 // webPageAllowed reports whether raw may be opened in the browser: https,
@@ -391,10 +317,9 @@ func (b *Backend) newSession(oidc config.OIDCConfig, tok *oauth2.Token) *Session
 }
 
 // newClient returns a client of the API over the token source of s, with
-// the settings c (unsafe_write, retry).
+// the settings c (retry).
 func (s *Session) newClient(c settings.Config) *api.Client {
 	return api.New(s.apiURL, s.b.cfg.UserAgent, s.src, false,
-		api.WithUnsafeWrite(c.API.UnsafeWrite),
 		api.WithRetry(c.API.Retry.MaxWait.D(), c.API.Retry.MaxAttempts))
 }
 
@@ -810,14 +735,11 @@ type Session struct {
 	account string
 	// fetching is set while fetchAccount runs.
 	fetching bool
-	tree     *vfs.FS
-	mounter  mount.Mounter
 }
 
 var (
 	_ agent.Session        = (*Session)(nil)
 	_ agent.AccountSession = (*Session)(nil)
-	_ agent.BusySession    = (*Session)(nil)
 	_ transfer.Receiving   = (*Session)(nil)
 )
 
@@ -830,7 +752,7 @@ var accountRetries = []time.Duration{30 * time.Second, 2 * time.Minute}
 
 // TransferClient implements transfer.Session: a client of its own, with the
 // settings in force now (retry), where the one of the session keeps those of
-// the last mount.
+// its start.
 func (s *Session) TransferClient() *api.Client { return s.newClient(s.b.cfg.Settings()) }
 
 // Client returns the API client of the session.
@@ -909,7 +831,7 @@ func (s *Session) Unlock(ctx context.Context, passphrase []byte) error {
 		return fmt.Errorf("unlock: %w", err)
 	}
 	if storeErr != nil {
-		// The drive is mounted all the same; the passphrase will be asked
+		// The key is unlocked all the same; the passphrase will be asked
 		// again at the next start.
 		s.b.logf("session: the identity could not be stored in the vault")
 	}
@@ -931,7 +853,14 @@ func (s *Session) holds(key *api.UserKey) bool {
 	return s.identity != nil && s.key != nil && sameKey(s.key, key)
 }
 
-// forgetKey forgets the unlocked key. mu is held.
+// ForgetKey implements agent.Session.
+func (s *Session) ForgetKey() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetKey()
+}
+
+// forgetKey is ForgetKey, mu being held.
 func (s *Session) forgetKey() {
 	s.b.cache.takeBack(s.identity)
 	s.identity, s.key = nil, nil
@@ -1098,19 +1027,9 @@ func (s *Session) Revoke(ctx context.Context) error {
 	return nil
 }
 
-// Close implements agent.Session. A tree whose mount is still stopping (an
-// unmount that gave up waiting) is left open: closing it would cancel the
-// uploads in flight; the process ends with them.
+// Close implements agent.Session.
 func (s *Session) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.tree != nil {
-		if st, _ := s.mounter.State(); st == mount.Unmounting {
-			s.b.logf("session: the drive is still stopping at close")
-		} else {
-			_ = s.tree.Close()
-		}
-		s.tree, s.mounter = nil, nil
-	}
 	s.forgetKey()
 }

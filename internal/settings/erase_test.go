@@ -7,7 +7,7 @@ import (
 )
 
 func TestErase(t *testing.T) {
-	root, custom := filepath.Join(t.TempDir(), "Retyc"), t.TempDir()
+	root := filepath.Join(t.TempDir(), "Retyc")
 	p := Paths{Root: root}
 	write := func(path string) {
 		t.Helper()
@@ -20,18 +20,15 @@ func TestErase(t *testing.T) {
 	}
 	gone := []string{
 		filepath.Join(p.Vault(), "token.sealed"), filepath.Join(p.Vault(), "identity.sealed"),
-		filepath.Join(p.Vault(), ".token.sealed-1"), filepath.Join(p.Spool(), "retyc-spool-1"),
+		filepath.Join(p.Vault(), ".token.sealed-1"),
 		filepath.Join(p.WebView(), "EBWebView", "Cookies"), filepath.Join(p.Logs(), "agent.log"),
-		p.State(), p.LegacyConfig() + ".old", filepath.Join(PrivateSpoolDir(custom), "retyc-spool-2"),
+		p.LegacyConfig() + ".old",
 	}
-	kept := []string{
-		p.Config(), filepath.Join(custom, "mine.txt"),
-		filepath.Join(custom, "retyc-spool-3"), // of a retyc-cli
-	}
+	kept := []string{p.Config()}
 	for _, path := range append(append([]string{}, gone...), kept...) {
 		write(path)
 	}
-	if err := p.Erase(custom); err != nil {
+	if err := p.Erase(); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range gone {
@@ -50,7 +47,7 @@ func TestErase(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := p.Erase(""); err != nil {
+		if err := p.Erase(); err != nil {
 			t.Fatal(err)
 		}
 	}

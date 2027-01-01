@@ -25,13 +25,9 @@ var french = regexp.MustCompile(`(?i)[àâçéèêëîïôûùœæ«»]|(?:^|[^\
 // allowed are the literals in French out of a text of this package.
 var allowed = map[string]bool{
 	// dateText, for French only.
-	"janvier": true, "février": true, "août": true, "décembre": true, " à ": true, "1er": true,
+	"janvier": true, "février": true, "août": true, "décembre": true, "1er": true,
+	" à ": true, //nolint:gocritic // mapKey: the spaces are of the text
 	"AUX": true, // a device of Windows
-	// The arguments of UnsentNotice's own count, with their English beside.
-	"n'a pas pu être envoyé.": true, "n'ont pas pu être envoyés.": true,
-	"n'a pu être ni envoyé, ni copié.": true, "n'ont pu être ni envoyés, ni copiés.": true,
-	"n'a pu être ni envoyé, ni gardé.": true, "n'ont pu être ni envoyés, ni gardés.": true,
-	"n'a pas pu être redimensionné.": true, "n'ont pas pu être redimensionnés.": true,
 }
 
 // same are the texts that are rightly the same in both languages.

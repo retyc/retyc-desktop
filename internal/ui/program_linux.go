@@ -48,7 +48,7 @@ func (a *App) watchProgram() {
 					a.cfg.Logf("ui: the program was removed: quitting")
 					a.notifier.notify(RemovedNotice.String())
 				}
-				a.quitAgent(false)
+				a.quitAgent()
 			}
 		}
 	}

@@ -180,9 +180,6 @@ func (a *App) guardWebview(*application.Options) {}
 // discard forgets a window that could not be made. Main thread.
 func (a *App) discard(w *window) { a.app.Window.Remove(w.ID()) }
 
-// openDrive does nothing: there is no drive on Linux.
-func (a *App) openDrive() {}
-
 // explore opens the file manager on dir.
 func (a *App) explore(dir string) {
 	if err := xdg.OpenFolder(dir); err != nil {
@@ -219,7 +216,3 @@ func downloadsDir() string {
 
 // homeDir returns the home directory of the user, "" when unknown.
 func homeDir() string { return xdg.Home() }
-
-// driveInUse reports whether a volume uses the letter of a drive: Linux has
-// none.
-func driveInUse(string) bool { return false }

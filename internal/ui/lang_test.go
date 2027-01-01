@@ -12,7 +12,6 @@ import (
 	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/settings"
 	"github.com/retyc/retyc-desktop/internal/transfer"
-	"github.com/retyc/retyc-desktop/internal/unsent"
 )
 
 // TestMain runs the tests in French: the ones about English say so.
@@ -68,11 +67,6 @@ func TestEnglishFormats(t *testing.T) {
 			t.Errorf("download = %q, want %q", got, tt.want)
 		}
 	}
-	for n, want := range map[int]string{1: "One file could not be sent.", 3: "3 files could not be sent."} {
-		if got := UnsentNotice(unsent.Batch{Saved: n}); !strings.HasPrefix(got, want) || !strings.Contains(got, `"Unsent"`) {
-			t.Errorf("UnsentNotice(%d) = %q", n, got)
-		}
-	}
 }
 
 func TestFrenchFormats(t *testing.T) {
@@ -122,21 +116,15 @@ func statuses() []agent.Status {
 	for p := range problemTexts {
 		problems = append(problems, p)
 	}
-	for _, noMount := range []bool{false, true} {
-		for _, state := range []agent.State{
-			agent.Disconnected, agent.Locked, agent.Mounted, agent.Ready, agent.Offline, agent.Error,
-		} {
-			for _, p := range problems {
-				all = append(all, agent.Status{State: state, Problem: p, NoMount: noMount, Account: "a@x.test", WebURL: "u"})
-			}
-			all = append(all, agent.Status{
-				State: state, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginDenied, NoMount: noMount,
-			})
-			for _, a := range []agent.Activity{
-				agent.WaitingLogin, agent.Starting, agent.Unlocking, agent.Mounting, agent.Unmounting,
-			} {
-				all = append(all, agent.Status{State: state, Activity: a, NoMount: noMount})
-			}
+	for _, state := range []agent.State{agent.Disconnected, agent.Ready, agent.Offline, agent.Error} {
+		for _, p := range problems {
+			all = append(all, agent.Status{State: state, Problem: p, Account: "a@x.test", WebURL: "u"})
+		}
+		all = append(all, agent.Status{
+			State: state, Problem: agent.ProblemOtherKeyring, LoginProblem: agent.ProblemLoginDenied,
+		})
+		for _, a := range []agent.Activity{agent.WaitingLogin, agent.Starting} {
+			all = append(all, agent.Status{State: state, Activity: a})
 		}
 	}
 
@@ -270,14 +258,12 @@ func everyText() []string {
 		}
 	}
 	overlays := []Overlay{
-		NoOverlay, ConfirmLogout, BusyLogout, SettingsOverlay, BusyRemount, BusyQuit, TransferOverlay, ConfirmQuitTransfer,
+		NoOverlay, ConfirmLogout, SettingsOverlay, TransferOverlay, ConfirmQuitTransfer,
 		QuitUncleaned, LogoutUncleaned, ConfirmQuit, TransfersOverlay,
-		BusyLogout | OverlayLocal, BusyRemount | OverlayLocal, BusyQuit | OverlayLocal,
 	}
 	for _, st := range statuses() {
 		for _, overlay := range overlays {
-			v := WithDownload(DescribeWindow(st, overlay, transfer.Snapshot{}, NothingCopied), overlay, true)
-			add(v, WithUnsent(v, overlay, unsent.State{Files: true}), WithUnsent(v, overlay, unsent.State{Files: true, Held: 1}))
+			add(WithDownload(DescribeWindow(st, overlay, transfer.Snapshot{}, NothingCopied), overlay, true))
 		}
 		add(Tooltip(st), AttentionNotice(st), MenuEntries(st, transfer.Snapshot{}))
 	}
@@ -287,29 +273,24 @@ func everyText() []string {
 				add(DescribeWindow(readyStatus, overlay, tr, copied))
 			}
 		}
-		add(ConfirmReloginText(readyStatus, tr), ConfirmReloginText(agent.Status{}, tr), MenuEntries(readyStatus, tr),
+		add(ConfirmReloginText(tr), MenuEntries(readyStatus, tr),
 			DescribeWindow(agent.Status{State: agent.Disconnected}, TransferOverlay, tr, NothingCopied))
 	}
 	now := time.Now()
 	add(sentViews(now), receivedViews(now))
 
-	form := NewSettingsForm(settings.Defaults(), "spool")
+	form := NewSettingsForm(settings.Defaults())
 	form.Defaults = nil
-	add(form, form.WithoutMount())
+	add(form)
 	for _, k := range []settings.ErrorKind{
-		settings.ErrRange, settings.ErrNotNumber, settings.ErrDurationMin, settings.ErrDurationZero,
-		settings.ErrDurationSpan, settings.ErrNotDuration, settings.ErrURL, settings.ErrPatternBroad, settings.ErrPattern,
-		settings.ErrDrive, settings.ErrPath, "?",
+		settings.ErrRange, settings.ErrNotNumber, settings.ErrDurationSpan, settings.ErrNotDuration, settings.ErrURL, "?",
 	} {
-		add(fieldErrorText(settings.FieldError{Kind: k, Min: "1", Max: "2", Value: "v"}))
-	}
-	for _, n := range []int{1, 2} {
-		add(UnsentNotice(unsent.Batch{Saved: n, Held: n, Exposed: n, Unchanged: n}))
+		add(fieldErrorText(settings.FieldError{Kind: k, Min: "1", Max: "2"}))
 	}
 	for _, e := range []transfer.Event{transfer.Succeeded, transfer.Failed, transfer.Interrupted} {
 		add(TransferNotice(e, false), DownloadNotice(e, false))
 	}
-	add(MountedNotice("R:"), ReadyNotice.String(), DriveTaken("R:"))
+	add(ReadyNotice.String())
 
 	return out
 }
@@ -345,11 +326,11 @@ func TestEveryScreenInBothLanguages(t *testing.T) {
 	}
 }
 
-// TestEnglishWithoutTheDrive is TestNoMountTextsNameNoDrive in English.
+// TestEnglishWithoutTheDrive is TestTextsNameNoDrive in English.
 func TestEnglishWithoutTheDrive(t *testing.T) {
 	inEnglish(t)
-	TestNoMountTextsNameNoDrive(t)
-	for _, f := range NewSettingsForm(settings.Defaults(), "").WithoutMount().Fields {
+	TestTextsNameNoDrive(t)
+	for _, f := range NewSettingsForm(settings.Defaults()).Fields {
 		if low := strings.ToLower(f.Label + f.Hint); strings.Contains(low, "drive") || strings.Contains(low, "passphrase") {
 			t.Errorf("field %s: %q, %q", f.Key, f.Label, f.Hint)
 		}

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -16,9 +15,6 @@ const (
 	KindBool     FieldKind = "bool"
 	KindNumber   FieldKind = "number"
 	KindDuration FieldKind = "duration"
-	KindDrive    FieldKind = "drive"
-	KindPath     FieldKind = "path"
-	KindList     FieldKind = "list"
 	KindURL      FieldKind = "url"
 )
 
@@ -29,13 +25,8 @@ type FieldSpec struct {
 	Kind    FieldKind `json:"kind"`
 	Label   string    `json:"label"`
 	Hint    string    `json:"hint,omitempty"`
-	// Warning is shown while a boolean is on.
-	Warning     string `json:"warning,omitempty"`
-	Placeholder string `json:"placeholder,omitempty"`
-	Min         int    `json:"min,omitempty"`
-	Max         int    `json:"max,omitempty"`
-	// mountOnly: the setting only concerns the drive (WithoutMount).
-	mountOnly bool
+	Min     int       `json:"min,omitempty"`
+	Max     int       `json:"max,omitempty"`
 	// windowsOnly: the setting only exists on Windows (ForOS).
 	windowsOnly bool
 }
@@ -59,8 +50,7 @@ type SettingsForm struct {
 
 // FormLabels are the texts of the settings screen that are not of a field.
 type FormLabels struct {
-	Title, Save, Cancel, Defaults, Browse, AddPattern, Remove, OpenLogs, Remount string
-	Later, ConfirmRelogin, DriveAuto, Default                                    string
+	Title, Save, Cancel, Defaults, OpenLogs, ConfirmRelogin, Default string
 }
 
 // SaveResult is the outcome of a save of the settings screen.
@@ -73,9 +63,6 @@ type SaveResult struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Saved: the settings are saved and in force.
 	Saved bool `json:"saved"`
-	// Notice says what the save did; Remount offers to mount again now.
-	Notice  string `json:"notice,omitempty"`
-	Remount bool   `json:"remount"`
 	// Error is a failure of the save itself.
 	Error string `json:"error,omitempty"`
 }
@@ -84,28 +71,14 @@ type SaveResult struct {
 func FormValues(c settings.Config) map[string]string {
 	b := strconv.FormatBool
 	i := strconv.Itoa
-	drive := c.Desktop.Drive
-	if d, err := settings.ParseDrive(drive); err == nil && d == "" {
-		drive = settings.DriveAuto
-	}
 
 	return map[string]string{
 		"desktop.autostart":        b(c.Desktop.Autostart),
 		"desktop.explorer_menu":    b(c.Desktop.ExplorerMenu),
-		"desktop.drive":            drive,
-		"mount.read_only":          b(c.Mount.ReadOnly),
-		"api.concurrency.list":     i(c.API.Concurrency.List),
 		"api.concurrency.upload":   i(c.API.Concurrency.Upload),
 		"api.concurrency.download": i(c.API.Concurrency.Download),
 		"api.retry.max_wait":       c.API.Retry.MaxWait.String(),
 		"api.retry.max_attempts":   i(c.API.Retry.MaxAttempts),
-		"api.unsafe_write":         b(c.API.UnsafeWrite),
-		"cache.ttl":                c.Cache.TTL.String(),
-		"cache.max_stale":          c.Cache.MaxStale.String(),
-		"cache.negative_ttl":       c.Cache.NegativeTTL.String(),
-		"mount.spool_dir":          c.Mount.SpoolDir,
-		"mount.drain_timeout":      c.Mount.DrainTimeout.String(),
-		"mount.local_files":        strings.Join(c.Mount.LocalFiles, "\n"),
 		"api.base_url":             c.API.BaseURL,
 	}
 }
@@ -161,26 +134,10 @@ func ParseForm(base settings.Config, values map[string]string) (settings.Config,
 	p := &formParser{values: values, errs: map[string]string{}}
 	p.boolean("desktop.autostart", &c.Desktop.Autostart)
 	p.boolean("desktop.explorer_menu", &c.Desktop.ExplorerMenu)
-	if _, ok := values["desktop.drive"]; ok {
-		c.Desktop.Drive = p.text("desktop.drive")
-	}
-	p.boolean("mount.read_only", &c.Mount.ReadOnly)
-	p.number("api.concurrency.list", &c.API.Concurrency.List)
 	p.number("api.concurrency.upload", &c.API.Concurrency.Upload)
 	p.number("api.concurrency.download", &c.API.Concurrency.Download)
 	p.duration("api.retry.max_wait", &c.API.Retry.MaxWait)
 	p.number("api.retry.max_attempts", &c.API.Retry.MaxAttempts)
-	p.boolean("api.unsafe_write", &c.API.UnsafeWrite)
-	p.duration("cache.ttl", &c.Cache.TTL)
-	p.duration("cache.max_stale", &c.Cache.MaxStale)
-	p.duration("cache.negative_ttl", &c.Cache.NegativeTTL)
-	if _, ok := values["mount.spool_dir"]; ok {
-		c.Mount.SpoolDir = p.text("mount.spool_dir")
-	}
-	p.duration("mount.drain_timeout", &c.Mount.DrainTimeout)
-	if v, ok := values["mount.local_files"]; ok {
-		c.Mount.LocalFiles = strings.Split(v, "\n")
-	}
 	if _, ok := values["api.base_url"]; ok {
 		c.API.BaseURL = p.text("api.base_url")
 	}
@@ -198,8 +155,6 @@ func ParseForm(base settings.Config, values map[string]string) (settings.Config,
 type Change struct {
 	// Relogin: the API changes, which logs out.
 	Relogin bool
-	// Remount: a setting read at the mount changed.
-	Remount bool
 	// Autostart: the launch at session start changed.
 	Autostart bool
 	// ExplorerMenu: the item of the menu of Explorer is added or removed.
@@ -209,16 +164,9 @@ type Change struct {
 // Changes compares the settings in force with the ones saved.
 func Changes(old, c settings.Config) Change {
 	o, n := old.Normalized(), c.Normalized()
-	mountOf := func(c settings.Config) any {
-		return []any{
-			c.API.UnsafeWrite, c.API.Retry, c.API.Concurrency.List, c.API.Concurrency.Upload,
-			c.Cache, c.Mount.ReadOnly, c.Mount.LocalFiles, c.Mount.SpoolDir, c.Desktop.Drive,
-		}
-	}
 
 	return Change{
 		Relogin:   o.API.BaseURL != n.API.BaseURL,
-		Remount:   !reflect.DeepEqual(mountOf(o), mountOf(n)),
 		Autostart: o.Desktop.Autostart != n.Desktop.Autostart,
 
 		ExplorerMenu: o.Desktop.ExplorerMenu != n.Desktop.ExplorerMenu,
@@ -226,42 +174,25 @@ func Changes(old, c settings.Config) Change {
 }
 
 // NewSettingsForm returns the form of c.
-func NewSettingsForm(c settings.Config, defaultSpool string) SettingsForm {
+func NewSettingsForm(c settings.Config) SettingsForm {
 	return SettingsForm{
 		Sections: settingsSections(),
-		Fields:   settingsFields(defaultSpool),
+		Fields:   settingsFields(),
 		Values:   FormValues(c),
 		Defaults: FormValues(settings.Defaults()),
 		Labels:   settingsLabels(),
 	}
 }
 
-// WithoutMount returns the form without what only concerns the drive: the
-// fields, their values, and the sections left empty. ParseForm keeps the
-// settings the form leaves out.
-func (f SettingsForm) WithoutMount() SettingsForm {
-	return f.keep(func(field *FieldSpec) bool {
-		if field.Key == "api.base_url" {
-			field.Hint = hintAPINoMount.String()
-		}
-
-		return !field.mountOnly
-	})
-}
-
-// ForOS returns the form without what the system goos does not have.
+// ForOS returns the form without what the system goos does not have: the fields,
+// their values, and the sections left empty. ParseForm keeps the settings the
+// form leaves out.
 func (f SettingsForm) ForOS(goos string) SettingsForm {
-	return f.keep(func(field *FieldSpec) bool { return goos == "windows" || !field.windowsOnly })
-}
-
-// keep returns the form with the fields that wanted accepts, which may change
-// them, their values, and the sections that still have one.
-func (f SettingsForm) keep(wanted func(*FieldSpec) bool) SettingsForm {
 	fields := make([]FieldSpec, 0, len(f.Fields))
 	values, defaults := map[string]string{}, map[string]string{}
 	used := map[string]bool{}
 	for _, field := range f.Fields {
-		if !wanted(&field) {
+		if field.windowsOnly && goos != "windows" {
 			continue
 		}
 		fields = append(fields, field)

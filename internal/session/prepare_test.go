@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -58,7 +57,7 @@ func TestPrepareKeepsThenWipesTheIdentity(t *testing.T) {
 		t.Fatalf("the stored identity was not kept: %v", err)
 	}
 	if s.identity != nil || s.key == nil || s.key.Secret != "" {
-		t.Fatal("the identity stays in memory without the drive")
+		t.Fatal("the identity stays in memory")
 	}
 
 	// Changed while the agent runs, then while it does not.
@@ -94,20 +93,19 @@ func TestPrepareUnreadableIdentity(t *testing.T) {
 	}
 }
 
-// TestAgentWithoutMount runs the agent without the drive over the real
-// session: Ready after the login, the key changed, a new start.
-func TestAgentWithoutMount(t *testing.T) {
+// TestAgentFollowsTheKey runs the agent over the real session: Ready after the login, the key changed, a new start.
+func TestAgentFollowsTheKey(t *testing.T) {
 	idp := newFakeIDP(t)
 	e := newEnv(t, idp, nil)
 	if err := e.login(t).Unlock(ctx(t), []byte(passphrase)); err != nil {
 		t.Fatal(err)
 	}
 	a := agent.New(e.backend, agent.Options{
-		NoMount: true, CheckInterval: 20 * time.Millisecond, WatchInterval: 2 * time.Millisecond,
+		CheckInterval: 20 * time.Millisecond, TickInterval: 2 * time.Millisecond,
 	})
-	defer func() { _ = a.Close(context.Background()) }()
+	defer a.Close()
 	a.Start()
-	if st := a.Status(); st.State != agent.Ready || st.Drive != "" {
+	if st := a.Status(); st.State != agent.Ready {
 		t.Fatalf("status = %+v", st)
 	}
 	idp.setPassphrase("new passphrase")
@@ -123,11 +121,6 @@ func TestAgentWithoutMount(t *testing.T) {
 	}
 	if st := a.Status(); st.State != agent.Ready || st.Problem != agent.NoProblem {
 		t.Fatalf("after the key changed: %+v", st)
-	}
-	e.mounter.mu.Lock()
-	defer e.mounter.mu.Unlock()
-	if e.mounter.mounted {
-		t.Fatal("a drive was mounted")
 	}
 }
 
