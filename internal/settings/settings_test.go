@@ -27,7 +27,7 @@ func TestLoadMissingGivesDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, Defaults()) {
 		t.Fatalf("Load = %+v", c)
 	}
-	if c.API.BaseURL != buildinfo.ProdAPIBaseURL || !c.Desktop.Autostart {
+	if c.API.BaseURL != buildinfo.ProdAPIBaseURL || !c.Desktop.Autostart || !c.Desktop.UpdateCheck {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if errs := Defaults().Validate(); len(errs) != 0 {
@@ -139,7 +139,7 @@ func TestDurationString(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	p := Paths{Root: filepath.Join("x", "Retyc")}
-	for _, got := range []string{p.Config(), p.Vault(), p.Logs(), p.WebView()} {
+	for _, got := range []string{p.Config(), p.Vault(), p.Logs(), p.WebView(), p.Update()} {
 		if filepath.Dir(got) != p.Root {
 			t.Fatalf("%s is not under %s", got, p.Root)
 		}

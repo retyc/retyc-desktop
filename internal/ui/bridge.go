@@ -210,4 +210,7 @@ func (a *App) applySaved(ch Change, c settings.Config) {
 			a.cfg.Logf("ui: explorer menu: %v", err)
 		}
 	}
+	if ch.UpdateCheck {
+		a.cfg.Updates.Wake()
+	}
 }

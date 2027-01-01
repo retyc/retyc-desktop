@@ -57,6 +57,8 @@ const (
 	// ActShowState leaves the screen for the one of the state of the agent, as
 	// MenuIDShow does. Only a window without a tray icon has it.
 	ActShowState = "show-state"
+	// ActUpdate opens the page to download the newer release from.
+	ActUpdate = "update"
 )
 
 // ActionMenuID returns the menu item an action of the window does the same
@@ -80,6 +82,8 @@ func ActionMenuID(id string) (string, bool) {
 		return MenuIDOpenRetyc, true
 	case ActShowState:
 		return MenuIDShow, true
+	case ActUpdate:
+		return MenuIDUpdate, true
 	}
 
 	return "", false
@@ -158,6 +162,7 @@ var (
 	txtOpenWeb       = lang.T("Ouvrir l'application web", "Open the web app")
 	txtClose         = lang.T("Fermer", "Close")
 	txtLogout        = lang.T("Se déconnecter", "Log out")
+	txtGetLatest     = lang.T("Télécharger la dernière version", "Download the latest version")
 )
 
 // The items of the menu of the notification area icon.
@@ -368,6 +373,28 @@ func WithRestart(v View) View {
 	return v
 }
 
+// UpdateNotice is the notification of a newer release.
+func UpdateNotice(version string) string {
+	return lang.Say("Retyc "+version+" est disponible.", "Retyc "+version+" is available.")
+}
+
+// updateLabel names the download of the newer release.
+func updateLabel(version string) string {
+	return lang.Say("Télécharger la version "+version, "Download version "+version)
+}
+
+// WithUpdate offers, on the screens of the agent at rest, to download the newer
+// release version, "" for none.
+func WithUpdate(v View, version string) View {
+	if version == "" || (v.Screen != "status" && v.Screen != "welcome") ||
+		slices.ContainsFunc(v.Buttons, func(b Button) bool { return b.ID == ActUpdate }) {
+		return v
+	}
+	v.Buttons = append(slices.Clone(v.Buttons), Button{ActUpdate, updateLabel(version), false})
+
+	return v
+}
+
 // outOfTray adds the settings, the transfers, the logout and the exit to a
 // screen of the state of the agent.
 func outOfTray(v *View, st agent.Status) {
@@ -471,6 +498,9 @@ func describeDisconnected(st agent.Status) View {
 		title, msg := problemText(st.Problem)
 		v.Tone, v.Title, v.Message = "warning", title, msg
 	}
+	if st.Problem == agent.ProblemUpgrade {
+		v.Buttons = append(v.Buttons, Button{ActUpdate, txtGetLatest.String(), false})
+	}
 
 	return v
 }
@@ -485,7 +515,8 @@ func describeError(st agent.Status) View {
 
 		return v
 	case agent.ProblemUpgrade:
-		v := message("error", st.Problem, ActClose, txtClose.String())
+		v := message("error", st.Problem, ActUpdate, txtGetLatest.String())
+		v.Buttons = append(v.Buttons, Button{ActClose, txtClose.String(), false})
 
 		return v
 	case agent.ProblemOtherKeyring:
@@ -654,6 +685,12 @@ func settingsFields() []FieldSpec {
 			Label: txtAutostart.String(),
 		},
 		{
+			Key: "desktop.update_check", Section: "general", Kind: KindBool,
+			Label: lang.Say("Vérifier les mises à jour", "Check for updates"),
+			Hint: lang.Say("Une fois par jour, auprès de GitHub. Rien n'est installé sans vous.",
+				"Once a day, from GitHub. Nothing is installed without you."),
+		},
+		{
 			windowsOnly: true,
 			Key:         "desktop.explorer_menu", Section: "general", Kind: KindBool,
 			Label: lang.Say("« Envoyer avec Retyc » dans le menu de l'Explorateur",
@@ -789,10 +826,12 @@ const (
 	MenuIDSettings  = "settings"
 	MenuIDLogout    = "logout"
 	MenuIDQuit      = "quit"
+	MenuIDUpdate    = "update"
 )
 
-// MenuEntries returns the menu of the icon for st and the transfer.
-func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
+// MenuEntries returns the menu of the icon for st, the transfer and the newer
+// release available, "" for none.
+func MenuEntries(st agent.Status, tr transfer.Snapshot, update string) []MenuEntry {
 	show := ShowLabel(st)
 
 	return []MenuEntry{
@@ -803,6 +842,7 @@ func MenuEntries(st agent.Status, tr transfer.Snapshot) []MenuEntry {
 		{ID: MenuIDSent, Label: MenuSent.String(), Enabled: true},
 		{ID: MenuIDOpenRetyc, Label: MenuOpenRetyc.String(), Enabled: true},
 		{ID: MenuIDShow, Label: show, Enabled: true, Hidden: show == ""},
+		{ID: MenuIDUpdate, Label: updateLabel(update), Enabled: true, Hidden: update == ""},
 		{ID: MenuIDSettings, Label: MenuSettings.String(), Enabled: true},
 		{
 			ID: MenuIDLogout, Label: MenuLogout.String(),

@@ -47,6 +47,9 @@ func (p Paths) Lock() string { return filepath.Join(p.Root, "agent.lock") }
 // Vault is the directory of the sealed secrets.
 func (p Paths) Vault() string { return filepath.Join(p.Root, "vault") }
 
+// Update is the file that remembers the release the user was told of.
+func (p Paths) Update() string { return filepath.Join(p.Root, "update.json") }
+
 // Logs is the directory of the log files.
 func (p Paths) Logs() string { return filepath.Join(p.Root, "logs") }
 

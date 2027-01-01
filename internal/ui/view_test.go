@@ -140,7 +140,7 @@ func TestNeedsWindow(t *testing.T) {
 func TestMenuEntries(t *testing.T) {
 	byID := func(st agent.Status) map[string]MenuEntry {
 		m := map[string]MenuEntry{}
-		for _, e := range MenuEntries(st, transfer.Snapshot{}) {
+		for _, e := range MenuEntries(st, transfer.Snapshot{}, "") {
 			if !e.Separator {
 				m[e.ID] = e
 			}
@@ -166,7 +166,7 @@ func TestMenuEntries(t *testing.T) {
 func TestActionMenuID(t *testing.T) {
 	for act, want := range map[string]string{
 		ActSettings: MenuIDSettings, ActLogout: MenuIDLogout, ActQuit: MenuIDQuit, ActOpenRetyc: MenuIDOpenRetyc,
-		ActTransfer: MenuIDTransfer, ActSent: MenuIDSent, ActReceived: MenuIDReceived,
+		ActTransfer: MenuIDTransfer, ActSent: MenuIDSent, ActReceived: MenuIDReceived, ActUpdate: MenuIDUpdate,
 	} {
 		if got, ok := ActionMenuID(act); !ok || got != want {
 			t.Errorf("ActionMenuID(%q) = %q, %t; want %q", act, got, ok, want)

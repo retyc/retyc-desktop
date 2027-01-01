@@ -151,7 +151,7 @@ func (a *App) trayMenu(hwnd uintptr, x, y int32) {
 	}
 	defer func() { _, _, err := procDestroyMenu.Call(h); _ = err }()
 	ids := map[uintptr]string{}
-	for i, e := range MenuEntries(a.cfg.Agent.Status(), a.cfg.Transfers.Snapshot()) {
+	for i, e := range MenuEntries(a.cfg.Agent.Status(), a.cfg.Transfers.Snapshot(), a.cfg.Updates.Latest()) {
 		switch {
 		case e.Hidden:
 			continue
