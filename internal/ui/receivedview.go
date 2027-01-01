@@ -28,13 +28,11 @@ const MenuIDReceived = "received"
 // MenuReceived is its label.
 var MenuReceived = lang.T("Transferts reçus", "Received transfers")
 
-// Action IDs of the received transfers. ActReceivedOpen comes with the ID of
-// its transfer (Bridge.OpenReceived).
+// Action IDs of the received transfers.
 const (
 	ActReceived        = "received"
 	ActReceivedRetry   = "received-retry"
 	ActReceivedMore    = "received-more"
-	ActReceivedOpen    = "received-open"
 	ActReceivedReopen  = "received-reopen"
 	ActReceivedBack    = "received-back"
 	ActDownload        = "download"

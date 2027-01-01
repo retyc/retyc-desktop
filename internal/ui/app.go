@@ -1,5 +1,3 @@
-//go:build windows || darwin || linux
-
 package ui
 
 import (
@@ -356,9 +354,12 @@ func (a *App) onTransfer(e transfer.Event) {
 	if e != transfer.Progressed {
 		application.InvokeAsync(a.refresh)
 	} else if onScreen {
-		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+		application.InvokeAsync(a.emitView)
 	}
 }
+
+// emitView sends the view to the page, without resizing the window. Main thread.
+func (a *App) emitView() { a.app.Event.Emit(viewEvent, a.view()) }
 
 // loadScreen reads what the screen o needs from the server, once logged in.
 func (a *App) loadScreen(o Overlay) {
@@ -379,7 +380,7 @@ func (a *App) onSent() {
 	onScreen := a.shown && a.overlay == SentOverlay
 	a.mu.Unlock()
 	if onScreen && !a.quitting.Load() {
-		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+		application.InvokeAsync(a.emitView)
 	}
 }
 
@@ -400,7 +401,7 @@ func (a *App) onReceived(e transfer.Event) {
 	switch {
 	case !shown, e == transfer.Progressed && !onScreen:
 	case e == transfer.Progressed:
-		application.InvokeAsync(func() { a.app.Event.Emit(viewEvent, a.view()) })
+		application.InvokeAsync(a.emitView)
 	default:
 		application.InvokeAsync(a.refresh) // the unlock screen has another size
 	}
@@ -671,22 +672,28 @@ func (a *App) closeOverlay() {
 	a.setOverlay(next)
 }
 
+// stopToLeave cancels the transfer being sent, if any, and reports whether the
+// agent may log out or quit now. When the cancellation is not over, it shows
+// uncleaned, which asks.
+func (a *App) stopToLeave(uncleaned Overlay) bool {
+	if !a.sending() {
+		return true
+	}
+	a.setOverlay(TransferOverlay)
+	result := a.stopSending()
+	if result == transfer.StillStopping {
+		a.setOverlay(uncleaned)
+	}
+
+	return result == transfer.Stopped
+}
+
 // logout logs out, once the transfer being sent is cancelled (the user agreed to
 // it, ConfirmLogout says it).
 func (a *App) logout() {
-	if a.sending() {
-		a.setOverlay(TransferOverlay)
-		switch a.stopSending() {
-		case transfer.AlreadySent:
-			return
-		case transfer.StillStopping:
-			a.setOverlay(LogoutUncleaned)
-
-			return
-		case transfer.Stopped:
-		}
+	if a.stopToLeave(LogoutUncleaned) {
+		a.logoutAgent()
 	}
-	a.logoutAgent()
 }
 
 // logoutAgent is logout once no transfer is to be waited for.
@@ -729,19 +736,9 @@ func (a *App) asksAboutTransfers() bool {
 
 // quitConfirmed quits, once the user agreed to it and to what the transfer loses.
 func (a *App) quitConfirmed() {
-	if a.sending() {
-		a.setOverlay(TransferOverlay)
-		switch a.stopSending() {
-		case transfer.AlreadySent:
-			return
-		case transfer.StillStopping:
-			a.setOverlay(QuitUncleaned)
-
-			return
-		case transfer.Stopped:
-		}
+	if a.stopToLeave(QuitUncleaned) {
+		a.quitAgent()
 	}
-	a.quitAgent()
 }
 
 // quitAgent is quit once no transfer is to be waited for.

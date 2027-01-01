@@ -86,27 +86,16 @@ func TestTokenOfAnotherIssuer(t *testing.T) {
 	}
 }
 
-// A login stored before its API was recorded serves the production API only.
+// A login stored without its API is served to none, production included.
 func TestTokenWithoutOrigin(t *testing.T) {
-	for api, adopted := range map[string]bool{
-		"https://api.retyc.com/":  true,
-		"https://api.evil.test":   false,
-		"http://api.retyc.com":    false,
-		"https://api.retyc.com:1": false,
-	} {
+	for _, api := range []string{"https://api.retyc.com/", "https://api.evil.test"} {
 		v := vault.New(filepath.Join(t.TempDir(), "vault"), newSealer(t))
 		if err := v.SaveToken(&oauth2.Token{RefreshToken: refreshToken}); err != nil {
 			t.Fatal(err)
 		}
 		New(Config{APIURL: api, Vault: v})
-		tok, err := v.LoadToken()
-		if adopted && (err != nil || tok.RefreshToken != refreshToken) || !adopted && !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s: LoadToken = %v, want adopted: %t", api, err, adopted)
-		}
-		// Bound from then on.
-		New(Config{APIURL: "https://api.evil.test", Vault: v})
 		if _, err := v.LoadToken(); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s: then served to another API: %v", api, err)
+			t.Errorf("%s: LoadToken = %v, want no login", api, err)
 		}
 	}
 }

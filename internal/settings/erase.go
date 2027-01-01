@@ -17,9 +17,7 @@ import (
 func (p Paths) Erase() error {
 	var errs []error
 	// The secrets first: the rest may be held by a process about to end.
-	paths := slices.Concat([]string{
-		p.Vault(), p.WebView(), p.Logs(), p.LegacyConfig(), p.LegacyConfig() + ".old",
-	}, p.Extra)
+	paths := slices.Concat([]string{p.Vault(), p.WebView(), p.Logs()}, p.Extra)
 	for _, path := range paths {
 		if err := os.RemoveAll(path); err != nil {
 			errs = append(errs, fmt.Errorf("removing %s: %w", filepath.Base(path), pathless(err)))

@@ -50,7 +50,7 @@ type SettingsForm struct {
 
 // FormLabels are the texts of the settings screen that are not of a field.
 type FormLabels struct {
-	Title, Save, Cancel, Defaults, OpenLogs, ConfirmRelogin, Default string
+	Title, Save, Cancel, Defaults, OpenLogs, ConfirmRelogin string
 }
 
 // SaveResult is the outcome of a save of the settings screen.
@@ -184,28 +184,19 @@ func NewSettingsForm(c settings.Config) SettingsForm {
 	}
 }
 
-// ForOS returns the form without what the system goos does not have: the fields,
-// their values, and the sections left empty. ParseForm keeps the settings the
-// form leaves out.
+// ForOS returns the form without what the system goos does not have: the fields
+// and their values. ParseForm keeps the settings the form leaves out.
 func (f SettingsForm) ForOS(goos string) SettingsForm {
 	fields := make([]FieldSpec, 0, len(f.Fields))
 	values, defaults := map[string]string{}, map[string]string{}
-	used := map[string]bool{}
 	for _, field := range f.Fields {
 		if field.windowsOnly && goos != "windows" {
 			continue
 		}
 		fields = append(fields, field)
 		values[field.Key], defaults[field.Key] = f.Values[field.Key], f.Defaults[field.Key]
-		used[field.Section] = true
 	}
-	sections := make([]SectionSpec, 0, len(f.Sections))
-	for _, section := range f.Sections {
-		if used[section.ID] {
-			sections = append(sections, section)
-		}
-	}
-	f.Sections, f.Fields, f.Values, f.Defaults = sections, fields, values, defaults
+	f.Fields, f.Values, f.Defaults = fields, values, defaults
 
 	return f
 }

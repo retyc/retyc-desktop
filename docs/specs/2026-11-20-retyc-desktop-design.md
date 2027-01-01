@@ -306,9 +306,8 @@ Une passphrase fausse laisse cet écran en place avec un message clair
   peut rester valide côté serveur jusqu'à son expiration : l'application web ne permet
   pas de la fermer **[décidé, 2026-12-31]**.
 - Le jeton est lié à l'origine de l'API et au fournisseur d'identité : si l'un des deux
-  change, il est effacé sans être envoyé et l'utilisateur se reconnecte. Un jeton d'une
-  version antérieure n'est accepté que pour l'API de production. Le fournisseur
-  d'identité n'est appelé qu'en https (http sur la machine locale seulement),
+  change, il est effacé sans être envoyé et l'utilisateur se reconnecte. Un jeton sans
+  origine enregistrée est effacé lui aussi. Le fournisseur d'identité n'est appelé qu'en https (http sur la machine locale seulement),
   redirections comprises.
 - TPM effacé ou remplacé : les secrets sont perdus, l'utilisateur se reconnecte. TPM
   momentanément en panne : rien n'est effacé.

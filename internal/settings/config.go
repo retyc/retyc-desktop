@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -305,77 +304,4 @@ func writeAtomic(path string, b []byte) error {
 	}
 
 	return nil
-}
-
-// ErrKeepOld wraps the failure to rename the old settings file to
-// config.old once migrated: the YAML file is in force all the same, the
-// agent goes on.
-var ErrKeepOld = errors.New("the old settings file could not be renamed")
-
-// Migrate turns the settings file of the first version (key = value:
-// api_url, autostart) into the YAML one, when there is no YAML one yet. The
-// old file is kept as config.old (ErrKeepOld when it cannot be: not fatal).
-// It reports whether it migrated. Its errors name files by their base name.
-func Migrate(p Paths) (bool, error) {
-	if _, err := os.Stat(p.Config()); err == nil {
-		return false, nil
-	}
-	f, err := os.Open(p.LegacyConfig())
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading the old settings: %w", pathless(err))
-	}
-	c, err := readLegacy(f)
-	_ = f.Close()
-	if err != nil {
-		return false, fmt.Errorf("%w: %s: %w", ErrInvalid, filepath.Base(p.LegacyConfig()), err)
-	}
-	if err := Save(p.Config(), c); err != nil {
-		return false, err
-	}
-	if err := os.Rename(p.LegacyConfig(), p.LegacyConfig()+".old"); err != nil {
-		return true, fmt.Errorf("%w: %w", ErrKeepOld, pathless(err))
-	}
-
-	return true, nil
-}
-
-// readLegacy reads the key = value settings of the first version.
-func readLegacy(f *os.File) (Config, error) {
-	c := Defaults()
-	sc := bufio.NewScanner(f)
-	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			return c, fmt.Errorf("line %d: expected key = value", n)
-		}
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		switch key {
-		case "api_url":
-			u, err := CheckAPIURL(value)
-			if err != nil {
-				return c, fmt.Errorf("line %d: %w", n, err)
-			}
-			c.API.BaseURL = u
-		case "autostart":
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return c, fmt.Errorf("line %d: autostart: %q is not true or false", n, value)
-			}
-			c.Desktop.Autostart = b
-		default:
-			return c, fmt.Errorf("line %d: unknown key %q", n, key)
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return c, fmt.Errorf("reading the old settings: %w", err)
-	}
-
-	return c, nil
 }

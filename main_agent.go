@@ -1,5 +1,3 @@
-//go:build windows || darwin || linux
-
 package main
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/retyc/retyc-desktop/internal/applog"
 	"github.com/retyc/retyc-desktop/internal/autostart"
 	"github.com/retyc/retyc-desktop/internal/buildinfo"
+	"github.com/retyc/retyc-desktop/internal/explorer"
 	"github.com/retyc/retyc-desktop/internal/handover"
 	"github.com/retyc/retyc-desktop/internal/lang"
 	"github.com/retyc/retyc-desktop/internal/session"
@@ -109,21 +108,6 @@ func runAgent(l launch, gate *handover.Gate) int {
 		return fail(problem)
 	}
 
-	migrated, err := settings.Migrate(paths)
-	switch {
-	case errors.Is(err, settings.ErrKeepOld):
-		// config.yaml is in force; the old file stays as it is.
-		logger.Printf("settings: %v", err)
-	case err != nil:
-		logger.Printf("settings: %v", err)
-
-		return fail(lang.Say("L'ancien fichier de configuration de Retyc est invalide :\n",
-			"Retyc's old configuration file is invalid:\n") + paths.LegacyConfig() +
-			"\n\n" + err.Error())
-	}
-	if migrated {
-		logger.Printf("settings: migrated to config.yaml")
-	}
 	cfg, err := settings.Load(paths.Config())
 	if err != nil {
 		logger.Printf("settings: %v", err)
@@ -183,10 +167,14 @@ func runAgent(l launch, gate *handover.Gate) int {
 
 	// Applied at every start: it also rewrites a Run value an older version
 	// wrote (another path, no autostart.Flag).
-	applyAutostart := func(enabled bool) error { return setAutostart(enabled, logger) }
+	applyAutostart := func(enabled bool) error {
+		return register(enabled, autostart.Enable, autostart.Disable, logger)
+	}
 	_ = applyAutostart(cfg.Desktop.Autostart)
 
-	applyExplorerMenu := func(enabled bool) error { return setExplorerMenu(enabled, logger) }
+	applyExplorerMenu := func(enabled bool) error {
+		return register(enabled, explorer.Enable, explorer.Disable, logger)
+	}
 	_ = applyExplorerMenu(cfg.Desktop.ExplorerMenu)
 
 	current := func() transfer.Session {
@@ -231,19 +219,18 @@ func runAgent(l launch, gate *handover.Gate) int {
 	return 0
 }
 
-// setAutostart registers the agent to start with the session, or removes
-// it. A development build ("dev") never touches the registration: it would
-// replace, or delete, the one of the installed release.
-func setAutostart(enabled bool, logger *log.Logger) error {
+// register calls enable or disable, which add something of the agent to the
+// system or remove it. A development build ("dev") never does: it would
+// replace, or delete, what the installed release registered.
+func register(enabled bool, enable, disable func() error, logger *log.Logger) error {
 	if buildinfo.Version == "dev" {
 		return nil
 	}
-	var err error
+	apply := disable
 	if enabled {
-		err = autostart.Enable()
-	} else {
-		err = autostart.Disable()
+		apply = enable
 	}
+	err := apply()
 	if err != nil {
 		logger.Printf("%v", err)
 	}
@@ -261,7 +248,7 @@ func uninstall() int {
 		return 1
 	}
 	paths, perr := settings.DefaultPaths()
-	err := errors.Join(autostart.Disable(), removeExplorerMenu())
+	err := errors.Join(autostart.Disable(), explorer.Disable())
 	if perr != nil {
 		return 1
 	}

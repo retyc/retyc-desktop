@@ -148,11 +148,7 @@ func (g *Gate) Deliver() bool {
 	if hwnd == 0 {
 		return false
 	}
-	data := struct {
-		id   uintptr
-		size uint32
-		data *uint16
-	}{wailsMessageData, uint32(len(g.message) * 2), &g.message[0]} //nolint:gosec // G115: a command line
+	data := copyData{wailsMessageData, uint32(len(g.message) * 2), &g.message[0]} //nolint:gosec // G115: a command line
 	var result uintptr
 	r, _, _ := procSendMessageTimeoutW.Call(hwnd, wmCopyData, 0,
 		uintptr(unsafe.Pointer(&data)), 0, sendTimeout, uintptr(unsafe.Pointer(&result))) //nolint:gosec // G103: Win32 call

@@ -70,13 +70,17 @@ func send(
 		p.Sources[i] = service.TransferSource{Path: src.open, Name: src.name}
 	}
 	if generate {
-		p.Passphrase = newPassphrase()
+		if p.Passphrase, err = service.GenerateTransferPassphrase(); err != nil {
+			return nil, sendError(ctx, err, sources)
+		}
 	}
 	onChunk := func(_ string, n int, _ int64) { progress(n) }
 	res, err := service.SendTransfer(ctx, nil, client, p, nil, onChunk)
 	if !generate && api.ErrorCode(err) == api.CodePassphraseRequired {
 		// A recipient has no key; nothing was created.
-		p.Passphrase = newPassphrase()
+		if p.Passphrase, err = service.GenerateTransferPassphrase(); err != nil {
+			return nil, sendError(ctx, err, sources)
+		}
 		res, err = service.SendTransfer(ctx, nil, client, p, nil, onChunk)
 	}
 	if err != nil {

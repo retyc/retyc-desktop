@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"os"
 	"os/exec"
 
@@ -39,14 +38,6 @@ func newGate(l launch) (*handover.Gate, error) {
 
 // agentRuns is false: what uninstalls the agent closes it first.
 func agentRuns() bool { return false }
-
-// setExplorerMenu does nothing: the application declares its service of the
-// Finder in its Info.plist, and the user turns it off in the System Settings
-// (spec § 15.3).
-func setExplorerMenu(bool, *log.Logger) error { return nil }
-
-// removeExplorerMenu does nothing, see setExplorerMenu.
-func removeExplorerMenu() error { return nil }
 
 // restart does nothing: no upgrade leaves the former agent running here.
 func restart(*handover.Gate) {}
